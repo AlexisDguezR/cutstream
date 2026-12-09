@@ -154,10 +154,21 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
     rendering: "render",
   };
   // Ignore progress left over from a previous step.
-  const stage: Stage | null =
+  const reportedStage: Stage | null =
     progress && STATUS_STAGES[job.status]?.includes(progress.stage) ? progress.stage : (defaultStage[job.status] ?? null);
   const done = job.status === "transcribed" || job.status === "review";
-  const current = progress?.stage === stage ? progress : null;
+  const current = progress?.stage === reportedStage ? progress : null;
+
+  // whisper reports progress only every 5% (22 minutes of a 7-hour stream),
+  // so it can look stuck on "finding speech" while words already arrive.
+  // The newest live word says how far it really is.
+  const lastWord = job.status === "transcribing" && live.length ? live[live.length - 1] : null;
+  const wordsPercent = lastWord && job.durationMs ? Math.min(99, (lastWord.end / job.durationMs) * 100) : null;
+  const stage: Stage | null =
+    (reportedStage === "speech" || reportedStage === "transcribe") && wordsPercent != null ? "transcribe" : reportedStage;
+  // Pace since the first live word, for a time-left estimate.
+  const firstWord = useRef<{ at: number; percent: number } | null>(null);
+  if (wordsPercent != null && !firstWord.current) firstWord.current = { at: Date.now(), percent: wordsPercent };
 
   // Time spent in the current step, ticking every second while it runs. The
   // start time comes from the backend, so it survives switching pages.
@@ -178,7 +189,14 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   // this page opened later, work it out the same way (~27 s per hour of audio).
   const speechEstimate =
     current?.eta ?? (job.durationMs != null ? Math.floor(job.durationMs / 3_600_000) * 27 + 5 : null);
-  const percent = current?.percent ?? null;
+  const percent =
+    stage === "transcribe" && wordsPercent != null ? Math.max(current?.percent ?? 0, wordsPercent) : (current?.percent ?? null);
+  const wordsEta =
+    stage === "transcribe" && wordsPercent != null && firstWord.current && wordsPercent - firstWord.current.percent > 1
+      ? Math.round(
+          (((now - firstWord.current.at) / 1000) * (100 - wordsPercent)) / (wordsPercent - firstWord.current.percent),
+        )
+      : null;
   const meta = [job.channel, formatDate(job.uploadDate), job.durationMs != null ? formatTime(job.durationMs) : null].filter(
     Boolean,
   );
@@ -247,7 +265,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                   ? `usually about ${formatDuration(speechEstimate * 1000)}`
                   : stage === "ai"
                     ? "usually about a minute"
-                    : formatEta(current?.eta ?? renderEta),
+                    : formatEta((reportedStage === stage ? current?.eta : null) ?? renderEta ?? wordsEta),
               ]
                 .filter(Boolean)
                 .join(" · ")}

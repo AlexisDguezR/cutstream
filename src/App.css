@@ -472,3 +472,4 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 
 .system-note { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--muted); background: var(--panel); border: 1px solid var(--border); }
 .system-note span { flex: 1; }
+.choice-grid.two { grid-template-columns: repeat(2, 1fr); }

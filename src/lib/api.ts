@@ -116,6 +116,8 @@ export interface Settings {
   subtitleLanguage: string;
   cropMode: CropMode;
   captionStyle: CaptionStyle;
+  /** "balanced" or "light" (keep the computer fast: fewer cores, one heavy step at a time). */
+  performance: "balanced" | "light";
   /** The first-run welcome was finished or skipped. */
   welcomed: boolean;
   /** My channels: canonical channel links. */

@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, CaptionStyle, Settings, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
+import { api, CaptionStyle, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 import { toast } from "../lib/toast";
 import CaptionPreview, { CAPTION_FONTS } from "./CaptionPreview";
 import { ColorPicker } from "./CtaEditor";
 
 const SAMPLE = ["esto", "está", "brutal"];
 
-type TabId = "picking" | "captions" | "transcription" | "defaults" | "tools";
+type TabId = "picking" | "captions" | "transcription" | "performance" | "defaults" | "tools";
 const TABS: { id: TabId; label: string }[] = [
   { id: "picking", label: "Clip picking" },
   { id: "captions", label: "Captions" },
   { id: "transcription", label: "Transcription" },
+  { id: "performance", label: "Performance" },
   { id: "defaults", label: "Defaults" },
   { id: "tools", label: "Tools" },
 ];
@@ -45,6 +46,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
   useEffect(refreshTools, []);
 
   const [tab, setTab] = useState<TabId>("picking");
+  const [system, setSystem] = useState<SystemInfo | null>(null);
+  useEffect(() => {
+    api.systemInfo().then(setSystem).catch(() => {});
+  }, []);
   // What was last saved, to know when there are unsaved changes.
   const snapshot = () => JSON.stringify([draft, wordsText, vocabText, fixesText]);
   const [saved, setSaved] = useState(snapshot);
@@ -410,6 +415,40 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             />
           </div>
         </div>
+      </section>
+      )}
+
+      {tab === "performance" && (
+      <section className="card">
+        <h2>While Clipper works</h2>
+        <div className="choice-grid two" role="radiogroup" aria-label="Performance">
+          {(
+            [
+              ["balanced", "Balanced", "Clips as fast as this computer allows. Heavy steps run side by side when there's enough memory.", "Best when you're not using the computer for much else."],
+              ["light", "Keep my computer fast", "Transcribing, AI and rendering use only 2 cores and run one at a time, at the lowest priority.", "Takes about 1.5–2× longer. Good while gaming or streaming."],
+            ] as const
+          ).map(([id, title, text, note]) => (
+            <button
+              key={id}
+              role="radio"
+              aria-checked={(draft.performance ?? "balanced") === id}
+              className={`choice ${(draft.performance ?? "balanced") === id ? "active" : ""}`}
+              onClick={() => update("performance", id)}
+            >
+              <strong>{title}</strong>
+              <span>{text}</span>
+              <span className="hint">{note}</span>
+            </button>
+          ))}
+        </div>
+        {system && (
+          <p className="hint">
+            This computer: {Math.round(system.memoryGb)} GB of memory, {system.cores} cores
+            {system.appleSilicon ? ", Apple Silicon" : ""}.
+            {system.level !== "ok" && draft.whisperModel === "large-v3-turbo" &&
+              " Tip: the Small speech model (Transcription tab) uses about 0.5 GB instead of 1.6 GB, at some cost in accuracy."}
+          </p>
+        )}
       </section>
       )}
 
