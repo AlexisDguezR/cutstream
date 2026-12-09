@@ -1,17 +1,24 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, Settings, ToolStatus, CLAUDE_MODELS, WHISPER_MODELS } from "../lib/api";
+import { api, Settings, ToolStatus, CLAUDE_MODELS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 
 interface Props {
   settings: Settings;
-  hasKey: boolean;
   onSaved: (s: Settings) => void;
-  onKeyChange: (has: boolean) => void;
+  /** A key was added or removed; the app rechecks its own state. */
+  onKeyChange: () => void;
 }
 
-export default function SettingsView({ settings, hasKey, onSaved, onKeyChange }: Props) {
+export default function SettingsView({ settings, onSaved, onKeyChange }: Props) {
   const [draft, setDraft] = useState(settings);
   const [keyInput, setKeyInput] = useState("");
+  const [hasKey, setHasKey] = useState(false);
+  const [wordsText, setWordsText] = useState(settings.reactionWords.join(", "));
+  const provider = PROVIDERS.find((p) => p.id === draft.cloudProvider) ?? PROVIDERS[0];
+
+  useEffect(() => {
+    api.hasApiKey(draft.cloudProvider).then(setHasKey).catch(() => setHasKey(false));
+  }, [draft.cloudProvider]);
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -25,9 +32,10 @@ export default function SettingsView({ settings, hasKey, onSaved, onKeyChange }:
 
   async function saveKey() {
     try {
-      await api.setApiKey(keyInput);
+      await api.setApiKey(draft.cloudProvider, keyInput);
       setKeyInput("");
-      onKeyChange(true);
+      setHasKey(true);
+      onKeyChange();
       setStatus({ kind: "ok", text: "API key saved to the system keychain." });
     } catch (e) {
       setStatus({ kind: "error", text: String(e) });
@@ -36,8 +44,9 @@ export default function SettingsView({ settings, hasKey, onSaved, onKeyChange }:
 
   async function removeKey() {
     try {
-      await api.clearApiKey();
-      onKeyChange(false);
+      await api.clearApiKey(draft.cloudProvider);
+      setHasKey(false);
+      onKeyChange();
       setStatus({ kind: "ok", text: "API key removed." });
     } catch (e) {
       setStatus({ kind: "error", text: String(e) });
@@ -50,9 +59,15 @@ export default function SettingsView({ settings, hasKey, onSaved, onKeyChange }:
   }
 
   async function save() {
+    const reactionWords = wordsText
+      .split(",")
+      .map((w) => w.trim().toLowerCase())
+      .filter(Boolean);
+    const next = { ...draft, reactionWords };
     try {
-      await api.saveSettings(draft);
-      onSaved(draft);
+      await api.saveSettings(next);
+      setDraft(next);
+      onSaved(next);
       setStatus({ kind: "ok", text: "Settings saved." });
     } catch (e) {
       setStatus({ kind: "error", text: String(e) });
@@ -68,44 +83,99 @@ export default function SettingsView({ settings, hasKey, onSaved, onKeyChange }:
       {status && <div className={`banner ${status.kind}`}>{status.text}</div>}
 
       <section className="card">
-        <h2>Anthropic API key</h2>
-        <p className="muted">
-          Stored in your system keychain. It never leaves this computer except to call the Claude API.
-        </p>
-        {hasKey ? (
-          <div className="row">
-            <span className="pill ok">Key saved</span>
-            <button onClick={removeKey}>Remove</button>
-          </div>
+        <h2>Clip picking</h2>
+        <div className="segmented">
+          <button className={draft.pickMode === "free" ? "active" : ""} onClick={() => update("pickMode", "free")}>
+            Free
+          </button>
+          <button className={draft.pickMode === "cloud" ? "active" : ""} onClick={() => update("pickMode", "cloud")}>
+            Cloud AI
+          </button>
+        </div>
+        {draft.pickMode === "free" ? (
+          <>
+            <p className="muted">
+              Finds moments from loud reactions, bursts of speech and the reaction words below. Runs on this
+              computer, no account or key needed.
+            </p>
+            <label className="check">
+              <input type="checkbox" checked={draft.localAi} onChange={(e) => update("localAi", e.target.checked)} />
+              <span>
+                Also use a local AI model to pick and title clips
+                <span className="hint"> · free, downloads ~5 GB once, needs 16 GB of memory or a gaming GPU</span>
+              </span>
+            </label>
+          </>
         ) : (
-          <div className="row">
-            <input
-              type="password"
-              placeholder="sk-ant-…"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-            />
-            <button className="primary" disabled={!keyInput.trim()} onClick={saveKey}>Save key</button>
-          </div>
+          <>
+            <p className="muted">
+              Sends the transcript to an AI service with your own key for the best picks. Usually costs a few
+              cents per video.
+            </p>
+            <label>
+              Provider
+              <select value={draft.cloudProvider} onChange={(e) => update("cloudProvider", e.target.value as Settings["cloudProvider"])}>
+                {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              </select>
+            </label>
+            {draft.cloudProvider === "anthropic" ? (
+              <label>
+                Model
+                <select value={draft.claudeModel} onChange={(e) => update("claudeModel", e.target.value)}>
+                  {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+              </label>
+            ) : (
+              <div className="grid2">
+                <label>
+                  API URL
+                  <input value={draft.openaiBaseUrl} onChange={(e) => update("openaiBaseUrl", e.target.value)} />
+                </label>
+                <label>
+                  Model
+                  <input placeholder="Model name from your provider" value={draft.openaiModel} onChange={(e) => update("openaiModel", e.target.value)} />
+                </label>
+              </div>
+            )}
+            <label>
+              API key
+              {hasKey ? (
+                <div className="row">
+                  <span className="pill ok">Key saved</span>
+                  <span className="muted small">Stored in your system keychain.</span>
+                  <button onClick={removeKey}>Remove</button>
+                </div>
+              ) : (
+                <div className="row">
+                  <input
+                    type="password"
+                    placeholder={provider.keyHint}
+                    value={keyInput}
+                    onChange={(e) => setKeyInput(e.target.value)}
+                  />
+                  <button disabled={!keyInput.trim()} onClick={saveKey}>Save key</button>
+                </div>
+              )}
+              <span className="hint">Stored in your system keychain. It's only sent to the provider you picked.</span>
+            </label>
+          </>
         )}
+        <label>
+          Reaction words
+          <textarea rows={2} value={wordsText} onChange={(e) => setWordsText(e.target.value)} />
+          <span className="hint">Comma-separated. Moments where these are said score higher.</span>
+        </label>
       </section>
 
       <section className="card">
-        <h2>Models</h2>
-        <div className="grid2">
-          <label>
-            Claude model (picks the moments)
-            <select value={draft.claudeModel} onChange={(e) => update("claudeModel", e.target.value)}>
-              {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-          </label>
-          <label>
-            Whisper model (transcription)
-            <select value={draft.whisperModel} onChange={(e) => update("whisperModel", e.target.value)}>
-              {WHISPER_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-          </label>
-        </div>
+        <h2>Transcription</h2>
+        <label>
+          Speech model
+          <select value={draft.whisperModel} onChange={(e) => update("whisperModel", e.target.value)}>
+            {WHISPER_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+          <span className="hint">Downloaded the first time it's used.</span>
+        </label>
       </section>
 
       <section className="card">

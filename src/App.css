@@ -113,3 +113,14 @@ code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-si
   .progress > div { transition: none; }
   .progress.indeterminate > div { width: 30%; animation: none; opacity: 0.5; }
 }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.stats > div { display: flex; flex-direction: column; gap: 2px; }
+.stat-value { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.transcript { max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 6px; }
+.transcript p { margin: 0; line-height: 1.5; }
+.transcript .ts { display: inline-block; min-width: 62px; margin-right: 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+label.check { flex-direction: row; align-items: flex-start; gap: 8px; color: var(--text); font-size: 13px; }
+label.check input { margin-top: 2px; padding: 0; accent-color: var(--accent); }

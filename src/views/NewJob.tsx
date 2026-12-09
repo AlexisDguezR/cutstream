@@ -4,14 +4,15 @@ import { api, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
 
 interface Props {
   settings: Settings;
-  hasKey: boolean;
+  /** Cloud picking is selected but its API key is missing. */
+  needsKey: boolean;
   onOpenSettings: () => void;
   onStarted: (job: Job) => void;
 }
 
 type SourceKind = "url" | "file";
 
-export default function NewJob({ settings, hasKey, onOpenSettings, onStarted }: Props) {
+export default function NewJob({ settings, needsKey, onOpenSettings, onStarted }: Props) {
   const [kind, setKind] = useState<SourceKind>("url");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<string | null>(null);
@@ -64,9 +65,9 @@ export default function NewJob({ settings, hasKey, onOpenSettings, onStarted }: 
         <p className="muted">Paste a VOD link or pick a video, tell Claude what to look for, and get vertical clips with burned-in captions.</p>
       </header>
 
-      {!hasKey && (
+      {needsKey && (
         <div className="banner warn">
-          No API key yet. Downloading works without one; picking clips will need it.{" "}
+          Cloud AI is selected but has no API key. Add one, or switch to free picking.{" "}
           <button className="link" onClick={onOpenSettings}>Open settings</button>
         </div>
       )}

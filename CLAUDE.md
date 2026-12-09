@@ -15,10 +15,13 @@ Rust from Homebrew is keg-only: if `cargo` isn't found, prefix commands with `ex
 
 Pipeline (one "job" per video), every step in the Rust backend:
 
-1. **Source**: `yt-dlp` downloads the VOD URL, or the user picks a local file.
-2. **Transcribe**: `whisper-cli` (whisper.cpp) with word-level timestamps; language auto-detected.
-3. **Pick**: one Claude API call with the transcript and the user's prompt → structured list of clips (start, end, title, reason).
-4. **Review**: the UI shows suggestions; the user edits them.
+1. **Source** (`download.rs`): for a VOD link, `yt-dlp` downloads **only the audio** (`-f ba`, 8 parallel fragments); a local file is used in place, never copied. The video of each kept clip is downloaded at render time with `--download-sections` plus a few seconds of margin (segments start on keyframes). Audio and video share the VOD's timeline.
+2. **Transcribe** (`transcribe.rs`): ffmpeg → 16 kHz mono WAV → `whisper-cli` with `-l auto`, Silero VAD (`--vad -vt 0.3`) and one word per segment (`-ml 1 -sow`) → `transcript.json` (words with ms start/end). Models download on first use (`models.rs`). Never drop VAD: without it whisper invents text over game audio.
+3. **Pick**, in three levels; the app must work fully at level 1 with no account, key or payment:
+   1. **Free scoring** (always on, no AI): rank moments by audio peaks (screams, laughter), bursts of speech, reaction words (`reactionWords` setting) and, where available, viewer clips. Gives clip candidates with a title taken from what was said.
+   2. **Local AI** (optional, free): llama.cpp with an open model downloaded on first use, same pattern as whisper. Reads the transcript plus the level-1 scores, picks and titles clips. Nothing leaves the computer.
+   3. **Cloud AI** (optional, user's own key): `cloudProvider` = `anthropic` (Claude) or `openai` (any OpenAI-compatible API: OpenAI, Gemini, Groq, OpenRouter, Ollama…). Also gets the level-1 scores. Structured list of clips (start, end, title, reason).
+4. **Review**: the UI shows suggestions; the user edits, drops or adds clips by hand.
 5. **Render**: `ffmpeg` cuts each clip, converts it to 1080×1920 (`cropMode`: `blur` | `center` | `split`) and burns in ASS captions (word-by-word highlight).
 
 - External tools are separate programs, run with `std::process::Command`. Never link them as libraries. `src-tauri/src/tools.rs` finds them (PATH, then `/opt/homebrew/bin`, `/usr/local/bin`). They'll later ship inside the app as Tauri sidecars, so keep lookup going through `tools::find_binary`.
@@ -27,9 +30,11 @@ Pipeline (one "job" per video), every step in the Rust backend:
 
 ## Rules
 
-- **API key**: stored only in the OS keychain (`keyring` crate, service `com.clipper.app`). It must never be sent to the frontend, logged or written to disk. The UI only learns whether a key exists (`has_api_key`).
+- **Free first**: never require an API key, account or payment for the core flow (download → transcribe → pick → review → render). Cloud AI is an add-on; the UI must not block or nag when no key is set and `pickMode` is `free`.
+- **API keys**: one per cloud provider, stored only in the OS keychain (`keyring` crate, service `com.clipper.app`, account `<provider>_api_key`). Never sent to the frontend, logged or written to disk. The UI only learns whether a key exists (`has_api_key`).
+- **Jobs**: one folder per job (`jobs/<id>/`). Every step must be cancellable (`tasks.rs`), resumable with Retry, and clean up its temporary files on cancel, failure or an interrupted run.
 - **Settings**: JSON in the app config dir (`settings.rs`). Add new fields with a default in `impl Default` so older files still load (`#[serde(default)]`).
-- **Claude calls**: made from Rust over raw HTTPS to `POST /v1/messages`, since there's no official Rust SDK. Default model `claude-opus-5-5` (user-selectable in Settings). Use adaptive thinking (`thinking: {type: "adaptive"}`, or omit it), structured outputs (`output_config.format`) for the clip list, and streaming for long transcripts. Don't send `budget_tokens`, `temperature` or assistant prefill: current models reject them. Check `stop_reason` (handle `refusal` and `max_tokens`) before reading content.
+- **Claude calls** (cloud level, `anthropic`): made from Rust over raw HTTPS to `POST /v1/messages`, since there's no official Rust SDK. Default model `claude-opus-5-5` (user-selectable in Settings). Use adaptive thinking (`thinking: {type: "adaptive"}`, or omit it), structured outputs (`output_config.format`) for the clip list, and streaming for long transcripts. Don't send `budget_tokens`, `temperature` or assistant prefill: current models reject them. Check `stop_reason` (handle `refusal` and `max_tokens`) before reading content.
 - **Captions**: burned into the video (ASS subtitles via ffmpeg). Don't produce `.srt` as the deliverable.
 - **Languages**: the user and their audience are mostly Spanish speakers. Never assume English; keep whisper language detection on and the caption language selectable.
 - **Cross-platform**: no macOS-only APIs without a Windows path. Build paths with `PathBuf`, not string concatenation.

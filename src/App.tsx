@@ -15,14 +15,19 @@ export default function App() {
   const [job, setJob] = useState<Job | null>(null);
 
   useEffect(() => {
-    Promise.all([api.getSettings(), api.hasApiKey()])
-      .then(([s, k]) => {
-        setSettings(s);
-        setHasKey(k);
-        if (!k) setView("settings");
-      })
+    api
+      .getSettings()
+      .then(setSettings)
       .catch((e) => setError(String(e)));
   }, []);
+
+  // Only cloud picking needs a key; recheck when the provider changes.
+  useEffect(() => {
+    if (!settings) return;
+    api.hasApiKey(settings.cloudProvider).then(setHasKey).catch(() => setHasKey(false));
+  }, [settings?.cloudProvider]);
+
+  const needsKey = settings?.pickMode === "cloud" && !hasKey;
 
   return (
     <div className="shell">
@@ -41,7 +46,7 @@ export default function App() {
           )}
           <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}>
             Settings
-            {!hasKey && <span className="dot" title="API key missing" />}
+            {needsKey && <span className="dot" title="API key missing" />}
           </button>
         </nav>
       </aside>
@@ -53,7 +58,7 @@ export default function App() {
         ) : view === "new" ? (
           <NewJob
             settings={settings}
-            hasKey={hasKey}
+            needsKey={needsKey}
             onOpenSettings={() => setView("settings")}
             onStarted={(j) => {
               setJob(j);
@@ -65,9 +70,8 @@ export default function App() {
         ) : (
           <SettingsView
             settings={settings}
-            hasKey={hasKey}
             onSaved={setSettings}
-            onKeyChange={setHasKey}
+            onKeyChange={() => api.hasApiKey(settings.cloudProvider).then(setHasKey)}
           />
         )}
       </main>

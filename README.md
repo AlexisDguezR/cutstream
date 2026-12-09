@@ -2,17 +2,22 @@
 
 Turn long streams into short, vertical clips with burned-in captions, ready for TikTok, Reels and Shorts.
 
-Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper transcribes it, asks Claude to find the funniest and most interesting moments, and renders each one as a 9:16 MP4 with captions in TikTok style. Everything except the Claude call runs on your own computer.
+Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper transcribes it, finds the funniest and most interesting moments, and renders each one as a 9:16 MP4 with captions in TikTok style.
 
-> **Status:** early. Settings, API key storage, tool checks and getting the source video (download or local file) work. Transcription is next.
+**Free by default.** Everything runs on your own computer, with no account or API key. If you want sharper picks, you can plug in a cloud AI (Claude, or any OpenAI-compatible service) with your own key.
+
+> **Status:** early. Downloading and transcription work. Picking moments is next.
 
 ## How it works
 
-1. **Get the video.** `yt-dlp` downloads the VOD, or you pick a local file.
-2. **Transcribe.** `whisper.cpp` turns speech into text with a timestamp for every word. It detects the language automatically (Spanish, English and ~100 more).
-3. **Pick moments.** Claude reads the transcript plus your prompt and returns start/end times, a title and the reason for each clip.
+1. **Get the audio.** `yt-dlp` downloads only the VOD's audio (a 6-hour Twitch stream is ~450 MB instead of ~20 GB of video), or you pick a local file.
+2. **Transcribe.** `whisper.cpp` turns speech into text with a timestamp for every word, skipping music and game audio. It detects the language automatically (Spanish, English and ~100 more). A 6-hour stream takes about 7 minutes on an Apple silicon Mac.
+3. **Pick moments**, in one of three ways:
+   - **Free (default):** scores the stream by loud reactions, bursts of speech and reaction words you choose.
+   - **Local AI (optional, free):** an open model running on your computer reads the transcript and picks and titles clips.
+   - **Cloud AI (optional):** Claude or any OpenAI-compatible service, with your own API key.
 4. **Review.** You trim, drop or keep the suggested clips.
-5. **Render.** `ffmpeg` cuts each clip, converts it to 1080×1920 and burns in the captions, optionally translated into another language.
+5. **Render.** Downloads just the video of each kept clip, then `ffmpeg` converts it to 1080×1920 and burns in the captions, optionally translated into another language.
 
 ## Requirements (macOS)
 
@@ -32,7 +37,9 @@ Homebrew's `rustup` is keg-only, so add it to your PATH (for example in `~/.zshr
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 ```
 
-You also need an Anthropic API key from [console.anthropic.com](https://console.anthropic.com). You enter it in the app's Settings, which save it to the macOS Keychain.
+The speech model (~1.6 GB) downloads automatically the first time you transcribe.
+
+Optional: for cloud picking, an API key from [console.anthropic.com](https://console.anthropic.com) or an OpenAI-compatible provider. You enter it in Settings, which saves it to the macOS Keychain.
 
 ## Run it
 
@@ -60,7 +67,11 @@ src/                 React + TypeScript UI
 src-tauri/           Rust backend (Tauri 2)
   src/lib.rs         Command registration
   src/settings.rs    Settings file + keychain API key
-  src/jobs.rs        Jobs (one folder per video) + yt-dlp download
+  src/jobs.rs        Jobs (one folder per video) and the pipeline
+  src/tasks.rs       Running/cancelling external programs
+  src/download.rs    Audio download with yt-dlp
+  src/models.rs      Speech model download (first use)
+  src/transcribe.rs  whisper.cpp transcription with word timings
   src/tools.rs       Finds ffmpeg / yt-dlp / whisper.cpp
 ```
 
@@ -68,12 +79,15 @@ src-tauri/           Rust backend (Tauri 2)
 
 - [x] App shell, settings, API key in keychain, tool detection
 - [x] Download VODs with yt-dlp (with progress)
-- [ ] Transcription with whisper.cpp (model download on first use)
-- [ ] Moment picking with Claude
+- [x] Transcription with whisper.cpp (model download on first use)
+- [ ] Free moment scoring (audio peaks, speech bursts, reaction words)
+- [ ] My channels: pick from your recent streams instead of pasting links
+- [ ] Local AI picking (llama.cpp, model download on first use)
+- [ ] Cloud AI picking (Claude, OpenAI-compatible)
 - [ ] Clip review screen
 - [ ] Render: 9:16 crop modes + word-by-word burned-in captions
 - [ ] Caption translation
-- [ ] Bundle the tools inside the app (no Homebrew needed)
+- [ ] Bundle the tools inside the app (no Homebrew needed), with yt-dlp self-updates
 - [ ] Windows build
 
 ## A note on content

@@ -5,8 +5,17 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export type CropMode = "center" | "blur" | "split";
 
+export type PickMode = "free" | "cloud";
+export type Provider = "anthropic" | "openai";
+
 export interface Settings {
+  pickMode: PickMode;
+  localAi: boolean;
+  cloudProvider: Provider;
   claudeModel: string;
+  openaiBaseUrl: string;
+  openaiModel: string;
+  reactionWords: string[];
   whisperModel: string;
   subtitleLanguage: string;
   cropMode: CropMode;
@@ -37,7 +46,7 @@ export interface JobOptions {
   cropMode: CropMode;
 }
 
-export type JobStatus = "downloading" | "ready" | "failed" | "cancelled";
+export type JobStatus = "downloading" | "transcribing" | "transcribed" | "failed" | "cancelled";
 
 export interface Job {
   id: string;
@@ -50,11 +59,32 @@ export interface Job {
   videoPath: string | null;
   /** Set for VOD links; their video is downloaded per clip at render time. */
   audioPath: string | null;
+  /** Spoken language detected by whisper (ISO code, e.g. "es"). */
+  language: string | null;
+  durationMs: number | null;
+  wordCount: number | null;
   error: string | null;
 }
 
-export interface DownloadProgress {
+/** download: yt-dlp · model: one-time speech model download · prepare: audio conversion */
+export type Stage = "download" | "model" | "prepare" | "transcribe";
+
+export interface Word {
+  /** Milliseconds from the start of the source. */
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface Transcript {
+  language: string | null;
+  durationMs: number;
+  words: Word[];
+}
+
+export interface JobProgress {
   jobId: string;
+  stage: Stage;
   percent: number | null;
   downloadedBytes: number | null;
   totalBytes: number | null;
@@ -67,26 +97,33 @@ export interface DownloadProgress {
 export const events = {
   onJobUpdated: (cb: (job: Job) => void): Promise<UnlistenFn> =>
     listen<Job>("job-updated", (e) => cb(e.payload)),
-  onDownloadProgress: (cb: (p: DownloadProgress) => void): Promise<UnlistenFn> =>
-    listen<DownloadProgress>("download-progress", (e) => cb(e.payload)),
+  onJobProgress: (cb: (p: JobProgress) => void): Promise<UnlistenFn> =>
+    listen<JobProgress>("job-progress", (e) => cb(e.payload)),
 };
 
 export const api = {
   checkTools: () => invoke<ToolStatus[]>("check_tools"),
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
-  setApiKey: (key: string) => invoke<void>("set_api_key", { key }),
-  clearApiKey: () => invoke<void>("clear_api_key"),
-  hasApiKey: () => invoke<boolean>("has_api_key"),
+  setApiKey: (provider: Provider, key: string) => invoke<void>("set_api_key", { provider, key }),
+  clearApiKey: (provider: Provider) => invoke<void>("clear_api_key", { provider }),
+  hasApiKey: (provider: Provider) => invoke<boolean>("has_api_key", { provider }),
   createJob: (source: Source, options: JobOptions) => invoke<Job>("create_job", { source, options }),
   getJob: (id: string) => invoke<Job>("get_job", { id }),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),
+  retryJob: (id: string) => invoke<Job>("retry_job", { id }),
+  getTranscript: (id: string) => invoke<Transcript>("get_transcript", { id }),
 };
 
 export const CLAUDE_MODELS = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5 (best picks)" },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (faster, cheaper)" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (cheapest)" },
+];
+
+export const PROVIDERS: { id: Provider; label: string; keyHint: string }[] = [
+  { id: "anthropic", label: "Claude (Anthropic)", keyHint: "sk-ant-…" },
+  { id: "openai", label: "OpenAI-compatible (OpenAI, Gemini, Groq, OpenRouter, Ollama…)", keyHint: "API key" },
 ];
 
 export const WHISPER_MODELS = [

@@ -7,13 +7,27 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 const KEYCHAIN_SERVICE: &str = "com.clipper.app";
-const KEYCHAIN_ACCOUNT: &str = "anthropic_api_key";
+/// Cloud AI providers that take an API key.
+pub const PROVIDERS: &[&str] = &["anthropic", "openai"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Claude model used to pick moments.
+    /// How clips are picked: "free" (scoring, plus local AI when enabled)
+    /// or "cloud" (the provider below, with the user's own key).
+    pub pick_mode: String,
+    /// Use a local AI model (llama.cpp) on top of free scoring.
+    pub local_ai: bool,
+    /// "anthropic" or "openai" (any OpenAI-compatible API).
+    pub cloud_provider: String,
+    /// Claude model used to pick moments (provider "anthropic").
     pub claude_model: String,
+    /// Base URL of the OpenAI-compatible API, e.g. https://api.openai.com/v1
+    pub openai_base_url: String,
+    /// Model name for the OpenAI-compatible API.
+    pub openai_model: String,
+    /// Words and phrases that signal a reaction worth clipping.
+    pub reaction_words: Vec<String>,
     /// whisper.cpp model name, e.g. "small", "medium", "large-v3-turbo".
     pub whisper_model: String,
     /// "auto" = same language as the video, otherwise an ISO code ("en", "es", ...).
@@ -32,7 +46,20 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            pick_mode: "free".into(),
+            local_ai: false,
+            cloud_provider: "anthropic".into(),
             claude_model: "claude-opus-5-5".into(),
+            openai_base_url: "https://api.openai.com/v1".into(),
+            openai_model: String::new(),
+            reaction_words: [
+                "jajaja", "jaja", "no mames", "no manches", "qué", "nooo", "wey", "güey",
+                "la puta madre", "puta", "mierda", "no puede ser", "clip", "clipea",
+                "lol", "oh my god", "what", "no way",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
             whisper_model: "large-v3-turbo".into(),
             subtitle_language: "auto".into(),
             crop_mode: "blur".into(),
@@ -68,24 +95,27 @@ pub fn save(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     fs::write(path, text).map_err(|e| e.to_string())
 }
 
-fn keychain_entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(|e| e.to_string())
+fn keychain_entry(provider: &str) -> Result<keyring::Entry, String> {
+    if !PROVIDERS.contains(&provider) {
+        return Err(format!("Unknown provider: {provider}"));
+    }
+    keyring::Entry::new(KEYCHAIN_SERVICE, &format!("{provider}_api_key")).map_err(|e| e.to_string())
 }
 
-pub fn set_api_key(key: &str) -> Result<(), String> {
-    keychain_entry()?.set_password(key.trim()).map_err(|e| e.to_string())
+pub fn set_api_key(provider: &str, key: &str) -> Result<(), String> {
+    keychain_entry(provider)?.set_password(key.trim()).map_err(|e| e.to_string())
 }
 
-pub fn clear_api_key() -> Result<(), String> {
-    match keychain_entry()?.delete_credential() {
+pub fn clear_api_key(provider: &str) -> Result<(), String> {
+    match keychain_entry(provider)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.to_string()),
     }
 }
 
 /// The stored key, if any. Only used inside the backend; never sent to the UI.
-pub fn get_api_key() -> Result<Option<String>, String> {
-    match keychain_entry()?.get_password() {
+pub fn get_api_key(provider: &str) -> Result<Option<String>, String> {
+    match keychain_entry(provider)?.get_password() {
         Ok(k) => Ok(Some(k)),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(e.to_string()),
