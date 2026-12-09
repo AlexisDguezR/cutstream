@@ -1,0 +1,117 @@
+import { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { Settings, LANGUAGES, CROP_MODES } from "../lib/api";
+
+interface Props {
+  settings: Settings;
+  hasKey: boolean;
+  onOpenSettings: () => void;
+}
+
+type SourceKind = "url" | "file";
+
+export default function NewJob({ settings, hasKey, onOpenSettings }: Props) {
+  const [kind, setKind] = useState<SourceKind>("url");
+  const [url, setUrl] = useState("");
+  const [file, setFile] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState(settings.defaultPrompt);
+  const [clipCount, setClipCount] = useState(settings.clipCount);
+  const [minLen, setMinLen] = useState(settings.minClipSeconds);
+  const [maxLen, setMaxLen] = useState(settings.maxClipSeconds);
+  const [language, setLanguage] = useState(settings.subtitleLanguage);
+  const [crop, setCrop] = useState(settings.cropMode);
+
+  async function pickFile() {
+    const picked = await open({
+      multiple: false,
+      filters: [{ name: "Video", extensions: ["mp4", "mkv", "mov", "webm", "flv", "ts"] }],
+    });
+    if (typeof picked === "string") setFile(picked);
+  }
+
+  const hasSource = kind === "url" ? url.trim().length > 0 : !!file;
+
+  return (
+    <div className="page">
+      <header>
+        <h1>New clips</h1>
+        <p className="muted">Paste a VOD link or pick a video, tell Claude what to look for, and get vertical clips with burned-in captions.</p>
+      </header>
+
+      {!hasKey && (
+        <div className="banner warn">
+          Add your Anthropic API key before starting.{" "}
+          <button className="link" onClick={onOpenSettings}>Open settings</button>
+        </div>
+      )}
+
+      <section className="card">
+        <h2>1. Source</h2>
+        <div className="segmented">
+          <button className={kind === "url" ? "active" : ""} onClick={() => setKind("url")}>VOD link</button>
+          <button className={kind === "file" ? "active" : ""} onClick={() => setKind("file")}>Video file</button>
+        </div>
+        {kind === "url" ? (
+          <input
+            type="url"
+            placeholder="https://www.twitch.tv/videos/…  ·  YouTube  ·  Kick"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        ) : (
+          <div className="row">
+            <button onClick={pickFile}>Choose video…</button>
+            <span className="muted path">{file ?? "No file selected"}</span>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>2. What to look for</h2>
+        <textarea rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+        <div className="grid3">
+          <label>
+            Clips
+            <input type="number" min={1} max={30} value={clipCount} onChange={(e) => setClipCount(+e.target.value)} />
+          </label>
+          <label>
+            Min length (s)
+            <input type="number" min={5} max={180} value={minLen} onChange={(e) => setMinLen(+e.target.value)} />
+          </label>
+          <label>
+            Max length (s)
+            <input type="number" min={5} max={180} value={maxLen} onChange={(e) => setMaxLen(+e.target.value)} />
+          </label>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>3. Output</h2>
+        <div className="grid2">
+          <label>
+            Subtitle language
+            <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+              {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+            </select>
+          </label>
+          <label>
+            Vertical layout
+            <select value={crop} onChange={(e) => setCrop(e.target.value as Settings["cropMode"])}>
+              {CROP_MODES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+            <span className="hint">{CROP_MODES.find((c) => c.id === crop)?.hint}</span>
+          </label>
+        </div>
+      </section>
+
+      <div className="actions">
+        <button className="primary" disabled title="The processing pipeline is the next milestone">
+          Find clips
+        </button>
+        <span className="muted">
+          {!hasSource ? "Add a source to continue." : "Pipeline not built yet: this is the next milestone."}
+        </span>
+      </div>
+    </div>
+  );
+}
