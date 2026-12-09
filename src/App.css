@@ -422,3 +422,15 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .settings-tabs button { position: relative; }
 .settings-tabs .dot { position: absolute; top: 5px; right: 5px; }
 .save-bar:not(.dirty) { opacity: 0.85; }
+
+/* New clips */
+.new-source { gap: 14px; }
+.new-source-row { gap: 10px; }
+.big-input { font-size: 15px; padding: 12px 14px; }
+.big-btn { padding: 12px 20px; font-size: 14px; }
+.more-options { gap: 14px; }
+.more-options summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; font-weight: 600; list-style: none; }
+.more-options summary::-webkit-details-marker { display: none; }
+.more-options summary::before { content: "▸"; color: var(--muted); font-size: 11px; transition: transform 120ms ease; }
+.more-options[open] summary::before { transform: rotate(90deg); }
+.more-options:not([open]) { gap: 0; }
