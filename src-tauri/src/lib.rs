@@ -1,8 +1,10 @@
 mod captions;
+mod cta;
 mod download;
 mod jobs;
 mod layout;
 mod models;
+mod platforms;
 mod render;
 mod scoring;
 mod settings;

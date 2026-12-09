@@ -16,6 +16,8 @@
 //! on every frame.
 
 use serde::{Deserialize, Serialize};
+
+use crate::cta::Cta;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -68,6 +70,8 @@ pub struct Layout {
     /// "#rrggbb"
     pub border_color: String,
     pub shadow: bool,
+    /// "Follow me on…", drawn with the captions (`cta.rs`).
+    pub cta: Cta,
 }
 
 impl Default for Layout {
@@ -84,6 +88,7 @@ impl Default for Layout {
             border_width: 8,
             border_color: "#ffffff".into(),
             shadow: true,
+            cta: Cta::default(),
         }
     }
 }
@@ -113,6 +118,7 @@ impl Layout {
         self.cam_x = self.cam_x.clamp(0.0, 1.0);
         self.cam_y = self.cam_y.clamp(0.0, 1.0);
         self.border_width = self.border_width.clamp(2, 40);
+        self.cta = self.cta.sanitized();
         if parse_hex(&self.border_color).is_none() {
             self.border_color = "#ffffff".into();
         }

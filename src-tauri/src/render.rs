@@ -23,7 +23,7 @@ use crate::jobs::{self, Job, JobProgress, Source, Stage};
 use crate::scoring::{self, Clip};
 use crate::tasks::{self, StepError, Task};
 use crate::layout::{self, Layout};
-use crate::{captions, settings, tools, transcribe};
+use crate::{captions, cta, settings, tools, transcribe};
 
 /// Extra video downloaded on each side of a clip (sections start on a
 /// keyframe, and the user may want to nudge edges later).
@@ -50,7 +50,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
     for (n, &i) in kept.iter().enumerate() {
         task.check()?;
         let clip = clips[i].clone();
-        let ass = captions::build(&words, clip.start, clip.end);
+        let ass = captions::build(&words, clip.start, clip.end)
+            + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref());
         let key = render_key(&clip, &layout, &ass);
         if clip.rendered_key.as_deref() == Some(key.as_str())
             && clip.output.as_deref().is_some_and(|o| Path::new(o).is_file())

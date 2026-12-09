@@ -2,6 +2,7 @@
 // Keep these in sync with the Rust structs (fields are camelCase on both sides).
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import type { PlatformId } from "./platforms";
 
 export type CropMode = "center" | "blur" | "split";
 
@@ -13,6 +14,23 @@ export interface CamRect {
   y: number;
   w: number;
   h: number;
+}
+
+export type CtaMode = "bar" | "start" | "end";
+
+/** "Follow me on…" drawn on the clip (see cta.rs). */
+export interface Cta {
+  enabled: boolean;
+  platform: PlatformId;
+  handle: string;
+  /** Line above the handle; empty = "Sígueme en Twitch" in the stream's language. */
+  text: string;
+  mode: CtaMode;
+  /** How long the first-seconds pill or end card stays up. */
+  seconds: number;
+  position: "top" | "bottom";
+  /** "#rrggbb"; empty = the platform's color. */
+  color: string;
 }
 
 /** How a 16:9 frame becomes a 1080×1920 clip (see layout.rs). */
@@ -34,6 +52,7 @@ export interface Layout {
   borderWidth: number;
   borderColor: string;
   shadow: boolean;
+  cta: Cta;
 }
 
 export type PickMode = "free" | "cloud";

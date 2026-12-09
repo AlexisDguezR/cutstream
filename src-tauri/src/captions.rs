@@ -99,7 +99,7 @@ fn clean(text: &str) -> String {
 }
 
 /// 61_230 ms → "0:01:01.23"
-fn timestamp(ms: u64) -> String {
+pub(crate) fn timestamp(ms: u64) -> String {
     let cs = ms / 10;
     format!("{}:{:02}:{:02}.{:02}", cs / 360_000, cs / 6000 % 60, cs / 100 % 60, cs % 100)
 }

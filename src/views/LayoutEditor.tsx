@@ -1,6 +1,7 @@
 import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, CamRect, Job, Layout, LayoutKind } from "../lib/api";
+import { api, CamRect, Cta, Job, Layout, LayoutKind } from "../lib/api";
+import { ASS_EM, ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
 
 interface Props {
   job: Job;
@@ -273,6 +274,11 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
                         onClick={() => change({ borderColor: c })}
                       />
                     ))}
+                    <ColorPicker
+                      value={layout.borderColor}
+                      active={!COLORS.includes(layout.borderColor.toLowerCase())}
+                      onChange={(borderColor) => change({ borderColor })}
+                    />
                   </div>
                 )}
                 {layout.border && (
@@ -297,6 +303,13 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
             </div>
           )}
 
+          <CtaControls
+            cta={layout.cta}
+            language={job.language}
+            channel={job.channel}
+            onChange={(patch: Partial<Cta>) => change({ cta: { ...layout.cta, ...patch } })}
+          />
+
           <label className="check">
             <input
               type="checkbox"
@@ -310,7 +323,13 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
           </label>
         </div>
 
-        <Preview layout={layout} frame={frame} caption={caption} onMove={(camX, camY) => change({ camX, camY })} />
+        <Preview
+          layout={layout}
+          frame={frame}
+          caption={caption}
+          language={job.language}
+          onMove={(camX, camY) => change({ camX, camY })}
+        />
       </div>
     </section>
   );
@@ -377,11 +396,13 @@ function Preview({
   layout,
   frame,
   caption,
+  language,
   onMove,
 }: {
   layout: Layout;
   frame: { src: string; w: number; h: number } | null;
   caption: string;
+  language: string | null;
   onMove: (camX: number, camY: number) => void;
 }) {
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
@@ -457,7 +478,7 @@ function Preview({
     <div className="layout-preview" style={{ width: PREVIEW_W, height: PREVIEW_H }} aria-label="Preview">
       {content}
       {words.length > 0 && (
-        <div className="pv-caption" style={{ bottom: 520 * K, fontSize: 86 * K }}>
+        <div className="pv-caption" style={{ bottom: 520 * K, fontSize: 86 * ASS_EM * K }}>
           {words.map((w, i) => (
             <span key={i} className={i === 1 || words.length === 1 ? "hl" : ""}>
               {w}{" "}
@@ -465,6 +486,7 @@ function Preview({
           ))}
         </div>
       )}
+      <CtaOverlay cta={layout.cta} language={language} k={K} />
     </div>
   );
 }
