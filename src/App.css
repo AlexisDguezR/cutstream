@@ -231,3 +231,4 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .pv-cam > div { background-repeat: no-repeat; }
 .pv-caption { position: absolute; left: 6px; right: 6px; text-align: center; font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; line-height: 1.1; color: #fff; -webkit-text-stroke: 3px #000; paint-order: stroke fill; pointer-events: none; }
 .pv-caption .hl { color: #ffd700; }
+.border-width { min-width: 160px; }

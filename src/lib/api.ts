@@ -30,6 +30,8 @@ export interface Layout {
   /** Floating: gameplay behind the facecam. */
   background: "blur" | "center";
   border: boolean;
+  /** Border thickness in clip pixels (of 1080 wide). */
+  borderWidth: number;
   borderColor: string;
   shadow: boolean;
 }

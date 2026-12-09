@@ -63,6 +63,8 @@ pub struct Layout {
     /// Floating: gameplay behind the facecam, "blur" or "center".
     pub background: String,
     pub border: bool,
+    /// Border thickness in clip pixels (of 1080 wide).
+    pub border_width: u32,
     /// "#rrggbb"
     pub border_color: String,
     pub shadow: bool,
@@ -79,6 +81,7 @@ impl Default for Layout {
             cam_y: 0.17,
             background: "blur".into(),
             border: true,
+            border_width: 8,
             border_color: "#ffffff".into(),
             shadow: true,
         }
@@ -109,6 +112,7 @@ impl Layout {
         self.cam_size = self.cam_size.clamp(0.15, 0.8);
         self.cam_x = self.cam_x.clamp(0.0, 1.0);
         self.cam_y = self.cam_y.clamp(0.0, 1.0);
+        self.border_width = self.border_width.clamp(2, 40);
         if parse_hex(&self.border_color).is_none() {
             self.border_color = "#ffffff".into();
         }
@@ -133,7 +137,7 @@ struct Float {
 impl Float {
     fn new(l: &Layout) -> Self {
         let size = even(OUT_W as f64 * l.cam_size);
-        let border = if l.border { even((size as f64 / 45.0).max(6.0)) } else { 0 };
+        let border = if l.border { even(l.border_width as f64) } else { 0 };
         let outer = (size + 2 * border) as i64;
         // Keep the whole facecam, border included, on screen.
         let cx = (l.cam_x * OUT_W as f64).round() as i64;

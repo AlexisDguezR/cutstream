@@ -60,7 +60,7 @@ function fitCam(cam: CamRect, aspect: number, nw: number, nh: number): CamRect {
 /** Floating facecam position in clip pixels, as layout.rs computes it. */
 function floatGeometry(l: Layout) {
   const size = even(OUT_W * l.camSize);
-  const border = l.border ? even(Math.max(6, size / 45)) : 0;
+  const border = l.border ? even(l.borderWidth) : 0;
   const outer = size + 2 * border;
   const x = clamp(Math.round(l.camX * OUT_W) - outer / 2, 0, OUT_W - outer);
   const y = clamp(Math.round(l.camY * OUT_H) - outer / 2, 0, OUT_H - outer);
@@ -274,6 +274,19 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
                       />
                     ))}
                   </div>
+                )}
+                {layout.border && (
+                  <label className="border-width">
+                    <span>Thickness · {layout.borderWidth}px</span>
+                    <input
+                      type="range"
+                      min={2}
+                      max={40}
+                      step={2}
+                      value={layout.borderWidth}
+                      onChange={(e) => change({ borderWidth: Number(e.target.value) })}
+                    />
+                  </label>
                 )}
                 <label className="check">
                   <input type="checkbox" checked={layout.shadow} onChange={(e) => change({ shadow: e.target.checked })} />
