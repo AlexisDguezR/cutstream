@@ -1,0 +1,238 @@
+//! Rendering the kept clips as vertical 1080×1920 MP4s with burned-in
+//! captions.
+//!
+//! Per clip:
+//! 1. Video: for a VOD link, yt-dlp downloads only `start-5s .. end+5s`
+//!    (measured: 38 s of 1080p60 in 8 s, starting exactly where requested,
+//!    so transcript times line up). A local file is read in place.
+//! 2. Captions: `captions.rs` writes an ASS file from the transcript (with
+//!    the user's word fixes).
+//! 3. ffmpeg crops/pads to 9:16 (`cropMode`), burns in the captions and
+//!    encodes H.264 + AAC into the output folder.
+//!
+//! A clip is skipped if it was already rendered with the same edges, layout
+//! and caption text.
+
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
+
+use crate::jobs::{self, Job, JobProgress, Source, Stage};
+use crate::scoring::{self, Clip};
+use crate::tasks::{self, StepError, Task};
+use crate::{captions, settings, tools, transcribe};
+
+/// Extra video downloaded on each side of a clip (sections start on a
+/// keyframe, and the user may want to nudge edges later).
+const MARGIN_MS: u64 = 5_000;
+
+/// Render every kept clip; updates `clips.json` with each output as it's done.
+pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
+    let mut clips = scoring::load_clips(app, &job.id)?;
+    let kept: Vec<usize> = (0..clips.len()).filter(|&i| clips[i].keep).collect();
+    if kept.is_empty() {
+        return Err("Select at least one clip to render.".into());
+    }
+    let ffmpeg = tools::find_ffmpeg_with_captions()
+        .ok_or("This FFmpeg can't burn in captions. Install a full build: brew install ffmpeg-full")?;
+    let settings = settings::load(app).unwrap_or_default();
+    let out_dir = output_dir(app, &settings, job)?;
+    let _ = app.asset_protocol_scope().allow_directory(&out_dir, true);
+    let work_root = jobs::job_dir(app, &job.id)?.join("render");
+    let transcript = transcribe::load(app, &job.id)?;
+    let words = transcribe::collapse_repeats(transcript.words);
+    let crop = settings_crop(&job.options.crop_mode);
+
+    let total = kept.len();
+    for (n, &i) in kept.iter().enumerate() {
+        task.check()?;
+        let clip = clips[i].clone();
+        let ass = captions::build(&words, clip.start, clip.end);
+        let key = render_key(&clip, crop, &ass);
+        if clip.rendered_key.as_deref() == Some(key.as_str())
+            && clip.output.as_deref().is_some_and(|o| Path::new(o).is_file())
+        {
+            continue;
+        }
+
+        let report = |frac: f64, detail: &str| {
+            let mut p = JobProgress::new(&job.id, Stage::Render);
+            p.percent = Some(((n as f64 + frac) / total as f64 * 100.0).min(100.0));
+            p.detail = Some(format!("Clip {} of {total} · {detail}", n + 1));
+            p.emit(app);
+        };
+
+        let work = work_root.join(&clip.id);
+        fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+        fs::write(work.join("captions.ass"), &ass).map_err(|e| e.to_string())?;
+
+        // 1. The video for this clip, and where the clip starts inside it.
+        let (input, offset_ms) = match (&job.source, &job.video_path) {
+            (_, Some(video)) => (PathBuf::from(video), clip.start),
+            (Source::Url { url }, None) => {
+                report(0.0, "downloading video");
+                let from = clip.start.saturating_sub(MARGIN_MS);
+                let to = clip.end + MARGIN_MS;
+                (download_section(task, url, from, to, &work)?, clip.start - from)
+            }
+            (Source::File { .. }, None) => return Err("The source video is missing.".into()),
+        };
+
+        // 2. Vertical video with captions.
+        report(0.05, "rendering");
+        let name = format!("{:02} - {}.mp4", n + 1, safe_name(&clip.title, 70));
+        let output = out_dir.join(&name);
+        let tmp = work.join("output.mp4");
+        let duration_ms = clip.end - clip.start;
+        let mut cmd = tools::command(&ffmpeg);
+        cmd.current_dir(&work) // so the ass filter gets a plain relative path
+            .args(["-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1"])
+            .args(["-ss", &secs(offset_ms)])
+            .arg("-i")
+            .arg(&input)
+            .args(["-t", &secs(duration_ms)])
+            .args(["-filter_complex", &filter(crop)])
+            .args(["-map", "[v]", "-map", "0:a?"])
+            .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
+            .args(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
+            .arg(&tmp);
+        let mut last_error = None;
+        tasks::run(task, cmd, "ffmpeg", |line| {
+            if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<u64>().ok()) {
+                report(0.05 + 0.95 * (us as f64 / 1000.0 / duration_ms as f64).min(1.0), "rendering");
+            } else if !line.contains('=') {
+                last_error = Some(line.to_string());
+            }
+        })
+        .map_err(|e| e.with_detail(last_error.map(|l| format!("Could not render \"{}\": {l}", clip.title))))?;
+        fs::copy(&tmp, &output).map_err(|e| format!("Could not save the clip: {e}"))?;
+        let _ = fs::remove_dir_all(&work);
+
+        clips[i].output = Some(output.to_string_lossy().into_owned());
+        clips[i].rendered_key = Some(key);
+        scoring::save_clips(app, &job.id, &clips)?;
+    }
+    let _ = fs::remove_dir_all(&work_root);
+    Ok(())
+}
+
+#[derive(Clone, Copy, Hash)]
+enum Crop {
+    Blur,
+    Center,
+}
+
+fn settings_crop(mode: &str) -> Crop {
+    match mode {
+        "center" => Crop::Center,
+        // "split" (facecam + gameplay) needs the facecam position; until
+        // that's set up, use the layout that never cuts anything off.
+        _ => Crop::Blur,
+    }
+}
+
+/// The ffmpeg filter graph for a layout, ending in captions as `[v]`.
+fn filter(crop: Crop) -> String {
+    let fill = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1";
+    match crop {
+        // Whole frame in the middle over a blurred, darkened copy of itself.
+        Crop::Blur => format!(
+            "[0:v]split[a][b];[a]{fill},boxblur=24:3,eq=brightness=-0.12[bg];\
+[b]scale=1080:-2,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,ass=captions.ass[v]"
+        ),
+        Crop::Center => format!("[0:v]{fill},ass=captions.ass[v]"),
+    }
+}
+
+/// Download just `from..to` (ms) of the VOD's video, up to 1080p.
+fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path) -> Result<PathBuf, StepError> {
+    let ytdlp = tools::find_binary("yt-dlp").ok_or("yt-dlp is not installed. Run: brew install yt-dlp")?;
+    let mut cmd = tools::command(&ytdlp);
+    cmd.args(["--no-playlist", "--no-part", "--concurrent-fragments", "8"])
+        .args(["-f", "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"])
+        .args(["--merge-output-format", "mp4"])
+        .arg("--download-sections")
+        .arg(format!("*{}-{}", secs(from), secs(to)))
+        .arg("-o")
+        .arg(work.join("source.%(ext)s"));
+    if let Some(ffmpeg) = tools::find_binary("ffmpeg") {
+        cmd.arg("--ffmpeg-location").arg(ffmpeg);
+    }
+    cmd.arg("--").arg(url).env("PYTHONUTF8", "1");
+    let mut last_error = None;
+    tasks::run(task, cmd, "yt-dlp", |line| {
+        if let Some(e) = line.strip_prefix("ERROR:") {
+            last_error = Some(e.trim().to_string());
+        }
+    })
+    .map_err(|e| e.with_detail(last_error))?;
+    let path = work.join("source.mp4");
+    if path.is_file() { Ok(path) } else { Err("yt-dlp finished but the clip's video is missing.".into()) }
+}
+
+/// The output folder for this job: <setting or Movies/Clipper>/<stream title>.
+fn output_dir(app: &AppHandle, settings: &settings::Settings, job: &Job) -> Result<PathBuf, String> {
+    let base = if settings.output_dir.trim().is_empty() {
+        app.path().video_dir().map_err(|e| e.to_string())?.join("Clipper")
+    } else {
+        PathBuf::from(settings.output_dir.trim())
+    };
+    let title = job.title.as_deref().unwrap_or("Clips");
+    let dir = base.join(safe_name(title, 60));
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create the output folder: {e}"))?;
+    Ok(dir)
+}
+
+/// A file or folder name that works on macOS and Windows.
+fn safe_name(text: &str, max_chars: usize) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut name: String = collapsed.chars().take(max_chars).collect();
+    // Windows rejects names ending in a dot or space.
+    name = name.trim_end_matches(['.', ' ']).to_string();
+    if name.is_empty() { "Clip".into() } else { name }
+}
+
+/// Changes when anything that affects the rendered file changes.
+fn render_key(clip: &Clip, crop: Crop, ass: &str) -> String {
+    let mut h = DefaultHasher::new();
+    (clip.start, clip.end, crop, ass).hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// 2219410 ms → "2219.410"
+fn secs(ms: u64) -> String {
+    format!("{}.{:03}", ms / 1000, ms % 1000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn makes_safe_file_names() {
+        assert_eq!(safe_name("T-3 Ep. #079 | !s | !sr: ¿qué?", 60), "T-3 Ep. #079 !s !sr ¿qué");
+        assert_eq!(safe_name("a/b\\c", 60), "a b c");
+        assert_eq!(safe_name("...", 60), "Clip");
+        assert_eq!(safe_name("Hola mundo.", 60), "Hola mundo");
+        assert_eq!(safe_name("abcdef", 3), "abc");
+    }
+
+    #[test]
+    fn formats_seconds_for_ffmpeg() {
+        assert_eq!(secs(2_219_410), "2219.410");
+        assert_eq!(secs(5_000), "5.000");
+    }
+
+    #[test]
+    fn split_layout_falls_back_to_blur_for_now() {
+        assert!(matches!(settings_crop("split"), Crop::Blur));
+        assert!(matches!(settings_crop("center"), Crop::Center));
+        assert!(filter(Crop::Blur).ends_with("ass=captions.ass[v]"));
+    }
+}

@@ -1,0 +1,78 @@
+import { useEffect, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { api, Clip } from "../lib/api";
+import { formatTime } from "../lib/format";
+
+interface Props {
+  jobId: string;
+  /** 1-based number of the clip being rendered now, if known. */
+  currentNumber: number | null;
+  onError: (msg: string) => void;
+}
+
+/** Clips appear here as they finish rendering. */
+export default function RenderGrid({ jobId, currentNumber, onError }: Props) {
+  const [clips, setClips] = useState<Clip[]>([]);
+
+  // The backend saves clips.json after each clip; check for new ones.
+  useEffect(() => {
+    const load = () =>
+      api
+        .getClips(jobId)
+        .then(setClips)
+        .catch(() => {});
+    load();
+    const t = window.setInterval(load, 2500);
+    return () => window.clearInterval(t);
+  }, [jobId]);
+
+  const kept = clips.filter((c) => c.keep);
+  if (kept.length === 0) return null;
+  const done = kept.filter((c) => c.output && c.renderedKey).length;
+
+  return (
+    <section className="card">
+      <div className="row spread">
+        <h2>
+          Clips · {done} of {kept.length} ready
+        </h2>
+        <span className="hint">Play them here while the rest render.</span>
+      </div>
+      <div className="render-grid">
+        {kept.map((clip, i) => {
+          const ready = !!(clip.output && clip.renderedKey);
+          const state = ready ? "ready" : currentNumber === i + 1 ? "rendering" : "waiting";
+          return (
+            <div key={clip.id} className={`render-tile ${state}`}>
+              {ready ? (
+                // "#t=0.5" makes the player show a frame instead of black.
+                <video src={`${convertFileSrc(clip.output!)}#t=0.5`} controls preload="metadata" />
+              ) : (
+                <div className="render-placeholder">
+                  <span>{state === "rendering" ? "Rendering…" : "Waiting"}</span>
+                </div>
+              )}
+              <div className="render-meta">
+                <span className="render-title" title={clip.title}>
+                  {i + 1}. {clip.title}
+                </span>
+                <span className="hint">
+                  {formatTime(clip.start)} · {Math.round((clip.end - clip.start) / 1000)}s
+                </span>
+                {ready && (
+                  <button
+                    className="link-btn"
+                    onClick={() => revealItemInDir(clip.output!).catch((e) => onError(String(e)))}
+                  >
+                    Show in Finder
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

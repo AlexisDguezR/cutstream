@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::tasks::{StepError, Task, Tasks};
-use crate::{download, scoring, transcribe};
+use crate::{download, render, scoring, transcribe};
 
 /// Emitted with a `Job` whenever its status or fields change.
 pub const EVENT_JOB_UPDATED: &str = "job-updated";
@@ -65,8 +65,11 @@ pub enum JobStatus {
     Transcribed,
     /// Scoring the stream for moments.
     Picking,
-    /// Suggested clips are ready for the user to review.
+    /// Suggested clips are ready for the user to review (and, after
+    /// rendering, to watch). A render problem shows as `error` here.
     Review,
+    /// Rendering the kept clips.
+    Rendering,
     Failed,
     Cancelled,
 }
@@ -121,6 +124,8 @@ pub enum Stage {
     Transcribe,
     /// Measuring loudness for scoring.
     Analyze,
+    /// Downloading and rendering clips.
+    Render,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -136,6 +141,8 @@ pub struct JobProgress {
     pub speed: Option<f64>,
     /// Seconds left.
     pub eta: Option<u64>,
+    /// What exactly is happening, e.g. "Clip 2 of 6 · rendering".
+    pub detail: Option<String>,
     /// When this stage started (Unix ms), so the UI can show elapsed time
     /// even if it opened midway. Set by `emit`.
     pub started_at: u64,
@@ -186,6 +193,7 @@ impl JobProgress {
             total_bytes: None,
             speed: None,
             eta: None,
+            detail: None,
             started_at: 0,
         }
     }
@@ -351,6 +359,11 @@ pub fn load(app: &AppHandle, id: &str) -> Result<Job, String> {
         job.status,
         JobStatus::Downloading | JobStatus::Transcribing | JobStatus::Picking
     );
+    if job.status == JobStatus::Rendering && !app.state::<Tasks>().is_running(id) {
+        job.status = JobStatus::Review;
+        job.error = Some("Rendering was interrupted. Finished clips were kept; render again to continue.".into());
+        save(app, &job)?;
+    }
     if active && !app.state::<Tasks>().is_running(id) {
         job.status = JobStatus::Failed;
         job.error = Some("This was interrupted when the app closed. Click Retry to continue.".into());
@@ -411,7 +424,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
         }
     }
     save(app, &job)?;
-    start(app, job.clone())?;
+    start(app, job.clone(), run_pipeline)?;
     Ok(job)
 }
 
@@ -438,7 +451,20 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
         JobStatus::Transcribing
     };
     publish(app, &job);
-    start(app, job.clone())?;
+    start(app, job.clone(), run_pipeline)?;
+    Ok(job)
+}
+
+/// Render the job's kept clips in the background.
+pub fn render(app: &AppHandle, id: &str) -> Result<Job, String> {
+    let mut job = load(app, id)?;
+    if job.status != JobStatus::Review {
+        return Err("Clips can be rendered once the job is ready to review.".into());
+    }
+    job.status = JobStatus::Rendering;
+    job.error = None;
+    publish(app, &job);
+    start(app, job.clone(), run_render)?;
     Ok(job)
 }
 
@@ -446,15 +472,17 @@ pub fn cancel(app: &AppHandle, id: &str) {
     app.state::<Tasks>().cancel(id);
 }
 
-/// Run the pipeline for `job` on a background thread.
-fn start(app: &AppHandle, mut job: Job) -> Result<(), String> {
+type Runner = fn(&AppHandle, &Arc<Task>, &mut Job) -> Result<(), StepError>;
+
+/// Run `runner` for `job` on a background thread.
+fn start(app: &AppHandle, mut job: Job, runner: Runner) -> Result<(), String> {
     let task = app
         .state::<Tasks>()
         .start(&job.id)
         .ok_or("This job is already running.")?;
     let app = app.clone();
     std::thread::spawn(move || {
-        let result = run_pipeline(&app, &task, &mut job);
+        let result = runner(&app, &task, &mut job);
         match result {
             Ok(()) => {}
             Err(StepError::Cancelled) => {
@@ -493,10 +521,29 @@ fn run_pipeline(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), 
         transcribe::run(app, task, job)?;
     }
     task.check()?;
-    job.status = JobStatus::Picking;
-    publish(app, job);
-    scoring::run(app, task, job)?;
+    // Never re-score a job that has clips: it would discard the user's edits.
+    if !has_file(app, &job.id, scoring::CLIPS_FILE) {
+        job.status = JobStatus::Picking;
+        publish(app, job);
+        scoring::run(app, task, job)?;
+    }
     job.status = JobStatus::Review;
+    Ok(())
+}
+
+/// Rendering always returns to the review screen; problems show there as a
+/// message, and finished clips are kept.
+fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), StepError> {
+    let result = render::run(app, task, job);
+    job.status = JobStatus::Review;
+    job.error = match result {
+        Ok(()) => None,
+        Err(StepError::Cancelled) => Some("Rendering was cancelled. Finished clips were kept.".into()),
+        Err(StepError::Failed(msg)) => Some(msg),
+    };
+    if let Ok(dir) = job_dir(app, &job.id) {
+        let _ = fs::remove_dir_all(dir.join("render"));
+    }
     Ok(())
 }
 

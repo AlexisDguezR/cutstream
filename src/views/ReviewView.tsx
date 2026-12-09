@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip, Job, Transcript } from "../lib/api";
 import { formatTime } from "../lib/format";
 
@@ -44,7 +45,8 @@ export default function ReviewView({ job, transcript, onError }: Props) {
     let { start, end } = clip;
     if (edge === "start") start = Math.min(Math.max(0, start + seconds * 1000), end - 1000);
     else end = Math.max(Math.min(duration, end + seconds * 1000), start + 1000);
-    edit(clip.id, { start, end });
+    // Changed edges mean the rendered file is out of date.
+    edit(clip.id, { start, end, renderedKey: null });
   }
 
   // The backend cuts a small audio file of exactly this clip (cached), which
@@ -70,6 +72,17 @@ export default function ReviewView({ job, transcript, onError }: Props) {
       onError(`Could not play the audio: ${e}`);
     } finally {
       setLoading(null);
+    }
+  }
+
+  async function render() {
+    if (!clips) return;
+    window.clearTimeout(saveTimer.current);
+    try {
+      await api.saveClips(job.id, clips);
+      await api.renderClips(job.id);
+    } catch (e) {
+      onError(String(e));
     }
   }
 
@@ -178,6 +191,25 @@ export default function ReviewView({ job, transcript, onError }: Props) {
 
             <p className="clip-text">{textOf(clip) || "…"}</p>
 
+            {clip.output && (
+              <div className="rendered">
+                {clip.renderedKey ? (
+                  <video className="rendered-video" src={convertFileSrc(clip.output)} controls preload="metadata" />
+                ) : (
+                  <span className="pill warn-pill">Edited since rendering · render again to update</span>
+                )}
+                <div className="rendered-info">
+                  {clip.renderedKey && <span className="pill ok">Rendered</span>}
+                  <span className="muted small path" title={clip.output}>
+                    {clip.output.split(/[\\/]/).pop()}
+                  </span>
+                  <button onClick={() => revealItemInDir(clip.output!).catch((e) => onError(String(e)))}>
+                    Show in Finder
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="trim">
               {(["start", "end"] as const).map((edge) => (
                 <div key={edge} className="row">
@@ -214,10 +246,14 @@ export default function ReviewView({ job, transcript, onError }: Props) {
 
       {clips.length > 0 && (
         <div className="actions">
-          <button className="primary" disabled title="Rendering is the next milestone">
+          <button className="primary" disabled={kept === 0} onClick={render}>
             Render {kept} clip{kept === 1 ? "" : "s"}
           </button>
-          <span className="muted">Rendering is the next milestone.</span>
+          <span className="muted">
+            {kept === 0
+              ? "Tick the clips you want."
+              : "Vertical 1080×1920 with captions. Already rendered clips are skipped."}
+          </span>
         </div>
       )}
     </>

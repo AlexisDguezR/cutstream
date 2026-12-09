@@ -4,6 +4,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { api, events, Job, JobProgress, Stage, Transcript, Word } from "../lib/api";
 import { formatBytes, formatDuration, formatEta, formatTime, languageName } from "../lib/format";
 import ReviewView from "./ReviewView";
+import RenderGrid from "./RenderGrid";
 
 interface Props {
   initial: Job;
@@ -36,6 +37,7 @@ const STAGE_TITLES: Record<Stage, string> = {
   speech: "Finding speech in the audio",
   transcribe: "Transcribing",
   analyze: "Finding the best moments",
+  render: "Rendering clips",
 };
 
 /** Which progress stages belong to each running status. */
@@ -43,6 +45,7 @@ const STATUS_STAGES: Record<string, Stage[]> = {
   downloading: ["download"],
   transcribing: ["model", "prepare", "speech", "transcribe"],
   picking: ["analyze"],
+  rendering: ["render"],
 };
 
 const STEPS = [
@@ -50,6 +53,7 @@ const STEPS = [
   { label: "Transcript", statuses: ["transcribing", "transcribed"] },
   { label: "Moments", statuses: ["picking"] },
   { label: "Review", statuses: ["review"] },
+  { label: "Clips", statuses: ["rendering"] },
 ];
 
 /** "20261205" → "Dec 5, 2026" */
@@ -141,8 +145,13 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
     }
   }
 
-  const running = job.status === "downloading" || job.status === "transcribing" || job.status === "picking";
-  const defaultStage: Record<string, Stage> = { downloading: "download", transcribing: "prepare", picking: "analyze" };
+  const running = ["downloading", "transcribing", "picking", "rendering"].includes(job.status);
+  const defaultStage: Record<string, Stage> = {
+    downloading: "download",
+    transcribing: "prepare",
+    picking: "analyze",
+    rendering: "render",
+  };
   // Ignore progress left over from a previous step.
   const stage: Stage | null =
     progress && STATUS_STAGES[job.status]?.includes(progress.stage) ? progress.stage : (defaultStage[job.status] ?? null);
@@ -158,6 +167,12 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
     return () => window.clearInterval(t);
   }, [running]);
   const elapsed = current?.startedAt ? `${formatDuration(now - current.startedAt)} elapsed` : null;
+  // Rendering reports no time left; estimate it from the pace so far.
+  const renderEta =
+    stage === "render" && current?.startedAt && current.percent != null && current.percent > 2
+      ? Math.round((((now - current.startedAt) / 1000) * (100 - current.percent)) / current.percent)
+      : null;
+  const renderingNumber = stage === "render" ? Number(current?.detail?.match(/^Clip (\d+)/)?.[1] ?? NaN) || null : null;
   // The backend sends the speech-scan estimate once, when the scan starts; if
   // this page opened later, work it out the same way (~27 s per hour of audio).
   const speechEstimate =
@@ -218,6 +233,8 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                     ? "Scanning the whole video for speech before transcribing."
                   : stage === "analyze"
                     ? "Listening for loud reactions and bursts of speech…"
+                    : stage === "render"
+                      ? (current?.detail ?? "Starting…")
                     : "Runs on this computer; nothing is uploaded."}
             </span>
             <span className="muted small">
@@ -225,7 +242,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                 elapsed,
                 stage === "speech" && speechEstimate != null
                   ? `usually about ${formatDuration(speechEstimate * 1000)}`
-                  : formatEta(current?.eta ?? null),
+                  : formatEta(current?.eta ?? renderEta),
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -235,6 +252,10 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
             <button onClick={() => run(() => api.cancelJob(job.id))}>Cancel</button>
           </div>
         </section>
+      )}
+
+      {job.status === "rendering" && (
+        <RenderGrid jobId={job.id} currentNumber={renderingNumber} onError={setError} />
       )}
 
       {job.status === "transcribing" && liveLines.length > 0 && (
@@ -287,6 +308,8 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
           </div>
         </section>
       )}
+
+      {job.status === "review" && job.error && <div className="banner warn">{job.error}</div>}
 
       {job.status === "review" && <ReviewView job={job} transcript={transcript} onError={setError} />}
 

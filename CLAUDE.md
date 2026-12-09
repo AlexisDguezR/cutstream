@@ -35,7 +35,7 @@ Pipeline (one "job" per video), every step in the Rust backend:
 - **Jobs**: one folder per job (`jobs/<id>/`). Every step must be cancellable (`tasks.rs`), resumable with Retry, and clean up its temporary files on cancel, failure or an interrupted run.
 - **Settings**: JSON in the app config dir (`settings.rs`). Add new fields with a default in `impl Default` so older files still load (`#[serde(default)]`).
 - **Claude calls** (cloud level, `anthropic`): made from Rust over raw HTTPS to `POST /v1/messages`, since there's no official Rust SDK. Default model `claude-opus-5-5` (user-selectable in Settings). Use adaptive thinking (`thinking: {type: "adaptive"}`, or omit it), structured outputs (`output_config.format`) for the clip list, and streaming for long transcripts. Don't send `budget_tokens`, `temperature` or assistant prefill: current models reject them. Check `stop_reason` (handle `refusal` and `max_tokens`) before reading content.
-- **Captions**: burned into the video (ASS subtitles via ffmpeg). Don't produce `.srt` as the deliverable.
+- **Captions**: burned into the video (ASS subtitles via ffmpeg's `ass` filter, `captions.rs`). Don't produce `.srt` as the deliverable. Homebrew's standard `ffmpeg` lacks libass; use `tools::find_ffmpeg_with_captions` (finds `ffmpeg-full`) for anything that draws text, and bundle an ffmpeg with libass.
 - **Languages**: the user and their audience are mostly Spanish speakers. Never assume English; keep whisper language detection on and the caption language selectable.
 - **Cross-platform**: no macOS-only APIs without a Windows path. Build paths with `PathBuf`, not string concatenation.
 - UI text is in English for now; keep strings simple so they can be translated later.

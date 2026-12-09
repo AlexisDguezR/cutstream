@@ -42,6 +42,13 @@ pub struct Clip {
     /// Relative to the best moment of this stream (100).
     pub score: u32,
     pub keep: bool,
+    /// The rendered MP4, once rendered.
+    #[serde(default)]
+    pub output: Option<String>,
+    /// Fingerprint of what `output` was rendered from (edges, layout,
+    /// captions); a mismatch means it must be rendered again.
+    #[serde(default)]
+    pub rendered_key: Option<String>,
 }
 
 /// Measure loudness, score the transcript and save suggested clips.
@@ -274,6 +281,8 @@ pub fn pick(
             score: (w.score / best * 100.0).round() as u32,
             // Pre-select the top ones only on the first pass.
             keep: taken.is_empty() && clips.len() < options.clip_count as usize,
+            output: None,
+            rendered_key: None,
         });
     }
     clips

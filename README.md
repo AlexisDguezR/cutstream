@@ -6,7 +6,7 @@ Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper tran
 
 **Free by default.** Everything runs on your own computer, with no account or API key. If you want sharper picks, you can plug in a cloud AI (Claude, or any OpenAI-compatible service) with your own key.
 
-> **Status:** early. Downloading, transcription, free moment scoring and the review screen work. Rendering is next.
+> **Status:** early. The whole flow works: download, transcription, free moment scoring, review and rendering vertical clips with captions.
 
 ## How it works
 
@@ -27,9 +27,11 @@ Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper tran
 - The three tools Clipper drives:
 
 ```bash
-brew install rustup ffmpeg yt-dlp whisper-cpp
+brew install rustup ffmpeg ffmpeg-full yt-dlp whisper-cpp
 rustup default stable
 ```
+
+`ffmpeg-full` is needed for the captions: Homebrew's standard `ffmpeg` is built without libass, so it can't burn in subtitles. Both install side by side.
 
 Homebrew's `rustup` is keg-only, so add it to your PATH (for example in `~/.zshrc`):
 
@@ -85,7 +87,9 @@ src-tauri/           Rust backend (Tauri 2)
 - [ ] Local AI picking (llama.cpp, model download on first use)
 - [ ] Cloud AI picking (Claude, OpenAI-compatible)
 - [x] Clip review screen (play, trim, rename, keep or drop)
-- [ ] Render: 9:16 crop modes + word-by-word burned-in captions
+- [x] Render: 9:16 (blurred background or center crop) + word-by-word burned-in captions
+- [ ] Facecam + gameplay layout
+- [ ] Caption editing and styles
 - [ ] Caption translation
 - [ ] Bundle the tools inside the app (no Homebrew needed), with yt-dlp self-updates
 - [ ] Windows build

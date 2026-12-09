@@ -1,6 +1,8 @@
+mod captions;
 mod download;
 mod jobs;
 mod models;
+mod render;
 mod scoring;
 mod settings;
 mod tasks;
@@ -123,13 +125,26 @@ async fn get_transcript(app: tauri::AppHandle, id: String) -> Result<Transcript,
 
 #[tauri::command]
 fn get_clips(app: tauri::AppHandle, id: String) -> Result<Vec<Clip>, String> {
-    scoring::load_clips(&app, &id)
+    use tauri::Manager;
+    let clips = scoring::load_clips(&app, &id)?;
+    // Let the review screen play rendered clips (they live outside the app's
+    // folder; permission doesn't survive a restart).
+    for output in clips.iter().filter_map(|c| c.output.as_deref()) {
+        let _ = app.asset_protocol_scope().allow_file(output);
+    }
+    Ok(clips)
 }
 
 /// Save the user's edits from the review screen.
 #[tauri::command]
 fn save_clips(app: tauri::AppHandle, id: String, clips: Vec<Clip>) -> Result<(), String> {
     scoring::save_clips(&app, &id, &clips)
+}
+
+/// Render the job's kept clips in the background.
+#[tauri::command]
+fn render_clips(app: tauri::AppHandle, id: String) -> Result<Job, String> {
+    jobs::render(&app, &id)
 }
 
 /// Suggest `extra` more moments, keeping the existing ones and their edits.
@@ -171,6 +186,7 @@ pub fn run() {
             get_clips,
             save_clips,
             more_clips,
+            render_clips,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

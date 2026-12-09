@@ -15,6 +15,7 @@ const STATUS_LABELS: Record<Job["status"], string> = {
   transcribed: "Transcribed",
   picking: "Finding moments",
   review: "Ready to review",
+  rendering: "Rendering",
   failed: "Failed",
   cancelled: "Cancelled",
 };

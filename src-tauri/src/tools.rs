@@ -7,6 +7,7 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +22,8 @@ pub struct ToolStatus {
     pub version: Option<String>,
     /// How to install it if missing.
     pub install_hint: &'static str,
+    /// A problem with the installed tool, e.g. FFmpeg without caption support.
+    pub warning: Option<String>,
 }
 
 struct ToolSpec {
@@ -60,6 +63,40 @@ const TOOLS: &[ToolSpec] = &[
 ];
 
 const FALLBACK_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
+
+/// Homebrew's standard `ffmpeg` is built without libass, so it can't burn in
+/// captions; the keg-only `ffmpeg-full` can. Bundled builds will include it.
+const FFMPEG_FULL_DIRS: &[&str] = &["/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"];
+
+/// Remembers an ffmpeg that has caption support (only successes, so
+/// installing one while the app runs is picked up).
+static CAPTION_FFMPEG: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// An ffmpeg that can burn in ASS captions (has the `ass` filter).
+pub fn find_ffmpeg_with_captions() -> Option<PathBuf> {
+    if let Some(p) = CAPTION_FFMPEG.lock().unwrap().clone() {
+        return Some(p);
+    }
+    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let candidates = find_binary("ffmpeg")
+        .into_iter()
+        .chain(FFMPEG_FULL_DIRS.iter().map(|d| PathBuf::from(d).join(exe)).filter(|p| p.is_file()));
+    for path in candidates {
+        if has_ass_filter(&path) {
+            *CAPTION_FFMPEG.lock().unwrap() = Some(path.clone());
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn has_ass_filter(path: &Path) -> bool {
+    command(path)
+        .args(["-hide_banner", "-filters"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.split_whitespace().nth(1) == Some("ass")))
+        .unwrap_or(false)
+}
 
 /// Find a binary by name. Returns its absolute path.
 pub fn find_binary(binary: &str) -> Option<PathBuf> {
@@ -102,6 +139,8 @@ pub fn check_all() -> Vec<ToolStatus> {
         .map(|spec| {
             let path = find_binary(spec.binary);
             let version = path.as_ref().and_then(|p| read_version(p, spec.version_args));
+            let warning = (spec.id == "ffmpeg" && path.is_some() && find_ffmpeg_with_captions().is_none())
+                .then(|| "This FFmpeg can't burn in captions. Run: brew install ffmpeg-full".to_string());
             ToolStatus {
                 id: spec.id,
                 name: spec.name,
@@ -109,6 +148,7 @@ pub fn check_all() -> Vec<ToolStatus> {
                 path: path.map(|p| p.display().to_string()),
                 version,
                 install_hint: spec.install_hint,
+                warning,
             }
         })
         .collect()

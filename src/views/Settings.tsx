@@ -252,6 +252,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                   <div className="muted small">
                     {t.path ? `${t.path}${t.version ? ` · ${t.version}` : ""}` : <>Install with <code>{t.installHint}</code></>}
                   </div>
+                  {t.warning && <div className="small warn-text">{t.warning}</div>}
                 </div>
               </li>
             ))}

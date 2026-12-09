@@ -37,6 +37,8 @@ export interface ToolStatus {
   path: string | null;
   version: string | null;
   installHint: string;
+  /** A problem with the installed tool. */
+  warning: string | null;
 }
 
 export type Source = { kind: "url"; url: string } | { kind: "file"; path: string };
@@ -57,6 +59,7 @@ export type JobStatus =
   | "transcribed"
   | "picking"
   | "review"
+  | "rendering"
   | "failed"
   | "cancelled";
 
@@ -85,7 +88,7 @@ export interface Job {
 }
 
 /** download: yt-dlp · model: one-time speech model download · prepare: audio conversion · analyze: loudness */
-export type Stage = "download" | "model" | "prepare" | "speech" | "transcribe" | "analyze";
+export type Stage = "download" | "model" | "prepare" | "speech" | "transcribe" | "analyze" | "render";
 
 export interface Clip {
   id: string;
@@ -98,6 +101,10 @@ export interface Clip {
   /** Relative to the best moment of this stream (100). */
   score: number;
   keep: boolean;
+  /** The rendered MP4, once rendered. */
+  output: string | null;
+  /** Fingerprint of what was rendered; null means render again. */
+  renderedKey: string | null;
 }
 
 export interface Word {
@@ -123,6 +130,8 @@ export interface JobProgress {
   speed: number | null;
   /** Seconds left. */
   eta: number | null;
+  /** e.g. "Clip 2 of 6 · rendering" */
+  detail: string | null;
   /** When this stage started (Unix ms). */
   startedAt: number;
 }
@@ -166,6 +175,8 @@ export const api = {
   saveClips: (id: string, clips: Clip[]) => invoke<void>("save_clips", { id, clips }),
   /** Add up to `extra` new moments; returns the full list. */
   moreClips: (id: string, extra: number) => invoke<Clip[]>("more_clips", { id, extra }),
+  /** Render the kept clips in the background. */
+  renderClips: (id: string) => invoke<Job>("render_clips", { id }),
 };
 
 export const CLAUDE_MODELS = [
@@ -198,5 +209,5 @@ export const LANGUAGES = [
 export const CROP_MODES: { id: CropMode; label: string; hint: string }[] = [
   { id: "blur", label: "Fit + blurred background", hint: "Whole frame visible, nothing cut off" },
   { id: "center", label: "Center crop", hint: "Fills the screen, sides are cut" },
-  { id: "split", label: "Facecam + gameplay", hint: "Facecam on top, gameplay below" },
+  { id: "split", label: "Facecam + gameplay (coming soon)", hint: "Facecam on top, gameplay below. Uses the blurred layout until it's ready." },
 ];
