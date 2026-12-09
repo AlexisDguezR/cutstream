@@ -28,6 +28,8 @@ export default function App() {
   const [settingsOpened, setSettingsOpened] = useState(0);
   // A link from My channels to start New clips with.
   const [prefillUrl, setPrefillUrl] = useState("");
+  // Bumped by the sidebar link, so My channels opens on the hub.
+  const [channelsOpened, setChannelsOpened] = useState(0);
   const [hasKey, setHasKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
@@ -99,7 +101,13 @@ export default function App() {
           >
             New clips
           </button>
-          <button className={view === "channels" ? "active" : ""} onClick={() => setView("channels")}>
+          <button
+            className={view === "channels" ? "active" : ""}
+            onClick={() => {
+              setChannelsOpened((n) => n + 1);
+              setView("channels");
+            }}
+          >
             My channels
           </button>
 
@@ -167,6 +175,7 @@ export default function App() {
           />
         ) : view === "channels" ? (
           <ChannelsView
+            key={channelsOpened}
             channels={settings.channels}
             onChannels={(channels) => setSettings({ ...settings, channels })}
             jobs={recent}
