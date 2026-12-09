@@ -418,3 +418,7 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .clip-detail input.title { font-size: 16px; font-weight: 600; background: transparent; border-color: transparent; padding: 6px 8px; margin: 0 -8px; }
 .clip-detail input.title:hover { border-color: var(--border); }
 .clip-detail .clip-text { max-height: 10em; }
+.settings-tabs { flex-wrap: wrap; }
+.settings-tabs button { position: relative; }
+.settings-tabs .dot { position: absolute; top: 5px; right: 5px; }
+.save-bar:not(.dirty) { opacity: 0.85; }

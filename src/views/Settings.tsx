@@ -1,11 +1,20 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, CaptionStyle, Settings, ToolStatus, CLAUDE_MODELS, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
+import { api, CaptionStyle, Settings, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 import { toast } from "../lib/toast";
 import CaptionPreview, { CAPTION_FONTS } from "./CaptionPreview";
 import { ColorPicker } from "./CtaEditor";
 
 const SAMPLE = ["esto", "está", "brutal"];
+
+type TabId = "picking" | "captions" | "transcription" | "defaults" | "tools";
+const TABS: { id: TabId; label: string }[] = [
+  { id: "picking", label: "Clip picking" },
+  { id: "captions", label: "Captions" },
+  { id: "transcription", label: "Transcription" },
+  { id: "defaults", label: "Defaults" },
+  { id: "tools", label: "Tools" },
+];
 const PREVIEW_K = 180 / 1080;
 
 interface Props {
@@ -34,6 +43,12 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
     api.checkTools().then(setTools).catch((e) => toast.error(String(e)));
   };
   useEffect(refreshTools, []);
+
+  const [tab, setTab] = useState<TabId>("picking");
+  // What was last saved, to know when there are unsaved changes.
+  const snapshot = () => JSON.stringify([draft, wordsText, vocabText, fixesText]);
+  const [saved, setSaved] = useState(snapshot);
+  const dirty = snapshot() !== saved;
 
   const update = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...draft, [k]: v });
   const cs = draft.captionStyle;
@@ -108,6 +123,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
     try {
       await api.saveSettings(next);
       setDraft(next);
+      setSaved(JSON.stringify([next, wordsText, vocabText, fixesText]));
       onSaved(next);
       toast.ok("Settings saved.");
       return true;
@@ -124,6 +140,16 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       </header>
 
 
+      <div className="segmented settings-tabs" role="tablist">
+        {TABS.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+            {t.label}
+            {t.id === "tools" && tools?.some((x) => !x.path || x.warning) && <span className="dot" title="Something needs attention" />}
+          </button>
+        ))}
+      </div>
+
+      {tab === "picking" && (
       <section className="card">
         <h2>Clip picking</h2>
         <div className="segmented">
@@ -237,7 +263,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
           <span className="hint">Comma-separated. Moments where these are said score higher.</span>
         </label>
       </section>
+      )}
 
+      {tab === "transcription" && (
       <section className="card">
         <h2>Transcription</h2>
         <label>
@@ -271,11 +299,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             One per line: misheard = correct. Applied to every transcript and caption, including existing ones.
           </span>
         </label>
-        <div className="actions">
-          <button className="primary" onClick={save}>Save settings</button>
-        </div>
       </section>
+      )}
 
+      {tab === "captions" && (
       <section className="card">
         <div className="row spread">
           <h2>Captions</h2>
@@ -383,15 +410,38 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             />
           </div>
         </div>
-        <div className="actions">
-          <button className="primary" onClick={save}>Save settings</button>
-        </div>
       </section>
+      )}
 
+      {tab === "defaults" && (
       <section className="card">
-        <h2>Defaults</h2>
+        <h2>Defaults for new clips</h2>
+        <div className="grid3">
+          <label>
+            Clips per stream
+            <input type="number" min={1} max={30} value={draft.clipCount} onChange={(e) => update("clipCount", +e.target.value)} />
+          </label>
+          <label>
+            Shortest clip (s)
+            <input type="number" min={5} max={180} value={draft.minClipSeconds} onChange={(e) => update("minClipSeconds", +e.target.value)} />
+          </label>
+          <label>
+            Longest clip (s)
+            <input type="number" min={5} max={180} value={draft.maxClipSeconds} onChange={(e) => update("maxClipSeconds", +e.target.value)} />
+          </label>
+        </div>
         <label>
-          Default prompt
+          Caption language
+          <select value={draft.subtitleLanguage} onChange={(e) => update("subtitleLanguage", e.target.value)}>
+            {LANGUAGES.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          What to look for (sent to the AI)
           <textarea rows={3} value={draft.defaultPrompt} onChange={(e) => update("defaultPrompt", e.target.value)} />
         </label>
         <label>
@@ -401,11 +451,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             <span className="muted path">{draft.outputDir || "~/Movies/Clipper (default)"}</span>
           </div>
         </label>
-        <div className="actions">
-          <button className="primary" onClick={save}>Save settings</button>
-        </div>
       </section>
+      )}
 
+      {tab === "tools" && (
       <section className="card">
         <div className="row spread">
           <h2>Tools</h2>
@@ -430,6 +479,14 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
           </ul>
         )}
       </section>
+      )}
+
+      <div className={`render-bar save-bar ${dirty ? "dirty" : ""}`}>
+        <button className="primary" disabled={!dirty} onClick={save}>
+          Save settings
+        </button>
+        <span className="muted">{dirty ? "You have unsaved changes." : "All changes saved."}</span>
+      </div>
     </div>
   );
 }
