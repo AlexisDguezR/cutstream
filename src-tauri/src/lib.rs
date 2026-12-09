@@ -1,12 +1,14 @@
 mod download;
 mod jobs;
 mod models;
+mod scoring;
 mod settings;
 mod tasks;
 mod transcribe;
 mod tools;
 
 use jobs::{Job, JobOptions, Source};
+use scoring::Clip;
 use transcribe::Transcript;
 use settings::Settings;
 use tools::ToolStatus;
@@ -60,12 +62,28 @@ fn get_job(app: tauri::AppHandle, id: String) -> Result<Job, String> {
     jobs::load(&app, &id)
 }
 
+/// All jobs, newest first.
+#[tauri::command]
+async fn list_jobs(app: tauri::AppHandle) -> Result<Vec<Job>, String> {
+    tauri::async_runtime::spawn_blocking(move || jobs::list(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Path of a short audio file for playing `start..end` of a job.
+#[tauri::command]
+async fn clip_preview(app: tauri::AppHandle, id: String, start: u64, end: u64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || jobs::clip_preview(&app, &id, start, end))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn cancel_job(app: tauri::AppHandle, id: String) {
     jobs::cancel(&app, &id)
 }
 
-/// Continue a failed or cancelled job from where it stopped.
+/// Continue a failed, cancelled or older job from where it stopped.
 #[tauri::command]
 fn retry_job(app: tauri::AppHandle, id: String) -> Result<Job, String> {
     jobs::retry(&app, &id)
@@ -75,6 +93,25 @@ fn retry_job(app: tauri::AppHandle, id: String) -> Result<Job, String> {
 #[tauri::command]
 async fn get_transcript(app: tauri::AppHandle, id: String) -> Result<Transcript, String> {
     tauri::async_runtime::spawn_blocking(move || transcribe::load(&app, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_clips(app: tauri::AppHandle, id: String) -> Result<Vec<Clip>, String> {
+    scoring::load_clips(&app, &id)
+}
+
+/// Save the user's edits from the review screen.
+#[tauri::command]
+fn save_clips(app: tauri::AppHandle, id: String, clips: Vec<Clip>) -> Result<(), String> {
+    scoring::save_clips(&app, &id, &clips)
+}
+
+/// Suggest `extra` more moments, keeping the existing ones and their edits.
+#[tauri::command]
+async fn more_clips(app: tauri::AppHandle, id: String, extra: usize) -> Result<Vec<Clip>, String> {
+    tauri::async_runtime::spawn_blocking(move || scoring::more(&app, &id, extra))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -98,9 +135,14 @@ pub fn run() {
             has_api_key,
             create_job,
             get_job,
+            list_jobs,
+            clip_preview,
             cancel_job,
             retry_job,
             get_transcript,
+            get_clips,
+            save_clips,
+            more_clips,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

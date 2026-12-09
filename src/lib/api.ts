@@ -46,7 +46,15 @@ export interface JobOptions {
   cropMode: CropMode;
 }
 
-export type JobStatus = "downloading" | "transcribing" | "transcribed" | "failed" | "cancelled";
+export type JobStatus =
+  | "downloading"
+  | "transcribing"
+  /** Older jobs, saved before picking existed; resume them to pick moments. */
+  | "transcribed"
+  | "picking"
+  | "review"
+  | "failed"
+  | "cancelled";
 
 export interface Job {
   id: string;
@@ -66,8 +74,21 @@ export interface Job {
   error: string | null;
 }
 
-/** download: yt-dlp · model: one-time speech model download · prepare: audio conversion */
-export type Stage = "download" | "model" | "prepare" | "transcribe";
+/** download: yt-dlp · model: one-time speech model download · prepare: audio conversion · analyze: loudness */
+export type Stage = "download" | "model" | "prepare" | "transcribe" | "analyze";
+
+export interface Clip {
+  id: string;
+  /** Milliseconds from the start of the source. */
+  start: number;
+  end: number;
+  title: string;
+  /** Why it was suggested. */
+  reasons: string[];
+  /** Relative to the best moment of this stream (100). */
+  score: number;
+  keep: boolean;
+}
 
 export interface Word {
   /** Milliseconds from the start of the source. */
@@ -110,9 +131,16 @@ export const api = {
   hasApiKey: (provider: Provider) => invoke<boolean>("has_api_key", { provider }),
   createJob: (source: Source, options: JobOptions) => invoke<Job>("create_job", { source, options }),
   getJob: (id: string) => invoke<Job>("get_job", { id }),
+  listJobs: () => invoke<Job[]>("list_jobs"),
+  /** Path of a short audio file of start..end (ms), cut on demand. */
+  clipPreview: (id: string, start: number, end: number) => invoke<string>("clip_preview", { id, start, end }),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),
   retryJob: (id: string) => invoke<Job>("retry_job", { id }),
   getTranscript: (id: string) => invoke<Transcript>("get_transcript", { id }),
+  getClips: (id: string) => invoke<Clip[]>("get_clips", { id }),
+  saveClips: (id: string, clips: Clip[]) => invoke<void>("save_clips", { id, clips }),
+  /** Add up to `extra` new moments; returns the full list. */
+  moreClips: (id: string, extra: number) => invoke<Clip[]>("more_clips", { id, extra }),
 };
 
 export const CLAUDE_MODELS = [

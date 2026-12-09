@@ -194,7 +194,46 @@ fn parse_whisper_json(raw: &serde_json::Value, duration_ms: u64) -> Transcript {
         }
         words.push(Word { start, end, text: text.to_string() });
     }
-    Transcript { language, duration_ms, words }
+    Transcript { language, duration_ms, words: collapse_repeats(words) }
+}
+
+/// Lowercase word without punctuation, for comparing words.
+pub fn normalize(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Drop whisper's repeat loops ("¿Qué es lo que se llama?" ×12): a phrase of
+/// 2–8 words repeated 3+ times in a row, or one word 5+ times, keeps only its
+/// first two occurrences. Real emphasis ("no, no, no") survives.
+pub fn collapse_repeats(words: Vec<Word>) -> Vec<Word> {
+    let norm: Vec<String> = words.iter().map(|w| normalize(&w.text)).collect();
+    let mut keep = vec![true; words.len()];
+    let mut i = 0;
+    'outer: while i < words.len() {
+        for n in (1..=8).rev() {
+            let min_reps = if n == 1 { 5 } else { 3 };
+            if i + n * min_reps > words.len() {
+                continue;
+            }
+            let phrase = &norm[i..i + n];
+            let mut reps = 1;
+            while i + (reps + 1) * n <= words.len() && &norm[i + reps * n..i + (reps + 1) * n] == phrase {
+                reps += 1;
+            }
+            if reps >= min_reps {
+                for k in keep.iter_mut().skip(i + 2 * n).take((reps - 2) * n) {
+                    *k = false;
+                }
+                i += reps * n;
+                continue 'outer;
+            }
+        }
+        i += 1;
+    }
+    words.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect()
 }
 
 #[cfg(test)]
@@ -243,6 +282,35 @@ mod tests {
         });
         let t = parse_whisper_json(&raw, 0);
         assert_eq!(t.words, vec![Word { start: 1380, end: 1800, text: "Hola!".into() }]);
+    }
+
+    fn words(text: &str) -> Vec<Word> {
+        text.split(' ')
+            .enumerate()
+            .map(|(i, t)| Word { start: i as u64 * 100, end: i as u64 * 100 + 90, text: t.into() })
+            .collect()
+    }
+
+    fn joined(ws: &[Word]) -> String {
+        ws.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn collapses_repeat_loops() {
+        let loop_text = "¿Qué es lo que se llama? ".repeat(6);
+        let ws = words(&format!("el amuleto {}y ya", loop_text).replace("  ", " "));
+        assert_eq!(
+            joined(&collapse_repeats(ws)),
+            "el amuleto ¿Qué es lo que se llama? ¿Qué es lo que se llama? y ya"
+        );
+    }
+
+    #[test]
+    fn keeps_real_emphasis() {
+        let ws = words("no, no, no, no mames");
+        assert_eq!(joined(&collapse_repeats(ws)), "no, no, no, no mames");
+        let ws = words("¿Funcionará? ¿Funcionará? sí");
+        assert_eq!(joined(&collapse_repeats(ws)), "¿Funcionará? ¿Funcionará? sí");
     }
 
     #[test]

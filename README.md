@@ -6,7 +6,7 @@ Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper tran
 
 **Free by default.** Everything runs on your own computer, with no account or API key. If you want sharper picks, you can plug in a cloud AI (Claude, or any OpenAI-compatible service) with your own key.
 
-> **Status:** early. Downloading and transcription work. Picking moments is next.
+> **Status:** early. Downloading, transcription, free moment scoring and the review screen work. Rendering is next.
 
 ## How it works
 
@@ -80,11 +80,11 @@ src-tauri/           Rust backend (Tauri 2)
 - [x] App shell, settings, API key in keychain, tool detection
 - [x] Download VODs with yt-dlp (with progress)
 - [x] Transcription with whisper.cpp (model download on first use)
-- [ ] Free moment scoring (audio peaks, speech bursts, reaction words)
+- [x] Free moment scoring (audio peaks, speech bursts, reaction words)
 - [ ] My channels: pick from your recent streams instead of pasting links
 - [ ] Local AI picking (llama.cpp, model download on first use)
 - [ ] Cloud AI picking (Claude, OpenAI-compatible)
-- [ ] Clip review screen
+- [x] Clip review screen (play, trim, rename, keep or drop)
 - [ ] Render: 9:16 crop modes + word-by-word burned-in captions
 - [ ] Caption translation
 - [ ] Bundle the tools inside the app (no Homebrew needed), with yt-dlp self-updates

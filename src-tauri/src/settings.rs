@@ -53,9 +53,11 @@ impl Default for Settings {
             openai_base_url: "https://api.openai.com/v1".into(),
             openai_model: String::new(),
             reaction_words: [
-                "jajaja", "jaja", "no mames", "no manches", "qué", "nooo", "wey", "güey",
+                // Not "qué" / "what": in normal questions they're everywhere
+                // and drown out real reactions.
+                "jajaja", "jaja", "no mames", "no manches", "nooo", "wey", "güey",
                 "la puta madre", "puta", "mierda", "no puede ser", "clip", "clipea",
-                "lol", "oh my god", "what", "no way",
+                "lol", "oh my god", "no way",
             ]
             .into_iter()
             .map(String::from)

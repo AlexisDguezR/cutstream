@@ -1,49 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, events, Job, JobProgress, Stage, Transcript, Word } from "../lib/api";
+import { formatBytes, formatEta, formatTime, languageName } from "../lib/format";
+import ReviewView from "./ReviewView";
 
 interface Props {
   initial: Job;
   onNew: () => void;
-}
-
-function formatBytes(n: number | null): string {
-  if (n == null) return "?";
-  const units = ["B", "KB", "MB", "GB"];
-  let i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-}
-
-function formatEta(s: number | null): string {
-  if (s == null) return "";
-  const m = Math.floor(s / 60);
-  const h = Math.floor(m / 60);
-  if (h > 0) return `${h}h ${m % 60}m left`;
-  if (m > 0) return `${m}m ${s % 60}s left`;
-  return `${s}s left`;
-}
-
-/** 3725000 → "1:02:05" */
-function formatTime(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
-  return `${h > 0 ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
-}
-
-function languageName(code: string | null): string {
-  if (!code) return "Unknown language";
-  try {
-    return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
 }
 
 /** Group words into readable lines: break on pauses, sentence ends and length. */
@@ -69,6 +32,7 @@ const STAGE_TITLES: Record<Stage, string> = {
   model: "Downloading speech model (first time only)",
   prepare: "Preparing audio",
   transcribe: "Transcribing",
+  analyze: "Finding the best moments",
 };
 
 export default function JobView({ initial, onNew }: Props) {
@@ -97,7 +61,7 @@ export default function JobView({ initial, onNew }: Props) {
   }, [initial.id]);
 
   useEffect(() => {
-    if (job.status === "transcribed" && !transcript) {
+    if ((job.status === "transcribed" || job.status === "review") && !transcript) {
       api.getTranscript(job.id).then(setTranscript).catch((e) => setError(String(e)));
     }
   }, [job.status, job.id, transcript]);
@@ -113,9 +77,10 @@ export default function JobView({ initial, onNew }: Props) {
     }
   }
 
-  const running = job.status === "downloading" || job.status === "transcribing";
-  const stage: Stage | null =
-    progress?.stage ?? (job.status === "downloading" ? "download" : job.status === "transcribing" ? "prepare" : null);
+  const running = job.status === "downloading" || job.status === "transcribing" || job.status === "picking";
+  const defaultStage: Record<string, Stage> = { downloading: "download", transcribing: "prepare", picking: "analyze" };
+  const stage: Stage | null = progress?.stage ?? defaultStage[job.status] ?? null;
+  const done = job.status === "transcribed" || job.status === "review";
   const percent = progress?.percent ?? null;
   const source = job.source.kind === "url" ? job.source.url : job.source.path;
   const media = job.audioPath ?? job.videoPath;
@@ -157,7 +122,9 @@ export default function JobView({ initial, onNew }: Props) {
                   : "Connecting…"
                 : stage === "prepare"
                   ? "Converting the audio for transcription…"
-                  : "Runs on this computer; nothing is uploaded."}
+                  : stage === "analyze"
+                    ? "Listening for loud reactions and bursts of speech…"
+                    : "Runs on this computer; nothing is uploaded."}
             </span>
             <span className="muted small">{formatEta(progress?.eta ?? null)}</span>
           </div>
@@ -167,9 +134,8 @@ export default function JobView({ initial, onNew }: Props) {
         </section>
       )}
 
-      {job.status === "transcribed" && (
+      {done && (
         <section className="card">
-          <div className="banner ok">Transcript ready.</div>
           <div className="stats">
             <div>
               <span className="stat-value">{job.durationMs != null ? formatTime(job.durationMs) : "?"}</span>
@@ -184,18 +150,24 @@ export default function JobView({ initial, onNew }: Props) {
               <span className="hint">Words</span>
             </div>
           </div>
-          <p className="muted">Picking the best moments is the next milestone.</p>
-          {media && (
-            <div className="actions">
-              <button onClick={() => run(() => revealItemInDir(media))}>Show in Finder</button>
-            </div>
-          )}
+          <div className="actions">
+            {job.status === "transcribed" && (
+              <button className="primary" onClick={() => run(async () => setJob(await api.retryJob(job.id)))}>
+                Find moments
+              </button>
+            )}
+            {media && <button onClick={() => run(() => revealItemInDir(media))}>Show in Finder</button>}
+          </div>
         </section>
       )}
 
-      {job.status === "transcribed" && (
-        <section className="card">
-          <h2>Transcript</h2>
+      {job.status === "review" && <ReviewView job={job} transcript={transcript} onError={setError} />}
+
+      {done && (
+        <details className="card">
+          <summary>
+            <h2>Full transcript</h2>
+          </summary>
           {!transcript ? (
             <p className="muted">Loading…</p>
           ) : lines.length === 0 ? (
@@ -210,7 +182,7 @@ export default function JobView({ initial, onNew }: Props) {
               ))}
             </div>
           )}
-        </section>
+        </details>
       )}
 
       {job.status === "failed" && <div className="banner error">{job.error ?? "Something went wrong."}</div>}

@@ -7,6 +7,10 @@
 //!    `download.rs` fetches **only the audio**; the video of each kept clip
 //!    is downloaded per segment at render time.
 //! 2. Transcribe: `transcribe.rs` (whisper.cpp, word-level timestamps).
+//! 3. Pick: `scoring.rs` (free scoring by loudness and speech) → clips to
+//!    review.
+//!
+//! Steps whose output already exists are skipped, so Retry resumes.
 //!
 //! Progress goes to the UI as `job-progress` events; every status change is
 //! saved and sent as `job-updated`.
@@ -19,7 +23,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::tasks::{StepError, Task, Tasks};
-use crate::{download, transcribe};
+use crate::{download, scoring, transcribe};
 
 /// Emitted with a `Job` whenever its status or fields change.
 pub const EVENT_JOB_UPDATED: &str = "job-updated";
@@ -54,7 +58,12 @@ pub enum JobStatus {
     /// point; they load as an interrupted transcription and can be retried.)
     #[serde(alias = "ready")]
     Transcribing,
+    /// Only seen on jobs saved before picking existed; resumable.
     Transcribed,
+    /// Scoring the stream for moments.
+    Picking,
+    /// Suggested clips are ready for the user to review.
+    Review,
     Failed,
     Cancelled,
 }
@@ -96,6 +105,8 @@ pub enum Stage {
     /// Converting the audio for whisper.
     Prepare,
     Transcribe,
+    /// Measuring loudness for scoring.
+    Analyze,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -170,13 +181,70 @@ pub fn publish(app: &AppHandle, job: &Job) {
     let _ = app.emit(EVENT_JOB_UPDATED, job);
 }
 
+/// All jobs, newest first. Unreadable folders are skipped.
+pub fn list(app: &AppHandle) -> Result<Vec<Job>, String> {
+    let mut jobs: Vec<Job> = fs::read_dir(jobs_dir(app)?)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter_map(|id| load(app, &id).ok())
+        .collect();
+    jobs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(jobs)
+}
+
+/// A short audio file of `start..end` (ms) for the review screen to play,
+/// cut on demand and cached in `previews/`. The webview can't reliably seek
+/// inside a several-hundred-MB file served from disk, but a clip-sized file
+/// plays at once; it also works for local videos in any codec.
+pub fn clip_preview(app: &AppHandle, id: &str, start: u64, end: u64) -> Result<String, String> {
+    let job = load(app, id)?;
+    let input = job
+        .audio_path
+        .or(job.video_path)
+        .filter(|p| Path::new(p).is_file())
+        .ok_or("The source file is missing.")?;
+    if end <= start {
+        return Err("The clip is empty.".into());
+    }
+    let dir = job_dir(app, id)?.join("previews");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(format!("{start}-{end}.m4a"));
+    if out.is_file() {
+        return Ok(out.to_string_lossy().into_owned());
+    }
+    let ffmpeg = crate::tools::find_binary("ffmpeg").ok_or("FFmpeg is not installed.")?;
+    let tmp = dir.join(format!("{start}-{end}.tmp.m4a"));
+    let result = crate::tools::command(&ffmpeg)
+        .args(["-nostdin", "-y", "-v", "error"])
+        // Seek before -i: instant, even hours into the file.
+        .args(["-ss", &format!("{:.3}", start as f64 / 1000.0)])
+        .arg("-i")
+        .arg(&input)
+        .args(["-t", &format!("{:.3}", (end - start) as f64 / 1000.0)])
+        .args(["-vn", "-ac", "2", "-c:a", "aac", "-b:a", "128k"])
+        .arg(&tmp)
+        .output()
+        .map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+    if !result.status.success() {
+        let _ = fs::remove_file(&tmp);
+        let msg = String::from_utf8_lossy(&result.stderr);
+        return Err(format!("Could not cut the preview: {}", msg.lines().last().unwrap_or("unknown error")));
+    }
+    fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    Ok(out.to_string_lossy().into_owned())
+}
+
 pub fn load(app: &AppHandle, id: &str) -> Result<Job, String> {
     let path = job_dir(app, id)?.join("job.json");
     let text = fs::read_to_string(&path).map_err(|e| format!("job {id} not found: {e}"))?;
     let mut job: Job =
         serde_json::from_str(&text).map_err(|e| format!("job.json is invalid: {e}"))?;
     // Work can't survive an app restart.
-    let active = matches!(job.status, JobStatus::Downloading | JobStatus::Transcribing);
+    let active = matches!(
+        job.status,
+        JobStatus::Downloading | JobStatus::Transcribing | JobStatus::Picking
+    );
     if active && !app.state::<Tasks>().is_running(id) {
         job.status = JobStatus::Failed;
         job.error = Some("This was interrupted when the app closed. Click Retry to continue.".into());
@@ -238,11 +306,11 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
     Ok(job)
 }
 
-/// Continue a failed or cancelled job from where it stopped.
+/// Continue a failed, cancelled or older job from where it stopped.
 pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
     let mut job = load(app, id)?;
-    if !matches!(job.status, JobStatus::Failed | JobStatus::Cancelled) {
-        return Err("Only failed or cancelled jobs can be retried.".into());
+    if !matches!(job.status, JobStatus::Failed | JobStatus::Cancelled | JobStatus::Transcribed) {
+        return Err("This job is already running or finished.".into());
     }
     // A source that disappeared since (moved file, cleaned folder) must be
     // fetched again, or reported.
@@ -253,10 +321,12 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
         return Err(format!("The video file is no longer there: {p}"));
     }
     job.error = None;
-    job.status = if job.audio_path.is_some() || job.video_path.is_some() {
-        JobStatus::Transcribing
-    } else {
+    job.status = if job.audio_path.is_none() && job.video_path.is_none() {
         JobStatus::Downloading
+    } else if has_file(app, &job.id, transcribe::TRANSCRIPT_FILE) {
+        JobStatus::Picking
+    } else {
+        JobStatus::Transcribing
     };
     publish(app, &job);
     start(app, job.clone())?;
@@ -296,6 +366,10 @@ fn start(app: &AppHandle, mut job: Job) -> Result<(), String> {
     Ok(())
 }
 
+fn has_file(app: &AppHandle, id: &str, name: &str) -> bool {
+    job_dir(app, id).is_ok_and(|d| d.join(name).is_file())
+}
+
 fn run_pipeline(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), StepError> {
     if job.audio_path.is_none() && job.video_path.is_none() {
         job.status = JobStatus::Downloading;
@@ -303,10 +377,16 @@ fn run_pipeline(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), 
         download::run(app, task, job)?;
     }
     task.check()?;
-    job.status = JobStatus::Transcribing;
+    if !has_file(app, &job.id, transcribe::TRANSCRIPT_FILE) {
+        job.status = JobStatus::Transcribing;
+        publish(app, job);
+        transcribe::run(app, task, job)?;
+    }
+    task.check()?;
+    job.status = JobStatus::Picking;
     publish(app, job);
-    transcribe::run(app, task, job)?;
-    job.status = JobStatus::Transcribed;
+    scoring::run(app, task, job)?;
+    job.status = JobStatus::Review;
     Ok(())
 }
 
@@ -317,6 +397,8 @@ fn remove_temp_files(dir: &Path, job: &Job) {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         name == "job.json"
             || name == transcribe::TRANSCRIPT_FILE
+            || name == scoring::CLIPS_FILE
+            || name == scoring::LOUDNESS_FILE
             || job.audio_path.as_deref().is_some_and(|a| Path::new(a) == path)
     };
     if let Ok(entries) = fs::read_dir(dir) {
