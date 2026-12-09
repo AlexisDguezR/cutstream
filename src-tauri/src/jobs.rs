@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::tasks::{StepError, Task, Tasks};
 use crate::layout::Layout;
-use crate::{download, render, scoring, settings, transcribe};
+use crate::{ai, download, render, scoring, settings, transcribe};
 
 /// Emitted with a `Job` whenever its status or fields change.
 pub const EVENT_JOB_UPDATED: &str = "job-updated";
@@ -131,6 +131,8 @@ pub enum Stage {
     Analyze,
     /// Downloading and rendering clips.
     Render,
+    /// A local AI model picking and titling clips.
+    Ai,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -573,9 +575,48 @@ fn run_pipeline(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), 
         job.status = JobStatus::Picking;
         publish(app, job);
         scoring::run(app, task, job)?;
+        let s = settings::load(app).unwrap_or_default();
+        if s.local_ai && s.pick_mode == "free" {
+            local_ai(app, task, job)?;
+        }
     }
     job.status = JobStatus::Review;
     Ok(())
+}
+
+/// Run the local AI; if it fails, the free-scoring clips stay and the
+/// review screen says why. Only Cancel stops the job.
+fn local_ai(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError> {
+    match ai::run(app, task, job) {
+        Ok(()) => Ok(()),
+        Err(StepError::Cancelled) => Err(StepError::Cancelled),
+        Err(StepError::Failed(msg)) => {
+            job.error = Some(format!("Local AI couldn't pick clips, so these come from free scoring. {msg}"));
+            Ok(())
+        }
+    }
+}
+
+/// Re-pick an existing job's clips with the local AI.
+pub fn ai_pick(app: &AppHandle, id: &str) -> Result<Job, String> {
+    let mut job = load(app, id)?;
+    if job.status != JobStatus::Review {
+        return Err("The local AI can pick clips once the job is ready to review.".into());
+    }
+    job.status = JobStatus::Picking;
+    job.error = None;
+    publish(app, &job);
+    start(app, job.clone(), |app, task, job| {
+        job.error = None;
+        let result = local_ai(app, task, job);
+        // Cancelling goes back to the clips as they were.
+        if matches!(result, Err(StepError::Cancelled)) {
+            job.error = Some("The AI was cancelled; the clips are as they were.".into());
+        }
+        job.status = JobStatus::Review;
+        Ok(())
+    })?;
+    Ok(job)
 }
 
 /// Rendering always returns to the review screen; problems show there as a

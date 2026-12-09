@@ -128,7 +128,11 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
               <input type="checkbox" checked={draft.localAi} onChange={(e) => update("localAi", e.target.checked)} />
               <span>
                 Also use a local AI model to pick and title clips
-                <span className="hint"> · free, downloads ~5 GB once, needs 16 GB of memory or a gaming GPU</span>
+                <span className="hint">
+                  {" "}
+                  · free, nothing leaves your computer. Downloads a 2.5 GB model once; about a minute per stream
+                  on a Mac with 8 GB. Needs llama.cpp (brew install llama.cpp).
+                </span>
               </span>
             </label>
           </>

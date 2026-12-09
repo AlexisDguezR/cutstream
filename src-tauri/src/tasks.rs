@@ -56,6 +56,27 @@ impl Task {
         if self.is_cancelled() { Err(StepError::Cancelled) } else { Ok(()) }
     }
 
+    /// Keep a long-running program (like a model server) with this task, so
+    /// cancelling kills it. Take it back with `release`.
+    pub fn hold(&self, child: Child) {
+        *self.child.lock().unwrap() = Some(child);
+        if self.is_cancelled() {
+            self.cancel();
+        }
+    }
+
+    pub fn release(&self) -> Option<Child> {
+        self.child.lock().unwrap().take()
+    }
+
+    /// Whether the held program has exited (or was killed).
+    pub fn held_exited(&self) -> bool {
+        match self.child.lock().unwrap().as_mut() {
+            Some(c) => !matches!(c.try_wait(), Ok(None)),
+            None => true,
+        }
+    }
+
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         if let Some(child) = self.child.lock().unwrap().as_mut() {

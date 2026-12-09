@@ -84,7 +84,7 @@ src-tauri/           Rust backend (Tauri 2)
 - [x] Transcription with whisper.cpp (model download on first use)
 - [x] Free moment scoring (audio peaks, speech bursts, reaction words)
 - [x] My channels: your recent Twitch, YouTube (streams or videos) and Kick uploads, no login
-- [ ] Local AI picking (llama.cpp, model download on first use)
+- [x] Local AI picking (llama.cpp + Qwen3 4B, 2.5 GB, free and private): picks and titles the best moments
 - [ ] Cloud AI picking (Claude, OpenAI-compatible)
 - [x] Clip review screen (play, trim, rename, keep or drop)
 - [x] Render: 9:16 (blurred background or center crop) + word-by-word burned-in captions

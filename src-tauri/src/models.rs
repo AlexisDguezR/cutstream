@@ -37,6 +37,16 @@ pub fn whisper(app: &AppHandle, task: &Task, job_id: &str, name: &str) -> Result
 }
 
 /// Path of the VAD model, downloading it first if needed.
+/// The local AI model (llama.cpp GGUF): Qwen3 4B Instruct 2507, Q4_K_M
+/// (2.5 GB, Apache 2.0). Small enough for 8 GB of memory, good at Spanish
+/// and at following a JSON schema.
+pub const LLM_FILE: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
+const LLM_URL: &str = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main";
+
+pub fn llm(app: &AppHandle, task: &Task, job_id: &str) -> Result<PathBuf, StepError> {
+    ensure(app, task, job_id, LLM_FILE, &format!("{LLM_URL}/{LLM_FILE}"))
+}
+
 pub fn vad(app: &AppHandle, task: &Task, job_id: &str) -> Result<PathBuf, StepError> {
     ensure(app, task, job_id, VAD_FILE, &format!("{VAD_URL}/{VAD_FILE}"))
 }
@@ -74,7 +84,7 @@ fn fetch(app: &AppHandle, task: &Task, job_id: &str, url: &str, dest: &PathBuf) 
         .get(url)
         .send()
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("Could not download the speech model: {e}"))?;
+        .map_err(|e| format!("Could not download the model: {e}"))?;
     let total = resp.content_length();
     let mut out = File::create(dest).map_err(|e| e.to_string())?;
 
@@ -86,7 +96,7 @@ fn fetch(app: &AppHandle, task: &Task, job_id: &str, url: &str, dest: &PathBuf) 
         task.check()?;
         let n = resp
             .read(&mut buf)
-            .map_err(|e| format!("The speech model download was interrupted: {e}"))?;
+            .map_err(|e| format!("The model download was interrupted: {e}"))?;
         if n == 0 {
             break;
         }
@@ -109,7 +119,7 @@ fn fetch(app: &AppHandle, task: &Task, job_id: &str, url: &str, dest: &PathBuf) 
     out.flush().map_err(|e| e.to_string())?;
     if let Some(t) = total {
         if done != t {
-            return Err(format!("The speech model download is incomplete ({done} of {t} bytes).").into());
+            return Err(format!("The model download is incomplete ({done} of {t} bytes).").into());
         }
     }
     Ok(())

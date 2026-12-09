@@ -49,6 +49,9 @@ pub struct Clip {
     /// captions); a mismatch means it must be rendered again.
     #[serde(default)]
     pub rendered_key: Option<String>,
+    /// Why the local or cloud AI picked it, if it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_note: Option<String>,
 }
 
 /// Measure loudness, score the transcript and save suggested clips.
@@ -283,6 +286,7 @@ pub fn pick(
             keep: taken.is_empty() && clips.len() < options.clip_count as usize,
             output: None,
             rendered_key: None,
+                ai_note: None,
         });
     }
     clips

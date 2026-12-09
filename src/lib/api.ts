@@ -178,7 +178,7 @@ export interface Job {
 }
 
 /** download: yt-dlp · model: one-time speech model download · prepare: audio conversion · analyze: loudness */
-export type Stage = "download" | "model" | "prepare" | "speech" | "transcribe" | "analyze" | "render";
+export type Stage = "download" | "model" | "prepare" | "speech" | "transcribe" | "analyze" | "render" | "ai";
 
 export interface Clip {
   id: string;
@@ -195,6 +195,8 @@ export interface Clip {
   output: string | null;
   /** Fingerprint of what was rendered; null means render again. */
   renderedKey: string | null;
+  /** Why the AI picked it, if it did. */
+  aiNote?: string | null;
 }
 
 export interface Word {
@@ -278,6 +280,8 @@ export const api = {
   removeChannel: (url: string) => invoke<string[]>("remove_channel", { url }),
   /** On YouTube `tab` is "streams" or "videos". */
   channelVideos: (channel: string, tab: string) => invoke<ChannelFeed>("channel_videos", { channel, tab }),
+  /** Let the local AI pick and title the clips (runs in the background). */
+  aiPick: (id: string) => invoke<Job>("ai_pick", { id }),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */
   saveLayout: (id: string, layout: Layout, remember: boolean) =>

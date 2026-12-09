@@ -1,9 +1,11 @@
+mod ai;
 mod captions;
 mod channels;
 mod cta;
 mod download;
 mod jobs;
 mod layout;
+mod llm;
 mod models;
 mod platforms;
 mod render;
@@ -203,6 +205,12 @@ async fn edit_word(app: tauri::AppHandle, id: String, start: u64, text: String) 
         .map_err(|e| e.to_string())?
 }
 
+/// Let the local AI pick and title this job's clips (in the background).
+#[tauri::command]
+fn ai_pick(app: tauri::AppHandle, id: String) -> Result<Job, String> {
+    jobs::ai_pick(&app, &id)
+}
+
 /// The layout this job's clips are rendered with.
 #[tauri::command]
 fn get_layout(app: tauri::AppHandle, id: String) -> Result<layout::Layout, String> {
@@ -271,6 +279,7 @@ pub fn run() {
             add_channel,
             remove_channel,
             channel_videos,
+            ai_pick,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

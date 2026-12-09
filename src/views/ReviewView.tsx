@@ -103,6 +103,17 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     }
   }
 
+  async function pickWithAi() {
+    if (!clips) return;
+    window.clearTimeout(saveTimer.current);
+    try {
+      await api.saveClips(job.id, clips);
+      await api.aiPick(job.id);
+    } catch (e) {
+      onError(String(e));
+    }
+  }
+
   async function findMore() {
     if (!clips) return;
     // Save pending edits first so the backend merges with the latest list.
@@ -173,7 +184,18 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
           <h2>
             {clips.length} moments found · {kept} selected
           </h2>
-          <span className="hint">Ranked by score. Play, trim and pick the ones to render.</span>
+          <div className="row">
+            <span className="hint">
+              {clips.some((c) => c.aiNote) ? "AI picks first, then by score." : "Ranked by score."} Play, trim
+              and pick the ones to render.
+            </span>
+            <button
+              onClick={pickWithAi}
+              title="Free and private: a model on this computer picks and titles the best moments. Downloads 2.5 GB the first time."
+            >
+              Pick with local AI
+            </button>
+          </div>
         </div>
         {clips.length === 0 && (
           <p className="muted">
@@ -241,11 +263,12 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
             <div className="chips">
               {clip.reasons.map((r) => (
-                <span key={r} className="chip">
+                <span key={r} className={`chip ${r === "AI pick" ? "ai" : ""}`}>
                   {r}
                 </span>
               ))}
             </div>
+            {clip.aiNote && <p className="ai-note">{clip.aiNote}</p>}
 
             <p className="clip-text">
               {wordsOf(clip).length === 0 && "…"}

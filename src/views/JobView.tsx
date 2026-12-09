@@ -32,19 +32,20 @@ function toLines(words: Word[]): { start: number; text: string }[] {
 
 const STAGE_TITLES: Record<Stage, string> = {
   download: "Downloading audio",
-  model: "Downloading speech model (first time only)",
+  model: "Downloading a model (first time only)",
   prepare: "Preparing audio",
   speech: "Finding speech in the audio",
   transcribe: "Transcribing",
   analyze: "Finding the best moments",
   render: "Rendering clips",
+  ai: "Picking clips with local AI",
 };
 
 /** Which progress stages belong to each running status. */
 const STATUS_STAGES: Record<string, Stage[]> = {
   downloading: ["download"],
   transcribing: ["model", "prepare", "speech", "transcribe"],
-  picking: ["analyze"],
+  picking: ["analyze", "model", "ai"],
   rendering: ["render"],
 };
 
@@ -206,7 +207,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
           <div className="row spread">
             <h2>{STAGE_TITLES[stage]}</h2>
             <span className="muted">
-              {percent != null ? `${percent.toFixed(stage === "transcribe" ? 0 : 1)}%` : stage === "speech" ? "" : "Starting…"}
+              {percent != null ? `${percent.toFixed(stage === "transcribe" ? 0 : 1)}%` : stage === "speech" || stage === "ai" ? "" : "Starting…"}
             </span>
           </div>
           {percent == null ? (
@@ -235,6 +236,8 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                     ? "Listening for loud reactions and bursts of speech…"
                     : stage === "render"
                       ? (current?.detail ?? "Starting…")
+                    : stage === "ai"
+                      ? `${current?.detail ?? "Starting"}… Runs on this computer; nothing is uploaded.`
                     : "Runs on this computer; nothing is uploaded."}
             </span>
             <span className="muted small">
@@ -242,7 +245,9 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                 elapsed,
                 stage === "speech" && speechEstimate != null
                   ? `usually about ${formatDuration(speechEstimate * 1000)}`
-                  : formatEta(current?.eta ?? renderEta),
+                  : stage === "ai"
+                    ? "usually about a minute"
+                    : formatEta(current?.eta ?? renderEta),
               ]
                 .filter(Boolean)
                 .join(" · ")}
