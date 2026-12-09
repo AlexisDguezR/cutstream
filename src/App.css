@@ -451,3 +451,17 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .choice.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
 .welcome-look { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: start; }
 .welcome-look-controls { display: flex; flex-direction: column; gap: 16px; }
+
+/* New clips: latest streams */
+.latest-streams { gap: 8px; }
+.latest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.latest-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; margin: 0 -10px; border-radius: 8px; min-height: 52px; }
+.latest-row.pickable { cursor: pointer; }
+.latest-row.pickable:hover { background: var(--panel-2); }
+.latest-row.pickable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.latest-row.picked { background: color-mix(in srgb, var(--accent) 14%, var(--panel-2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.latest-logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #fff; flex: none; background: var(--panel-2); }
+.latest-info { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.latest-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.latest-action { display: flex; align-items: center; gap: 8px; flex: none; }
+.latest-row.picked .latest-action { color: var(--text); }

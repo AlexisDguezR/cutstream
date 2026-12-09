@@ -15,7 +15,7 @@ interface Props {
   onOpenJob: (job: Job) => void;
 }
 
-type Tab = "streams" | "videos";
+export type Tab = "streams" | "videos";
 
 interface Cached {
   feed?: ChannelFeed;
@@ -30,7 +30,7 @@ const cache = new Map<string, Cached>();
 const cacheKey = (channel: string, tab: Tab) => `${channel}|${tab}`;
 
 /** "https://www.twitch.tv/name" → platform and display name. */
-function describe(channel: string): { platform?: Platform; name: string } {
+export function describe(channel: string): { platform?: Platform; name: string } {
   const host = channel.replace(/^https?:\/\/(www\.)?/, "").split("/")[0];
   const platform = PLATFORMS.find((p) => host.startsWith(p.id === "youtube" ? "youtube.com" : `${p.id}.`));
   const name = decodeURIComponent(channel.split("/").filter(Boolean).pop() ?? channel);
@@ -38,12 +38,12 @@ function describe(channel: string): { platform?: Platform; name: string } {
 }
 
 /** Same video, whatever the link's form. */
-const sameUrl = (a: string, b: string) => {
+export const sameUrl = (a: string, b: string) => {
   const n = (u: string) => u.replace(/^https?:\/\/(www\.|m\.)?/, "").replace(/\/$/, "").toLowerCase();
   return n(a) === n(b);
 };
 
-function Logo({ platform, size }: { platform?: Platform; size: number }) {
+export function Logo({ platform, size }: { platform?: Platform; size: number }) {
   if (!platform) return null;
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
@@ -53,7 +53,7 @@ function Logo({ platform, size }: { platform?: Platform; size: number }) {
 }
 
 /** Load (or reuse) a channel's list; `force` skips the cache. */
-function useFeed(channel: string | null, tab: Tab, version: number, force: boolean) {
+export function useFeed(channel: string | null, tab: Tab, version: number, force: boolean) {
   const [state, setState] = useState<Cached | undefined>(() => (channel ? cache.get(cacheKey(channel, tab)) : undefined));
   const [loading, setLoading] = useState(false);
   useEffect(() => {

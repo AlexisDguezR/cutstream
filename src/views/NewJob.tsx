@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "../lib/toast";
-import { api, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
+import LatestStreams from "./LatestStreams";
+import { api, JobStatus, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
 
 interface Props {
   /** A link to start with (from My channels). */
@@ -11,12 +12,26 @@ interface Props {
   needsKey: boolean;
   onOpenSettings: () => void;
   onOpenChannels: () => void;
+  /** Jobs so far, to mark streams already clipped. */
+  jobs: Job[];
+  statusLabels: Record<JobStatus, string>;
+  onOpenJob: (job: Job) => void;
   onStarted: (job: Job) => void;
 }
 
 type SourceKind = "url" | "file";
 
-export default function NewJob({ initialUrl = "", settings, needsKey, onOpenSettings, onOpenChannels, onStarted }: Props) {
+export default function NewJob({
+  initialUrl = "",
+  settings,
+  needsKey,
+  onOpenSettings,
+  onOpenChannels,
+  jobs,
+  statusLabels,
+  onOpenJob,
+  onStarted,
+}: Props) {
   const [kind, setKind] = useState<SourceKind>("url");
   const [url, setUrl] = useState(initialUrl);
   const [file, setFile] = useState<string | null>(null);
@@ -81,6 +96,18 @@ export default function NewJob({ initialUrl = "", settings, needsKey, onOpenSett
         </div>
       )}
 
+      <LatestStreams
+        channels={settings.channels}
+        jobs={jobs}
+        statusLabels={statusLabels}
+        selected={kind === "url" ? url : ""}
+        onPick={(u) => {
+          setKind("url");
+          setUrl(u);
+        }}
+        onOpenJob={onOpenJob}
+      />
+
       <section className="card new-source">
         <div className="segmented">
           <button className={kind === "url" ? "active" : ""} onClick={() => setKind("url")}>Stream link</button>
@@ -112,7 +139,7 @@ export default function NewJob({ initialUrl = "", settings, needsKey, onOpenSett
             <>
               Twitch, YouTube and Kick links work.{" "}
               <button className="link" onClick={onOpenChannels}>
-                Or pick from My channels
+                {settings.channels.length ? "See all in My channels" : "Or add your channel in My channels"}
               </button>
             </>
           ) : (

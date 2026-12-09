@@ -179,6 +179,12 @@ export default function App() {
             settings={settings}
             needsKey={needsKey}
             onOpenSettings={() => setView("settings")}
+            jobs={recent}
+            statusLabels={STATUS_LABELS}
+            onOpenJob={(j) => {
+              setJob(j);
+              setView("job");
+            }}
             onOpenChannels={() => {
               setChannelsOpened((n) => n + 1);
               setView("channels");
