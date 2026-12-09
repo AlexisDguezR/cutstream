@@ -315,16 +315,25 @@ export const CLAUDE_MODELS = [
 
 /** Quick-fill addresses for OpenAI-compatible providers. */
 export const OPENAI_PRESETS = [
-  { label: "OpenAI", url: "https://api.openai.com/v1" },
-  { label: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
-  { label: "Groq", url: "https://api.groq.com/openai/v1" },
-  { label: "OpenRouter", url: "https://openrouter.ai/api/v1" },
-  { label: "Ollama (local)", url: "http://localhost:11434/v1" },
+  { label: "OpenAI", name: "OpenAI", url: "https://api.openai.com/v1" },
+  { label: "Gemini", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  { label: "xAI (Grok)", name: "Grok", url: "https://api.x.ai/v1" },
+  { label: "Groq", name: "Groq", url: "https://api.groq.com/openai/v1" },
+  { label: "OpenRouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
+  { label: "Ollama (local)", name: "Ollama", url: "http://localhost:11434/v1" },
 ];
+
+/** What to call the cloud AI in buttons: the service, not the model. */
+export function cloudName(s: Settings): string {
+  if (s.cloudProvider === "anthropic") return "Claude";
+  const host = (u: string) => u.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
+  const preset = OPENAI_PRESETS.find((p) => host(p.url) === host(s.openaiBaseUrl));
+  return preset?.name ?? (s.openaiModel.trim() || "cloud AI");
+}
 
 export const PROVIDERS: { id: Provider; label: string; keyHint: string }[] = [
   { id: "anthropic", label: "Claude (Anthropic)", keyHint: "sk-ant-…" },
-  { id: "openai", label: "OpenAI-compatible (OpenAI, Gemini, Groq, OpenRouter, Ollama…)", keyHint: "API key" },
+  { id: "openai", label: "OpenAI-compatible (OpenAI, Gemini, Grok, Groq, OpenRouter, Ollama…)", keyHint: "API key" },
 ];
 
 export const WHISPER_MODELS = [

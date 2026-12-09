@@ -1,7 +1,7 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, Clip, Job, Transcript, Word } from "../lib/api";
+import { api, Clip, cloudName, Job, Transcript, Word } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmIfBusy } from "../lib/busy";
 import LayoutEditor from "./LayoutEditor";
@@ -129,7 +129,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       .then((s) => {
         setAiIsCloud(s.pickMode === "cloud");
         if (s.pickMode === "cloud") {
-          const name = s.cloudProvider === "anthropic" ? "Claude" : s.openaiModel || "cloud AI";
+          const name = cloudName(s);
           setAiLabel({ text: `Pick with ${name}`, hint: `Sends the moments' text to ${name} with your key.` });
         }
       })

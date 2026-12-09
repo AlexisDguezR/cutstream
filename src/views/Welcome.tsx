@@ -26,7 +26,7 @@ const PICKS: { id: Pick; title: string; text: string; note: string }[] = [
   {
     id: "cloud",
     title: "Cloud AI",
-    text: "Claude, OpenAI, Gemini and others pick and title, with your own key.",
+    text: "Claude, OpenAI, Gemini, Grok and others pick and title, with your own key.",
     note: "Best picks. A few cents per stream.",
   },
 ];
