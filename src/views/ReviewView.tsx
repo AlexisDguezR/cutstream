@@ -23,6 +23,17 @@ export default function ReviewView({ job, transcript, onError }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
   const flushLayout = useRef<(() => Promise<void>) | null>(null);
+  // Kept clips that a render would make or remake.
+  const [outdated, setOutdated] = useState<string[] | null>(null);
+  const [lookVersion, setLookVersion] = useState(0);
+
+  useEffect(() => {
+    if (!clips) return;
+    const t = window.setTimeout(() => {
+      api.outdatedClips(job.id, clips).then(setOutdated).catch(() => setOutdated(null));
+    }, 500);
+    return () => window.clearTimeout(t);
+  }, [clips, lookVersion, job.id]);
 
   useEffect(() => {
     api.getClips(job.id).then(setClips).catch((e) => onError(String(e)));
@@ -77,13 +88,13 @@ export default function ReviewView({ job, transcript, onError }: Props) {
     }
   }
 
-  async function render() {
+  async function render(only?: string[]) {
     if (!clips) return;
     window.clearTimeout(saveTimer.current);
     try {
       await api.saveClips(job.id, clips);
       await flushLayout.current?.();
-      await api.renderClips(job.id);
+      await api.renderClips(job.id, only);
     } catch (e) {
       onError(String(e));
     }
@@ -115,6 +126,9 @@ export default function ReviewView({ job, transcript, onError }: Props) {
   if (!clips) return <p className="muted">Loading moments…</p>;
 
   const kept = clips.filter((c) => c.keep).length;
+  // Until the check answers, assume every kept clip needs rendering.
+  const todo = outdated ? outdated.length : kept;
+  const rerender = outdated ? clips.filter((c) => c.output && outdated.includes(c.id)).length : 0;
   // Frames for the layout editor come from the best moments.
   const best = [...clips].sort((a, b) => b.score - a.score);
   const frameTimes = best.slice(0, 8).map((c) => Math.min(c.start + 3000, c.end));
@@ -148,6 +162,7 @@ export default function ReviewView({ job, transcript, onError }: Props) {
           frameTimes={frameTimes}
           caption={best[0]?.title ?? ""}
           flushRef={flushLayout}
+          onSaved={() => setLookVersion((v) => v + 1)}
           onError={onError}
         />
       )}
@@ -209,13 +224,22 @@ export default function ReviewView({ job, transcript, onError }: Props) {
 
             {clip.output && (
               <div className="rendered">
-                {clip.renderedKey ? (
-                  <video className="rendered-video" src={convertFileSrc(clip.output)} controls preload="metadata" />
-                ) : (
-                  <span className="pill warn-pill">Edited since rendering · render again to update</span>
+                {clip.renderedKey && (
+                  // The version in the URL makes the player load a re-rendered file.
+                  <video
+                    key={clip.renderedKey}
+                    className="rendered-video"
+                    src={`${convertFileSrc(clip.output)}?v=${clip.renderedKey}`}
+                    controls
+                    preload="metadata"
+                  />
                 )}
                 <div className="rendered-info">
-                  {clip.renderedKey && <span className="pill ok">Rendered</span>}
+                  {outdated?.includes(clip.id) ? (
+                    <span className="pill warn-pill">Out of date · re-render to apply your changes</span>
+                  ) : (
+                    clip.renderedKey && <span className="pill ok">Rendered</span>
+                  )}
                   <span className="muted small path" title={clip.output}>
                     {clip.output.split(/[\\/]/).pop()}
                   </span>
@@ -244,6 +268,14 @@ export default function ReviewView({ job, transcript, onError }: Props) {
                 </div>
               ))}
             </div>
+
+            {clip.keep && outdated?.includes(clip.id) && (
+              <div className="clip-actions">
+                <button onClick={() => render([clip.id])}>
+                  {clip.output ? "Re-render this clip" : "Render this clip"}
+                </button>
+              </div>
+            )}
           </section>
         );
       })}
@@ -261,14 +293,22 @@ export default function ReviewView({ job, transcript, onError }: Props) {
       )}
 
       {clips.length > 0 && (
-        <div className="actions">
-          <button className="primary" disabled={kept === 0} onClick={render}>
-            Render {kept} clip{kept === 1 ? "" : "s"}
+        <div className="render-bar">
+          <button className="primary" disabled={kept === 0 || todo === 0} onClick={() => render()}>
+            {todo === 0
+              ? "All clips are up to date"
+              : rerender > 0
+                ? `Re-render ${todo} clip${todo === 1 ? "" : "s"} with your changes`
+                : `Render ${todo} clip${todo === 1 ? "" : "s"}`}
           </button>
           <span className="muted">
             {kept === 0
               ? "Tick the clips you want."
-              : "Vertical 1080×1920 with captions. Already rendered clips are skipped."}
+              : todo === 0
+                ? `${kept} clip${kept === 1 ? "" : "s"} rendered with the current layout and captions.`
+                : rerender > 0
+                  ? `${rerender} already rendered clip${rerender === 1 ? "" : "s"} changed. Up-to-date clips are skipped.`
+                  : "Vertical 1080×1920 with captions."}
           </span>
         </div>
       )}

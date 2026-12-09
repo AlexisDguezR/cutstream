@@ -146,8 +146,16 @@ fn save_clips(app: tauri::AppHandle, id: String, clips: Vec<Clip>) -> Result<(),
 
 /// Render the job's kept clips in the background.
 #[tauri::command]
-fn render_clips(app: tauri::AppHandle, id: String) -> Result<Job, String> {
-    jobs::render(&app, &id)
+fn render_clips(app: tauri::AppHandle, id: String, only: Option<Vec<String>>) -> Result<Job, String> {
+    jobs::render(&app, &id, only)
+}
+
+/// Ids of the kept clips that need rendering (new, edited, or the look changed).
+#[tauri::command]
+async fn outdated_clips(app: tauri::AppHandle, id: String, clips: Vec<Clip>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || render::outdated(&app, &id, &clips))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// The layout this job's clips are rendered with.
@@ -213,6 +221,7 @@ pub fn run() {
             get_layout,
             save_layout,
             layout_frame,
+            outdated_clips,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

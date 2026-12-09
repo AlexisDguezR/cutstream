@@ -172,7 +172,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
     stage === "render" && current?.startedAt && current.percent != null && current.percent > 2
       ? Math.round((((now - current.startedAt) / 1000) * (100 - current.percent)) / current.percent)
       : null;
-  const renderingNumber = stage === "render" ? Number(current?.detail?.match(/^Clip (\d+)/)?.[1] ?? NaN) || null : null;
+  const renderingId = stage === "render" ? (current?.clipId ?? null) : null;
   // The backend sends the speech-scan estimate once, when the scan starts; if
   // this page opened later, work it out the same way (~27 s per hour of audio).
   const speechEstimate =
@@ -255,7 +255,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
       )}
 
       {job.status === "rendering" && (
-        <RenderGrid jobId={job.id} currentNumber={renderingNumber} onError={setError} />
+        <RenderGrid jobId={job.id} currentId={renderingId} onError={setError} />
       )}
 
       {job.status === "transcribing" && liveLines.length > 0 && (

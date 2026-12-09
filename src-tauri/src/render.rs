@@ -29,10 +29,13 @@ use crate::{captions, cta, settings, tools, transcribe};
 /// keyframe, and the user may want to nudge edges later).
 const MARGIN_MS: u64 = 5_000;
 
-/// Render every kept clip; updates `clips.json` with each output as it's done.
-pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
+/// Render every kept clip (or just the ones in `only`); updates
+/// `clips.json` with each output as it's done.
+pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> Result<(), StepError> {
     let mut clips = scoring::load_clips(app, &job.id)?;
-    let kept: Vec<usize> = (0..clips.len()).filter(|&i| clips[i].keep).collect();
+    let kept: Vec<usize> = (0..clips.len())
+        .filter(|&i| clips[i].keep && only.is_none_or(|ids| ids.contains(&clips[i].id)))
+        .collect();
     if kept.is_empty() {
         return Err("Select at least one clip to render.".into());
     }
@@ -45,24 +48,32 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
     let transcript = transcribe::load(app, &job.id)?;
     let words = transcribe::collapse_repeats(transcript.words);
     let layout = jobs::layout_for(app, job);
+    let style = settings.caption_style.clone().sanitized();
 
-    let total = kept.len();
-    for (n, &i) in kept.iter().enumerate() {
+    // Files are numbered by position among all kept clips, so rendering
+    // one clip doesn't renumber it.
+    let all_kept: Vec<String> = clips.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
+    let number = |id: &str| all_kept.iter().position(|k| k == id).unwrap_or(0) + 1;
+    // Only clips that changed are rendered; count just those.
+    let todo: Vec<(usize, String, String)> = kept
+        .iter()
+        .filter_map(|&i| {
+            let ass = clip_ass(&words, &clips[i], &layout, &style, job);
+            let key = render_key(&clips[i], &layout, &ass);
+            (!is_current(&clips[i], &key)).then_some((i, ass, key))
+        })
+        .collect();
+
+    let total = todo.len();
+    for (n, (i, ass, key)) in todo.into_iter().enumerate() {
         task.check()?;
         let clip = clips[i].clone();
-        let ass = captions::build(&words, clip.start, clip.end)
-            + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref());
-        let key = render_key(&clip, &layout, &ass);
-        if clip.rendered_key.as_deref() == Some(key.as_str())
-            && clip.output.as_deref().is_some_and(|o| Path::new(o).is_file())
-        {
-            continue;
-        }
 
         let report = |frac: f64, detail: &str| {
             let mut p = JobProgress::new(&job.id, Stage::Render);
             p.percent = Some(((n as f64 + frac) / total as f64 * 100.0).min(100.0));
             p.detail = Some(format!("Clip {} of {total} · {detail}", n + 1));
+            p.clip_id = Some(clip.id.clone());
             p.emit(app);
         };
 
@@ -85,7 +96,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
 
         // 2. Vertical video with captions.
         report(0.05, "rendering");
-        let name = format!("{:02} - {}.mp4", n + 1, safe_name(&clip.title, 70));
+        let name = format!("{:02} - {}.mp4", number(&clip.id), safe_name(&clip.title, 70));
         let output = out_dir.join(&name);
         let tmp = work.join("output.mp4");
         let duration_ms = clip.end - clip.start;
@@ -114,6 +125,10 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
         })
         .map_err(|e| e.with_detail(last_error.map(|l| format!("Could not render \"{}\": {l}", clip.title))))?;
         fs::copy(&tmp, &output).map_err(|e| format!("Could not save the clip: {e}"))?;
+        // A new title or number gives a new name: remove the old file.
+        if let Some(old) = clip.output.as_deref().map(PathBuf::from).filter(|o| *o != output) {
+            let _ = fs::remove_file(old);
+        }
         let _ = fs::remove_dir_all(&work);
 
         clips[i].output = Some(output.to_string_lossy().into_owned());
@@ -122,6 +137,34 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
     }
     let _ = fs::remove_dir_all(&work_root);
     Ok(())
+}
+
+/// Captions plus call to action for one clip.
+fn clip_ass(words: &[transcribe::Word], clip: &Clip, layout: &Layout, style: &captions::CaptionStyle, job: &Job) -> String {
+    captions::build(words, clip.start, clip.end, style)
+        + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref())
+}
+
+/// Rendered with exactly these settings, and the file is still there.
+fn is_current(clip: &Clip, key: &str) -> bool {
+    clip.rendered_key.as_deref() == Some(key) && clip.output.as_deref().is_some_and(|o| Path::new(o).is_file())
+}
+
+/// Ids of the kept clips in `clips` that a render would (re)make: never
+/// rendered, or edited, or the layout, call to action or caption style
+/// changed since.
+pub fn outdated(app: &AppHandle, id: &str, clips: &[Clip]) -> Result<Vec<String>, String> {
+    let job = jobs::load(app, id)?;
+    let settings = settings::load(app).unwrap_or_default();
+    let style = settings.caption_style.clone().sanitized();
+    let layout = jobs::layout_for(app, &job);
+    let words = transcribe::collapse_repeats(transcribe::load(app, id)?.words);
+    Ok(clips
+        .iter()
+        .filter(|c| c.keep)
+        .filter(|c| !is_current(c, &render_key(c, &layout, &clip_ass(&words, c, &layout, &style, &job))))
+        .map(|c| c.id.clone())
+        .collect())
 }
 
 /// A frame of the stream at `at_ms`, for drawing the facecam box. Cached in

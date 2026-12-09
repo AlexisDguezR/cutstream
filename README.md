@@ -90,7 +90,8 @@ src-tauri/           Rust backend (Tauri 2)
 - [x] Render: 9:16 (blurred background or center crop) + word-by-word burned-in captions
 - [x] Layouts: blur, center, stacked facecam, floating cam (circle or rounded square, border, shadow), saved per channel
 - [x] Call to action ("Sígueme en Twitch · @handle"): end card, first seconds or whole clip
-- [ ] Caption editing and styles
+- [x] Caption styles (font, size, colors, highlight, outline, position, words at a time)
+- [ ] Caption editing (click a word to fix it)
 - [ ] Caption translation
 - [ ] Bundle the tools inside the app (no Homebrew needed), with yt-dlp self-updates
 - [ ] Windows build

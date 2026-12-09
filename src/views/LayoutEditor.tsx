@@ -1,7 +1,8 @@
 import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, CamRect, Cta, Job, Layout, LayoutKind } from "../lib/api";
-import { ASS_EM, ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
+import { api, CamRect, CaptionStyle, Cta, Job, Layout, LayoutKind } from "../lib/api";
+import CaptionPreview, { chunkWords } from "./CaptionPreview";
+import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
 
 interface Props {
   job: Job;
@@ -11,6 +12,8 @@ interface Props {
   caption: string;
   /** Set to a function that saves pending changes (called before rendering). */
   flushRef: MutableRefObject<(() => Promise<void>) | null>;
+  /** The layout was saved (rendered clips may now be out of date). */
+  onSaved: () => void;
   onError: (msg: string) => void;
 }
 
@@ -84,13 +87,18 @@ function cover(src: string, nw: number, nh: number, rect: CamRect, bw: number, b
 
 const FULL: CamRect = { x: 0, y: 0, w: 1, h: 1 };
 
-export default function LayoutEditor({ job, frameTimes, caption, flushRef, onError }: Props) {
+export default function LayoutEditor({ job, frameTimes, caption, flushRef, onSaved, onError }: Props) {
   const [layout, setLayout] = useState<Layout | null>(null);
   const [frame, setFrame] = useState<{ src: string; w: number; h: number } | null>(null);
   const [frameIndex, setFrameIndex] = useState(0);
   const [loadingFrame, setLoadingFrame] = useState(false);
   const [remember, setRemember] = useState(true);
   const [replay, setReplay] = useState(0);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
+
+  useEffect(() => {
+    api.getSettings().then((s) => setCaptionStyle(s.captionStyle)).catch(() => {});
+  }, []);
   const pending = useRef<{ timer?: number; save?: () => Promise<void> }>({});
 
   useEffect(() => {
@@ -140,7 +148,7 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
     pending.current.save = () =>
       api
         .saveLayout(job.id, next, keepRemember)
-        .then(() => undefined)
+        .then(() => onSaved())
         .catch((e) => onError(String(e)));
     window.clearTimeout(pending.current.timer);
     pending.current.timer = window.setTimeout(() => flushRef.current?.(), 400);
@@ -330,6 +338,7 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
             frame={frame}
             caption={caption}
             language={job.language}
+            captionStyle={captionStyle}
             replay={replay}
             onMove={(camX, camY) => change({ camX, camY })}
           />
@@ -406,6 +415,7 @@ function Preview({
   frame,
   caption,
   language,
+  captionStyle,
   replay,
   onMove,
 }: {
@@ -413,6 +423,7 @@ function Preview({
   frame: { src: string; w: number; h: number } | null;
   caption: string;
   language: string | null;
+  captionStyle: CaptionStyle | null;
   replay: number;
   onMove: (camX: number, camY: number) => void;
 }) {
@@ -484,18 +495,12 @@ function Preview({
     content = blurred;
   }
 
-  const words = caption.toUpperCase().split(/\s+/).filter(Boolean).slice(0, 3);
+  const words = captionStyle ? chunkWords(caption, captionStyle) : [];
   return (
     <div className="layout-preview" style={{ width: PREVIEW_W, height: PREVIEW_H }} aria-label="Preview">
       {content}
-      {words.length > 0 && (
-        <div className="pv-caption" style={{ bottom: 520 * K, fontSize: 86 * ASS_EM * K }}>
-          {words.map((w, i) => (
-            <span key={i} className={i === 1 || words.length === 1 ? "hl" : ""}>
-              {w}{" "}
-            </span>
-          ))}
-        </div>
+      {captionStyle && (
+        <CaptionPreview style={captionStyle} words={words} active={Math.min(1, words.length - 1)} k={K} />
       )}
       {/* A new key replays the pop (not on every keystroke in the handle). */}
       <CtaOverlay key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.position}`} cta={layout.cta} language={language} k={K} />

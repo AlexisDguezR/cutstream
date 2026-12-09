@@ -16,6 +16,24 @@ export interface CamRect {
   h: number;
 }
 
+/** How captions look; a general setting (see captions.rs). */
+export interface CaptionStyle {
+  font: string;
+  bold: boolean;
+  /** ASS font size on the 1080×1920 clip. */
+  size: number;
+  color: string;
+  highlight: string;
+  highlightMode: "color" | "pop" | "none";
+  outlineColor: string;
+  outline: number;
+  shadow: boolean;
+  /** Bottom of the text, as a share of the height from the bottom. */
+  position: number;
+  uppercase: boolean;
+  maxWords: number;
+}
+
 export type CtaMode = "bar" | "start" | "end";
 
 /** "Follow me on…" drawn on the clip (see cta.rs). */
@@ -73,6 +91,7 @@ export interface Settings {
   wordFixes: { from: string; to: string }[];
   subtitleLanguage: string;
   cropMode: CropMode;
+  captionStyle: CaptionStyle;
   /** Saved layout per channel (lowercase name; "" = local files). */
   layouts: Record<string, Layout>;
   clipCount: number;
@@ -185,6 +204,8 @@ export interface JobProgress {
   eta: number | null;
   /** e.g. "Clip 2 of 6 · rendering" */
   detail: string | null;
+  /** Rendering: the clip being worked on. */
+  clipId?: string;
   /** When this stage started (Unix ms). */
   startedAt: number;
 }
@@ -229,7 +250,10 @@ export const api = {
   /** Add up to `extra` new moments; returns the full list. */
   moreClips: (id: string, extra: number) => invoke<Clip[]>("more_clips", { id, extra }),
   /** Render the kept clips in the background. */
-  renderClips: (id: string) => invoke<Job>("render_clips", { id }),
+  /** Render the kept clips that changed, or only the clips in `only`. */
+  renderClips: (id: string, only?: string[]) => invoke<Job>("render_clips", { id, only: only ?? null }),
+  /** Ids of kept clips a render would (re)make: new, edited, or the look changed. */
+  outdatedClips: (id: string, clips: Clip[]) => invoke<string[]>("outdated_clips", { id, clips }),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */
   saveLayout: (id: string, layout: Layout, remember: boolean) =>

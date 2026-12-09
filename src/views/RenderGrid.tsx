@@ -6,13 +6,13 @@ import { formatTime } from "../lib/format";
 
 interface Props {
   jobId: string;
-  /** 1-based number of the clip being rendered now, if known. */
-  currentNumber: number | null;
+  /** The clip being rendered now, if known. */
+  currentId: string | null;
   onError: (msg: string) => void;
 }
 
 /** Clips appear here as they finish rendering. */
-export default function RenderGrid({ jobId, currentNumber, onError }: Props) {
+export default function RenderGrid({ jobId, currentId, onError }: Props) {
   const [clips, setClips] = useState<Clip[]>([]);
 
   // The backend saves clips.json after each clip; check for new ones.
@@ -41,13 +41,14 @@ export default function RenderGrid({ jobId, currentNumber, onError }: Props) {
       </div>
       <div className="render-grid">
         {kept.map((clip, i) => {
-          const ready = !!(clip.output && clip.renderedKey);
-          const state = ready ? "ready" : currentNumber === i + 1 ? "rendering" : "waiting";
+          // A clip being re-rendered shows "Rendering…" instead of its old video.
+          const state = currentId === clip.id ? "rendering" : clip.output && clip.renderedKey ? "ready" : "waiting";
+          const ready = state === "ready";
           return (
             <div key={clip.id} className={`render-tile ${state}`}>
               {ready ? (
                 // "#t=0.5" makes the player show a frame instead of black.
-                <video src={`${convertFileSrc(clip.output!)}#t=0.5`} controls preload="metadata" />
+                <video key={clip.renderedKey} src={`${convertFileSrc(clip.output!)}?v=${clip.renderedKey}#t=0.5`} controls preload="metadata" />
               ) : (
                 <div className="render-placeholder">
                   <span>{state === "rendering" ? "Rendering…" : "Waiting"}</span>

@@ -229,8 +229,7 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .pv-cam { position: absolute; box-sizing: border-box; cursor: grab; touch-action: none; }
 .pv-cam:active { cursor: grabbing; }
 .pv-cam > div { background-repeat: no-repeat; }
-.pv-caption { position: absolute; left: 6px; right: 6px; text-align: center; font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; line-height: 1.1; color: #fff; -webkit-text-stroke: 3px #000; paint-order: stroke fill; pointer-events: none; }
-.pv-caption .hl { color: #ffd700; }
+.pv-caption { position: absolute; left: 6px; right: 6px; text-align: center; line-height: 1.1; paint-order: stroke fill; pointer-events: none; }
 .border-width { min-width: 160px; }
 
 /* Call to action */
@@ -263,3 +262,26 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 }
 @keyframes cta-dim { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .cta-pop, .cta-end { animation: none; } }
+
+/* Render button stays in view while scrolling the review. */
+.render-bar {
+  position: sticky; bottom: 0; z-index: 5;
+  display: flex; align-items: center; gap: 14px;
+  margin: 0 -4px; padding: 12px 16px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+}
+.clip-actions { display: flex; justify-content: flex-end; }
+
+/* Caption style settings */
+.caption-settings { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: start; }
+.caption-controls { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.caption-sample { position: relative; overflow: hidden; border-radius: 12px; box-shadow: 0 0 0 1px var(--border);
+  background: radial-gradient(120% 80% at 30% 20%, #3b2a5c 0%, #1a2233 45%, #0b0d12 100%); }
+.color-rows { display: flex; flex-direction: column; gap: 8px; }
+.color-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.pv-word-pop { display: inline-block; animation: word-pop 120ms linear both; }
+@keyframes word-pop { from { transform: scale(1.18); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .pv-word-pop { animation: none; } }

@@ -148,6 +148,9 @@ pub struct JobProgress {
     pub eta: Option<u64>,
     /// What exactly is happening, e.g. "Clip 2 of 6 · rendering".
     pub detail: Option<String>,
+    /// Rendering: the clip being worked on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clip_id: Option<String>,
     /// When this stage started (Unix ms), so the UI can show elapsed time
     /// even if it opened midway. Set by `emit`.
     pub started_at: u64,
@@ -199,6 +202,7 @@ impl JobProgress {
             speed: None,
             eta: None,
             detail: None,
+            clip_id: None,
             started_at: 0,
         }
     }
@@ -496,7 +500,8 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
 }
 
 /// Render the job's kept clips in the background.
-pub fn render(app: &AppHandle, id: &str) -> Result<Job, String> {
+/// Render the kept clips, or only the clips in `only`.
+pub fn render(app: &AppHandle, id: &str, only: Option<Vec<String>>) -> Result<Job, String> {
     let mut job = load(app, id)?;
     if job.status != JobStatus::Review {
         return Err("Clips can be rendered once the job is ready to review.".into());
@@ -504,7 +509,7 @@ pub fn render(app: &AppHandle, id: &str) -> Result<Job, String> {
     job.status = JobStatus::Rendering;
     job.error = None;
     publish(app, &job);
-    start(app, job.clone(), run_render)?;
+    start(app, job.clone(), move |app, task, job| run_render(app, task, job, only.as_deref()))?;
     Ok(job)
 }
 
@@ -512,10 +517,12 @@ pub fn cancel(app: &AppHandle, id: &str) {
     app.state::<Tasks>().cancel(id);
 }
 
-type Runner = fn(&AppHandle, &Arc<Task>, &mut Job) -> Result<(), StepError>;
 
 /// Run `runner` for `job` on a background thread.
-fn start(app: &AppHandle, mut job: Job, runner: Runner) -> Result<(), String> {
+fn start<F>(app: &AppHandle, mut job: Job, runner: F) -> Result<(), String>
+where
+    F: FnOnce(&AppHandle, &Arc<Task>, &mut Job) -> Result<(), StepError> + Send + 'static,
+{
     let task = app
         .state::<Tasks>()
         .start(&job.id)
@@ -573,8 +580,8 @@ fn run_pipeline(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), 
 
 /// Rendering always returns to the review screen; problems show there as a
 /// message, and finished clips are kept.
-fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), StepError> {
-    let result = render::run(app, task, job);
+fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job, only: Option<&[String]>) -> Result<(), StepError> {
+    let result = render::run(app, task, job, only);
     job.status = JobStatus::Review;
     job.error = match result {
         Ok(()) => None,

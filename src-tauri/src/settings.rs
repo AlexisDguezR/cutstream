@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
+use crate::captions::CaptionStyle;
 use crate::layout::Layout;
 use tauri::{AppHandle, Manager};
 
@@ -44,6 +45,8 @@ pub struct Settings {
     /// Layout for new jobs from a channel with no saved layout:
     /// "center" | "blur" ("split" = blur, from older versions).
     pub crop_mode: String,
+    /// How captions look, for every clip.
+    pub caption_style: CaptionStyle,
     /// Saved layout per channel (lowercase name; "" = local files).
     pub layouts: BTreeMap<String, Layout>,
     pub clip_count: u32,
@@ -86,6 +89,7 @@ impl Default for Settings {
             subtitle_language: "auto".into(),
             crop_mode: "blur".into(),
             layouts: BTreeMap::new(),
+            caption_style: CaptionStyle::default(),
             clip_count: 6,
             min_clip_seconds: 20,
             max_clip_seconds: 60,
