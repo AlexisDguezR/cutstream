@@ -575,40 +575,55 @@ fn run_pipeline(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), 
         job.status = JobStatus::Picking;
         publish(app, job);
         scoring::run(app, task, job)?;
-        let s = settings::load(app).unwrap_or_default();
-        if s.local_ai && s.pick_mode == "free" {
-            local_ai(app, task, job)?;
+        if let Some(engine) = ai_engine(app) {
+            ai_step(app, task, job, engine)?;
         }
     }
     job.status = JobStatus::Review;
     Ok(())
 }
 
-/// Run the local AI; if it fails, the free-scoring clips stay and the
-/// review screen says why. Only Cancel stops the job.
-fn local_ai(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError> {
-    match ai::run(app, task, job) {
+/// Which AI picks clips after free scoring, from Settings: the cloud
+/// provider in cloud mode, the local model if it's on, otherwise none.
+fn ai_engine(app: &AppHandle) -> Option<ai::Engine> {
+    let s = settings::load(app).unwrap_or_default();
+    if s.pick_mode == "cloud" {
+        Some(ai::Engine::Cloud)
+    } else if s.local_ai {
+        Some(ai::Engine::Local)
+    } else {
+        None
+    }
+}
+
+/// Run the AI; if it fails, the free-scoring clips stay and the review
+/// screen says why. Only Cancel stops the job.
+fn ai_step(app: &AppHandle, task: &Task, job: &mut Job, engine: ai::Engine) -> Result<(), StepError> {
+    match ai::run(app, task, job, engine) {
         Ok(()) => Ok(()),
         Err(StepError::Cancelled) => Err(StepError::Cancelled),
         Err(StepError::Failed(msg)) => {
-            job.error = Some(format!("Local AI couldn't pick clips, so these come from free scoring. {msg}"));
+            let who = if engine == ai::Engine::Cloud { "Cloud AI" } else { "Local AI" };
+            job.error = Some(format!("{who} couldn't pick clips, so these come from free scoring. {msg}"));
             Ok(())
         }
     }
 }
 
-/// Re-pick an existing job's clips with the local AI.
+/// Re-pick an existing job's clips with the AI chosen in Settings (the
+/// local model when no AI is set up: the button means "use AI").
 pub fn ai_pick(app: &AppHandle, id: &str) -> Result<Job, String> {
     let mut job = load(app, id)?;
     if job.status != JobStatus::Review {
-        return Err("The local AI can pick clips once the job is ready to review.".into());
+        return Err("The AI can pick clips once the job is ready to review.".into());
     }
+    let engine = ai_engine(app).unwrap_or(ai::Engine::Local);
     job.status = JobStatus::Picking;
     job.error = None;
     publish(app, &job);
-    start(app, job.clone(), |app, task, job| {
+    start(app, job.clone(), move |app, task, job| {
         job.error = None;
-        let result = local_ai(app, task, job);
+        let result = ai_step(app, task, job, engine);
         // Cancelling goes back to the clips as they were.
         if matches!(result, Err(StepError::Cancelled)) {
             job.error = Some("The AI was cancelled; the clips are as they were.".into());

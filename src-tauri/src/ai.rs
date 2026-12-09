@@ -1,26 +1,31 @@
-//! Local AI picking (level 2, optional and free): an open model running on
-//! this computer with llama.cpp picks the best of the free-scoring
-//! candidates and writes their titles. Nothing leaves the computer.
+//! AI picking (levels 2 and 3): a model picks the best of the free-scoring
+//! candidates and writes their titles.
+//!
+//! - Local (free): an open model on this computer with llama.cpp. Nothing
+//!   leaves the computer. llama-server runs only for this step, on a
+//!   private port, held by the task so Cancel stops it.
+//! - Cloud (the user's own key): Claude (`anthropic.rs`) or any
+//!   OpenAI-compatible API (`llm.rs`). Only the candidates' text is sent.
 //!
 //! The model gets the candidates (time, length, score, why they scored and
 //! what was said), not the whole transcript: choosing and titling from a
-//! short list is what a small model does reliably, and it fits in a small
-//! context (8 GB machines). llama-server runs only for this step, on a
-//! private port, held by the task so Cancel stops it.
+//! short list is what a small model does reliably, it fits a small context
+//! (8 GB machines), and it keeps cloud requests to a few cents.
 
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fs::{self, File};
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 use crate::jobs::{self, Job, JobProgress, Stage};
 use crate::scoring::{self, Clip};
 use crate::tasks::{StepError, Task};
-use crate::{llm, models, tools, transcribe};
+use crate::{anthropic, llm, models, settings, tools, transcribe};
 
 /// Context size: enough for ~40 candidates; about 1.2 GB of memory with the
 /// 4B model on top of its 2.5 GB.
@@ -30,17 +35,24 @@ const WORDS_PER_CANDIDATE: usize = 110;
 const MAX_CANDIDATES: usize = 40;
 const LOG_FILE: &str = "llama.log";
 
-/// Pick and title clips with the local model; rewrites `clips.json`.
-pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
-    let server = tools::find_binary("llama-server")
-        .ok_or("Local AI needs llama.cpp. Install it with: brew install llama.cpp")?;
-    let model = models::llm(app, task, &job.id)?;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Engine {
+    Local,
+    Cloud,
+}
+
+/// Pick and title clips with the chosen engine; rewrites `clips.json`.
+pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<(), StepError> {
     let report = |detail: &str| {
         let mut p = JobProgress::new(&job.id, Stage::Ai);
         p.detail = Some(detail.into());
         p.emit(app);
     };
-    report("Starting the AI model");
+    // Check the cloud settings before any work, so a missing key fails fast.
+    let cloud = match engine {
+        Engine::Cloud => Some(Cloud::from_settings(&settings::load(app).unwrap_or_default())?),
+        Engine::Local => None,
+    };
 
     let clips = scoring::load_clips(app, &job.id)?;
     if clips.is_empty() {
@@ -51,47 +63,37 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
     let wanted = (job.options.clip_count.max(1) as usize).min(candidates.len());
     let user = prompt(&candidates, &words, job, wanted);
 
-    let dir = jobs::job_dir(app, &job.id)?;
-    let port = free_port()?;
-    let _server = Server::start(task, &server, &model, port, &dir.join(LOG_FILE))?;
-    wait_ready(task, port, &dir.join(LOG_FILE))?;
-
-    report(&format!("Reading {} moments", candidates.len()));
-    let schema = json!({
-        "type": "object",
-        "properties": {
-            "picks": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": wanted,
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "id": {"type": "integer"},
-                        "title": {"type": "string"},
-                        "why": {"type": "string"}
-                    },
-                    "required": ["id", "title", "why"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["picks"],
-        "additionalProperties": false
-    });
-    let base = format!("http://127.0.0.1:{port}/v1");
-    let answer = llm::chat_json(&llm::ChatRequest {
-        base_url: &base,
-        api_key: None,
-        model: "local",
-        system: SYSTEM,
-        user: &user,
-        schema: &schema,
-        max_tokens: 2000,
-        temperature: Some(0.3),
-    });
-    task.check()?;
-    let answer = answer?;
+    let answer = match cloud {
+        None => {
+            let server = tools::find_binary("llama-server")
+                .ok_or("Local AI needs llama.cpp. Install it with: brew install llama.cpp")?;
+            let model = models::llm(app, task, &job.id)?;
+            report("Starting the AI model");
+            let dir = jobs::job_dir(app, &job.id)?;
+            let port = free_port()?;
+            let _server = Server::start(task, &server, &model, port, &dir.join(LOG_FILE))?;
+            wait_ready(task, port, &dir.join(LOG_FILE))?;
+            report(&format!("Reading {} moments", candidates.len()));
+            let base = format!("http://127.0.0.1:{port}/v1");
+            let answer = llm::chat_json(&llm::ChatRequest {
+                base_url: &base,
+                api_key: None,
+                model: "local",
+                system: SYSTEM,
+                user: &user,
+                // The local grammar can enforce the count; cloud schemas can't.
+                schema: &schema(Some(wanted)),
+                max_tokens: Some(2000),
+                temperature: Some(0.3),
+            });
+            task.check()?;
+            answer?
+        }
+        Some(cloud) => {
+            report(&format!("Asking {} about {} moments", cloud.label(), candidates.len()));
+            cancellable(task, move || cloud.ask(SYSTEM, &user, &schema(None)))??
+        }
+    };
     let picks: Vec<Pick> = serde_json::from_value(answer["picks"].clone())
         .map_err(|e| format!("The AI's picks were incomplete: {e}"))?;
     let clips = apply(clips, &picks, wanted);
@@ -100,6 +102,136 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
     }
     scoring::save_clips(app, &job.id, &clips)?;
     Ok(())
+}
+
+/// The answer's shape. `max` only for the local model: cloud structured
+/// outputs don't take array length limits, so the count is checked in
+/// `apply` instead.
+fn schema(max: Option<usize>) -> Value {
+    let mut picks = json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "title": {"type": "string"},
+                "why": {"type": "string"}
+            },
+            "required": ["id", "title", "why"],
+            "additionalProperties": false
+        }
+    });
+    if let Some(max) = max {
+        picks["minItems"] = json!(1);
+        picks["maxItems"] = json!(max);
+    }
+    json!({
+        "type": "object",
+        "properties": {"picks": picks},
+        "required": ["picks"],
+        "additionalProperties": false
+    })
+}
+
+/// A cloud provider set up in Settings, with its key from the keychain.
+struct Cloud {
+    provider: String,
+    api_key: Option<String>,
+    model: String,
+    base_url: String,
+}
+
+impl Cloud {
+    fn from_settings(s: &settings::Settings) -> Result<Self, String> {
+        let provider = s.cloud_provider.clone();
+        let api_key = settings::get_api_key(&provider)?.filter(|k| !k.trim().is_empty());
+        match provider.as_str() {
+            "anthropic" => {
+                let api_key = api_key.ok_or("Add your Claude API key in Settings → Clip picking, or switch to free picking.")?;
+                let model = Some(s.claude_model.trim()).filter(|m| !m.is_empty()).unwrap_or("claude-opus-5-5");
+                Ok(Self { provider, api_key: Some(api_key), model: model.into(), base_url: String::new() })
+            }
+            "openai" => {
+                let base_url = s.openai_base_url.trim().to_string();
+                if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+                    return Err("Set the API address in Settings → Clip picking (for example https://api.openai.com/v1).".into());
+                }
+                let model = s.openai_model.trim().to_string();
+                if model.is_empty() {
+                    return Err("Set the model name in Settings → Clip picking (for example gpt-5-mini).".into());
+                }
+                // Ollama and other local servers need no key.
+                let local = base_url.contains("://localhost") || base_url.contains("://127.0.0.1");
+                if api_key.is_none() && !local {
+                    return Err("Add the API key for this provider in Settings → Clip picking.".into());
+                }
+                Ok(Self { provider, api_key, model, base_url })
+            }
+            other => Err(format!("Unknown AI provider \"{other}\". Pick one in Settings.")),
+        }
+    }
+
+    fn label(&self) -> String {
+        if self.provider == "anthropic" { "Claude".into() } else { self.model.clone() }
+    }
+
+    fn ask(&self, system: &str, user: &str, schema: &Value) -> Result<Value, String> {
+        if self.provider == "anthropic" {
+            anthropic::chat_json(&anthropic::Request {
+                api_key: self.api_key.as_deref().unwrap_or(""),
+                model: &self.model,
+                system,
+                user,
+                schema,
+                effort: "medium",
+            })
+        } else {
+            llm::chat_json(&llm::ChatRequest {
+                base_url: &self.base_url,
+                api_key: self.api_key.as_deref(),
+                model: &self.model,
+                system,
+                user,
+                schema,
+                max_tokens: None,
+                temperature: None,
+            })
+        }
+    }
+}
+
+/// Send a tiny request to check the cloud key, model and address.
+pub fn test_cloud(app: &AppHandle) -> Result<String, String> {
+    let cloud = Cloud::from_settings(&settings::load(app)?)?;
+    let schema = json!({
+        "type": "object",
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+        "additionalProperties": false
+    });
+    let answer = cloud.ask("You check that a connection works.", "Reply with ok set to true.", &schema)?;
+    if answer["ok"] == true {
+        Ok(format!("Connected: {} answered.", cloud.model))
+    } else {
+        Err(format!("The AI answered, but not as expected: {answer}"))
+    }
+}
+
+/// Run a network call off this thread so Cancel works mid-request; a
+/// cancelled call finishes in the background and its answer is dropped.
+fn cancellable<T: Send + 'static>(task: &Task, f: impl FnOnce() -> T + Send + 'static) -> Result<T, StepError> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    loop {
+        task.check()?;
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(v) => return Ok(v),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("The AI request stopped unexpectedly.".into()),
+        }
+    }
 }
 
 const SYSTEM: &str = "You choose the best moments of a livestream to post as short vertical clips \
@@ -364,6 +496,35 @@ mod live {
         println!("usage {}", r["usage"]);
         println!("RAW<<{}>>", r["choices"][0]["message"]["content"].as_str().unwrap_or(""));
     }
+    /// The cloud code path (OpenAI-compatible, no key, like Ollama) against
+    /// a real model: JOB_DIR=... cargo test live_cloud_path -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_cloud_path() {
+        let dir = std::path::PathBuf::from(std::env::var("JOB_DIR").unwrap());
+        let job: Job = serde_json::from_str(&fs::read_to_string(dir.join("job.json")).unwrap()).unwrap();
+        let clips: Vec<Clip> = serde_json::from_str(&fs::read_to_string(dir.join("clips.json")).unwrap()).unwrap();
+        let t: transcribe::Transcript = serde_json::from_str(&fs::read_to_string(dir.join("transcript.json")).unwrap()).unwrap();
+        let words = transcribe::collapse_repeats(t.words);
+        let cands: Vec<&Clip> = clips.iter().take(MAX_CANDIDATES).collect();
+        let user = prompt(&cands, &words, &job, 4);
+        let task = Task::default();
+        let port = free_port().unwrap();
+        let log = std::env::temp_dir().join("llama-cloud-test.log");
+        let _s = Server::start(&task, &tools::find_binary("llama-server").unwrap(), &dirs_model(), port, &log).unwrap();
+        wait_ready(&task, port, &log).unwrap();
+        let cloud = Cloud { provider: "openai".into(), api_key: None, model: "local".into(), base_url: format!("http://127.0.0.1:{port}/v1") };
+        let t0 = Instant::now();
+        let answer = cancellable(&task, move || cloud.ask(SYSTEM, &user, &schema(None))).unwrap().unwrap();
+        println!("answered in {:?}", t0.elapsed());
+        let picks: Vec<Pick> = serde_json::from_value(answer["picks"].clone()).unwrap();
+        let out = apply(clips.clone(), &picks, 4);
+        for c in out.iter().filter(|c| c.ai_note.is_some()) {
+            println!("{} | {} | {}", c.id, c.title, c.ai_note.as_deref().unwrap_or(""));
+        }
+        assert!(out.iter().filter(|c| c.keep).count() <= 4 && out[0].ai_note.is_some());
+    }
+
     fn dirs_model() -> std::path::PathBuf {
         std::path::PathBuf::from(std::env::var("HOME").unwrap()).join("Library/Application Support/com.clipper.app/models").join(models::LLM_FILE)
     }

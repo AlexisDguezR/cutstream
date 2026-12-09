@@ -57,7 +57,10 @@ export default function App() {
     api.hasApiKey(settings.cloudProvider).then(setHasKey).catch(() => setHasKey(false));
   }, [settings?.cloudProvider]);
 
-  const needsKey = settings?.pickMode === "cloud" && !hasKey;
+  // Local OpenAI-compatible servers (Ollama) need no key.
+  const localServer =
+    settings?.cloudProvider === "openai" && /:\/\/(localhost|127\.0\.0\.1)/.test(settings.openaiBaseUrl);
+  const needsKey = settings?.pickMode === "cloud" && !hasKey && !localServer;
 
   const stale = recent.filter((j) => j.status === "failed" || j.status === "cancelled");
   async function clearStale() {

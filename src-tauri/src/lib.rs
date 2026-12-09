@@ -1,4 +1,5 @@
 mod ai;
+mod anthropic;
 mod captions;
 mod channels;
 mod cta;
@@ -205,6 +206,14 @@ async fn edit_word(app: tauri::AppHandle, id: String, start: u64, text: String) 
         .map_err(|e| e.to_string())?
 }
 
+/// Check the cloud AI settings with a tiny request.
+#[tauri::command]
+async fn test_cloud(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || ai::test_cloud(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Let the local AI pick and title this job's clips (in the background).
 #[tauri::command]
 fn ai_pick(app: tauri::AppHandle, id: String) -> Result<Job, String> {
@@ -280,6 +289,7 @@ pub fn run() {
             remove_channel,
             channel_videos,
             ai_pick,
+            test_cloud,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

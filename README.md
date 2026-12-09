@@ -85,7 +85,7 @@ src-tauri/           Rust backend (Tauri 2)
 - [x] Free moment scoring (audio peaks, speech bursts, reaction words)
 - [x] My channels: your recent Twitch, YouTube (streams or videos) and Kick uploads, no login
 - [x] Local AI picking (llama.cpp + Qwen3 4B, 2.5 GB, free and private): picks and titles the best moments
-- [ ] Cloud AI picking (Claude, OpenAI-compatible)
+- [x] Cloud AI picking with your own key: Claude, or any OpenAI-compatible API (OpenAI, Gemini, Groq, OpenRouter, Ollama), with a connection test
 - [x] Clip review screen (play, trim, rename, keep or drop)
 - [x] Render: 9:16 (blurred background or center crop) + word-by-word burned-in captions
 - [x] Layouts: blur, center, stacked facecam, floating cam (circle or rounded square, border, shadow), saved per channel

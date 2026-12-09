@@ -282,6 +282,8 @@ export const api = {
   channelVideos: (channel: string, tab: string) => invoke<ChannelFeed>("channel_videos", { channel, tab }),
   /** Let the local AI pick and title the clips (runs in the background). */
   aiPick: (id: string) => invoke<Job>("ai_pick", { id }),
+  /** Tiny request with the saved cloud settings; resolves to a success message. */
+  testCloud: () => invoke<string>("test_cloud"),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */
   saveLayout: (id: string, layout: Layout, remember: boolean) =>
@@ -294,6 +296,15 @@ export const CLAUDE_MODELS = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5 (best picks)" },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (faster, cheaper)" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (cheapest)" },
+];
+
+/** Quick-fill addresses for OpenAI-compatible providers. */
+export const OPENAI_PRESETS = [
+  { label: "OpenAI", url: "https://api.openai.com/v1" },
+  { label: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  { label: "Groq", url: "https://api.groq.com/openai/v1" },
+  { label: "OpenRouter", url: "https://openrouter.ai/api/v1" },
+  { label: "Ollama (local)", url: "http://localhost:11434/v1" },
 ];
 
 export const PROVIDERS: { id: Provider; label: string; keyHint: string }[] = [

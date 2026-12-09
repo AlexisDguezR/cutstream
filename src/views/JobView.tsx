@@ -38,7 +38,7 @@ const STAGE_TITLES: Record<Stage, string> = {
   transcribe: "Transcribing",
   analyze: "Finding the best moments",
   render: "Rendering clips",
-  ai: "Picking clips with local AI",
+  ai: "Picking clips with AI",
 };
 
 /** Which progress stages belong to each running status. */
@@ -237,7 +237,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                     : stage === "render"
                       ? (current?.detail ?? "Starting…")
                     : stage === "ai"
-                      ? `${current?.detail ?? "Starting"}… Runs on this computer; nothing is uploaded.`
+                      ? `${current?.detail ?? "Starting"}…`
                     : "Runs on this computer; nothing is uploaded."}
             </span>
             <span className="muted small">

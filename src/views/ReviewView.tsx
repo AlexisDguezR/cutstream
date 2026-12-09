@@ -103,6 +103,23 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     }
   }
 
+  // The button uses the AI chosen in Settings (cloud mode, or local).
+  const [aiLabel, setAiLabel] = useState({
+    text: "Pick with local AI",
+    hint: "Free and private: a model on this computer picks and titles the best moments. Downloads 2.5 GB the first time.",
+  });
+  useEffect(() => {
+    api
+      .getSettings()
+      .then((s) => {
+        if (s.pickMode === "cloud") {
+          const name = s.cloudProvider === "anthropic" ? "Claude" : s.openaiModel || "cloud AI";
+          setAiLabel({ text: `Pick with ${name}`, hint: `Sends the moments' text to ${name} with your key.` });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   async function pickWithAi() {
     if (!clips) return;
     window.clearTimeout(saveTimer.current);
@@ -189,11 +206,8 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
               {clips.some((c) => c.aiNote) ? "AI picks first, then by score." : "Ranked by score."} Play, trim
               and pick the ones to render.
             </span>
-            <button
-              onClick={pickWithAi}
-              title="Free and private: a model on this computer picks and titles the best moments. Downloads 2.5 GB the first time."
-            >
-              Pick with local AI
+            <button onClick={pickWithAi} title={aiLabel.hint}>
+              {aiLabel.text}
             </button>
           </div>
         </div>

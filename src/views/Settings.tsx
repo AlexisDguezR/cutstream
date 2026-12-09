@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, CaptionStyle, Settings, ToolStatus, CLAUDE_MODELS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
+import { api, CaptionStyle, Settings, ToolStatus, CLAUDE_MODELS, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 import CaptionPreview, { CAPTION_FONTS } from "./CaptionPreview";
 import { ColorPicker } from "./CtaEditor";
 
@@ -74,7 +74,22 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
     if (typeof dir === "string") update("outputDir", dir);
   }
 
-  async function save() {
+  const [testing, setTesting] = useState(false);
+
+  /** Save, then send a tiny request with the saved settings and key. */
+  async function testConnection() {
+    if (!(await save())) return;
+    setTesting(true);
+    try {
+      setStatus({ kind: "ok", text: await api.testCloud() });
+    } catch (e) {
+      setStatus({ kind: "error", text: String(e) });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  async function save(): Promise<boolean> {
     const reactionWords = wordsText
       .split(",")
       .map((w) => w.trim().toLowerCase())
@@ -95,8 +110,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       setDraft(next);
       onSaved(next);
       setStatus({ kind: "ok", text: "Settings saved." });
+      return true;
     } catch (e) {
       setStatus({ kind: "error", text: String(e) });
+      return false;
     }
   }
 
@@ -139,8 +156,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
         ) : (
           <>
             <p className="muted">
-              Sends the transcript to an AI service with your own key for the best picks. Usually costs a few
-              cents per video.
+              Free scoring finds the candidate moments, then an AI service picks and titles the best ones with
+              your own key. Only the text of those moments is sent, about 3,000 words per stream; usually a
+              few cents. If anything goes wrong, you keep the free picks.
             </p>
             <label>
               Provider
@@ -156,9 +174,21 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                 </select>
               </label>
             ) : (
+              <>
+              <div className="row wrap-row">
+                {OPENAI_PRESETS.map((p) => (
+                  <button
+                    key={p.url}
+                    className={`small-btn ${draft.openaiBaseUrl === p.url ? "active-btn" : ""}`}
+                    onClick={() => update("openaiBaseUrl", p.url)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
               <div className="grid2">
                 <label>
-                  API URL
+                  API address
                   <input value={draft.openaiBaseUrl} onChange={(e) => update("openaiBaseUrl", e.target.value)} />
                 </label>
                 <label>
@@ -166,6 +196,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                   <input placeholder="Model name from your provider" value={draft.openaiModel} onChange={(e) => update("openaiModel", e.target.value)} />
                 </label>
               </div>
+              </>
             )}
             <label>
               API key
@@ -186,8 +217,19 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                   <button disabled={!keyInput.trim()} onClick={saveKey}>Save key</button>
                 </div>
               )}
-              <span className="hint">Stored in your system keychain. It's only sent to the provider you picked.</span>
+              <span className="hint">
+                {draft.cloudProvider === "anthropic"
+                  ? "Create one at console.anthropic.com → API keys. API use is billed separately from a Claude.ai plan. "
+                  : "From your provider's dashboard. Local servers like Ollama don't need one. "}
+                Stored in your system keychain and only sent to the provider you picked.
+              </span>
             </label>
+            <div className="row">
+              <button onClick={testConnection} disabled={testing}>
+                {testing ? "Testing…" : "Test connection"}
+              </button>
+              <span className="hint">Saves your settings and sends a tiny request (a fraction of a cent).</span>
+            </div>
           </>
         )}
         <label>
