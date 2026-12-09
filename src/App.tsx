@@ -6,6 +6,7 @@ import NewJob from "./views/NewJob";
 import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
 import ChannelsView from "./views/ChannelsView";
+import Toaster from "./components/Toaster";
 import "./App.css";
 
 type View = "new" | "channels" | "job" | "settings";
@@ -209,6 +210,7 @@ export default function App() {
           />
         )}
       </main>
+      <Toaster />
     </div>
   );
 }

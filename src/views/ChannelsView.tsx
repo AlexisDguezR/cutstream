@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, ChannelFeed, ChannelVideo, Job, JobStatus } from "../lib/api";
 import { formatDuration } from "../lib/format";
+import { toast } from "../lib/toast";
 import { Platform, PLATFORMS } from "../lib/platforms";
 
 interface Props {
@@ -96,17 +97,15 @@ export default function ChannelsView(props: Props) {
 function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => void }) {
   const [input, setInput] = useState("");
   const [adding, setAdding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function add() {
     setAdding(true);
-    setError(null);
     try {
       const next = await api.addChannel(input);
       onChannels(next);
       setInput("");
     } catch (e) {
-      setError(String(e));
+      toast.error(e);
     } finally {
       setAdding(false);
     }
@@ -118,8 +117,6 @@ function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => 
         <h1>My channels</h1>
         <p className="muted">Pick a channel to see its latest streams and make clips. No login needed.</p>
       </header>
-
-      {error && <div className="banner error">{error}</div>}
 
       {channels.length > 0 && (
         <div className="channel-grid">
@@ -207,8 +204,8 @@ function ChannelPage({
     try {
       onChannels(await api.removeChannel(channel));
       onBack();
-    } catch {
-      // The list is unchanged; nothing to undo.
+    } catch (e) {
+      toast.error(e);
     }
   }
 

@@ -4,6 +4,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { api, events, Job, JobProgress, Stage, Transcript, Word } from "../lib/api";
 import { formatBytes, formatDuration, formatEta, formatTime, languageName } from "../lib/format";
 import ReviewView from "./ReviewView";
+import { toast } from "../lib/toast";
 import RenderGrid from "./RenderGrid";
 
 interface Props {
@@ -88,7 +89,6 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   const [job, setJob] = useState(initial);
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<Word[]>([]);
   const liveBox = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -110,7 +110,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
     ];
     // Catch up on anything that happened before we subscribed: status, the
     // current step's progress (with its start time) and recent live words.
-    api.getJob(id).then(setJob).catch((e) => setError(String(e)));
+    api.getJob(id).then(setJob).catch((e) => toast.error(e));
     api
       .getLive(id)
       .then((l) => {
@@ -123,7 +123,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
 
   useEffect(() => {
     if ((job.status === "transcribed" || job.status === "review") && !transcript) {
-      api.getTranscript(job.id).then(setTranscript).catch((e) => setError(String(e)));
+      api.getTranscript(job.id).then(setTranscript).catch((e) => toast.error(e));
     }
   }, [job.status, job.id, transcript]);
 
@@ -138,11 +138,11 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   }, [liveLines]);
 
   async function run(action: () => Promise<unknown>) {
-    setError(null);
+    
     try {
       await action();
     } catch (e) {
-      setError(String(e));
+      toast.error(e);
     }
   }
 
@@ -200,7 +200,6 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
 
       <StepTracker job={job} />
 
-      {error && <div className="banner error">{error}</div>}
 
       {running && stage && (
         <section className="card">
@@ -260,7 +259,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
       )}
 
       {job.status === "rendering" && (
-        <RenderGrid jobId={job.id} currentId={renderingId} onError={setError} />
+        <RenderGrid jobId={job.id} currentId={renderingId} onError={toast.error} />
       )}
 
       {job.status === "transcribing" && liveLines.length > 0 && (
@@ -316,7 +315,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
 
       {job.status === "review" && job.error && <div className="banner warn">{job.error}</div>}
 
-      {job.status === "review" && <ReviewView job={job} transcript={transcript} onTranscript={setTranscript} onError={setError} />}
+      {job.status === "review" && <ReviewView job={job} transcript={transcript} onTranscript={setTranscript} onError={toast.error} />}
 
       {done && (
         <details className="card">

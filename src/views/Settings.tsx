@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, CaptionStyle, Settings, ToolStatus, CLAUDE_MODELS, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
+import { toast } from "../lib/toast";
 import CaptionPreview, { CAPTION_FONTS } from "./CaptionPreview";
 import { ColorPicker } from "./CtaEditor";
 
@@ -27,11 +28,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
     api.hasApiKey(draft.cloudProvider).then(setHasKey).catch(() => setHasKey(false));
   }, [draft.cloudProvider]);
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
-  const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const refreshTools = () => {
     setTools(null);
-    api.checkTools().then(setTools).catch((e) => setStatus({ kind: "error", text: String(e) }));
+    api.checkTools().then(setTools).catch((e) => toast.error(String(e)));
   };
   useEffect(refreshTools, []);
 
@@ -52,9 +52,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       setKeyInput("");
       setHasKey(true);
       onKeyChange();
-      setStatus({ kind: "ok", text: "API key saved to the system keychain." });
+      toast.ok("API key saved to the system keychain.");
     } catch (e) {
-      setStatus({ kind: "error", text: String(e) });
+      toast.error(String(e));
     }
   }
 
@@ -63,9 +63,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       await api.clearApiKey(draft.cloudProvider);
       setHasKey(false);
       onKeyChange();
-      setStatus({ kind: "ok", text: "API key removed." });
+      toast.ok("API key removed.");
     } catch (e) {
-      setStatus({ kind: "error", text: String(e) });
+      toast.error(String(e));
     }
   }
 
@@ -81,9 +81,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
     if (!(await save())) return;
     setTesting(true);
     try {
-      setStatus({ kind: "ok", text: await api.testCloud() });
+      toast.ok(await api.testCloud());
     } catch (e) {
-      setStatus({ kind: "error", text: String(e) });
+      toast.error(String(e));
     } finally {
       setTesting(false);
     }
@@ -109,10 +109,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       await api.saveSettings(next);
       setDraft(next);
       onSaved(next);
-      setStatus({ kind: "ok", text: "Settings saved." });
+      toast.ok("Settings saved.");
       return true;
     } catch (e) {
-      setStatus({ kind: "error", text: String(e) });
+      toast.error(String(e));
       return false;
     }
   }
@@ -123,7 +123,6 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
         <h1>Settings</h1>
       </header>
 
-      {status && <div className={`banner ${status.kind}`}>{status.text}</div>}
 
       <section className="card">
         <h2>Clip picking</h2>
