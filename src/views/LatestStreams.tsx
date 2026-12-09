@@ -6,13 +6,15 @@ interface Props {
   channels: string[];
   jobs: Job[];
   statusLabels: Record<JobStatus, string>;
-  /** The link currently in the field, to show which one is picked. */
-  selected: string;
+  /** The stream being started, if any. */
+  starting: string | null;
+  disabled: boolean;
+  /** Start finding clips in this stream. */
   onPick: (url: string) => void;
   onOpenJob: (job: Job) => void;
 }
 
-/** The newest stream of each saved channel, one click to use. */
+/** The newest stream of each saved channel: one click starts it. */
 export default function LatestStreams({ channels, ...rest }: Props) {
   if (channels.length === 0) return null;
   return (
@@ -27,7 +29,7 @@ export default function LatestStreams({ channels, ...rest }: Props) {
   );
 }
 
-function ChannelLatest({ channel, jobs, statusLabels, selected, onPick, onOpenJob }: Omit<Props, "channels"> & { channel: string }) {
+function ChannelLatest({ channel, jobs, statusLabels, starting, disabled, onPick, onOpenJob }: Omit<Props, "channels"> & { channel: string }) {
   const { platform, name } = describe(channel);
   // Same cache as My channels: instant after visiting it.
   const { state } = useFeed(channel, "streams", 0, false);
@@ -63,15 +65,18 @@ function ChannelLatest({ channel, jobs, statusLabels, selected, onPick, onOpenJo
     <>
       {videos.map((v) => {
         const job = jobs.find((j) => j.source.kind === "url" && sameUrl(j.source.url, v.url));
-        const picked = sameUrl(selected, v.url);
+        const isStarting = starting === v.url;
+        const go = () => !job && !disabled && onPick(v.url);
         return (
           <li key={v.url}>
             <div
-              className={`latest-row ${picked ? "picked" : ""} ${job ? "" : "pickable"}`}
+              className={`latest-row ${isStarting ? "picked" : ""} ${job || disabled ? "" : "pickable"}`}
               role={job ? undefined : "button"}
               tabIndex={job ? undefined : 0}
-              onClick={() => !job && onPick(v.url)}
-              onKeyDown={(e) => !job && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onPick(v.url))}
+              aria-disabled={disabled || undefined}
+              title={job ? undefined : "Find clips in this stream"}
+              onClick={go}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go())}
             >
               <span className="latest-logo" style={{ background: platform?.color }}>
                 <Logo platform={platform} size={14} />
@@ -93,7 +98,7 @@ function ChannelLatest({ channel, jobs, statusLabels, selected, onPick, onOpenJo
                   </button>
                 </span>
               ) : (
-                <span className="latest-action hint">{picked ? "Selected" : "Use this"}</span>
+                <span className="latest-action latest-go">{isStarting ? "Starting…" : "Find clips →"}</span>
               )}
             </div>
           </li>

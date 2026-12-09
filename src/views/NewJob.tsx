@@ -42,6 +42,7 @@ export default function NewJob({
   const [language, setLanguage] = useState(settings.subtitleLanguage);
   const [crop, setCrop] = useState(settings.cropMode);
   const [starting, setStarting] = useState(false);
+  const [startingUrl, setStartingUrl] = useState<string | null>(null);
 
   async function pickFile() {
     const picked = await open({
@@ -54,11 +55,18 @@ export default function NewJob({
   const hasSource = kind === "url" ? url.trim().length > 0 : !!file;
   const lengthsValid = minLen > 0 && minLen <= maxLen;
 
-  async function start() {
+  /** Start finding clips; `streamUrl` starts a stream from the list directly. */
+  async function start(streamUrl?: string) {
+    if (starting) return;
     setStarting(true);
+    setStartingUrl(streamUrl ?? null);
     try {
       const job = await api.createJob(
-        kind === "url" ? { kind: "url", url: url.trim() } : { kind: "file", path: file! },
+        streamUrl
+          ? { kind: "url", url: streamUrl }
+          : kind === "url"
+            ? { kind: "url", url: url.trim() }
+            : { kind: "file", path: file! },
         {
           prompt,
           clipCount,
@@ -72,6 +80,7 @@ export default function NewJob({
     } catch (e) {
       toast.error(e);
       setStarting(false);
+      setStartingUrl(null);
     }
   }
 
@@ -100,11 +109,9 @@ export default function NewJob({
         channels={settings.channels}
         jobs={jobs}
         statusLabels={statusLabels}
-        selected={kind === "url" ? url : ""}
-        onPick={(u) => {
-          setKind("url");
-          setUrl(u);
-        }}
+        starting={startingUrl}
+        disabled={starting || !lengthsValid}
+        onPick={(u) => start(u)}
         onOpenJob={onOpenJob}
       />
 
@@ -130,7 +137,7 @@ export default function NewJob({
               <span className="muted path">{file ?? "No file selected"}</span>
             </>
           )}
-          <button className="primary big-btn" disabled={!canStart} onClick={start}>
+          <button className="primary big-btn" disabled={!canStart} onClick={() => start()}>
             {starting ? "Starting…" : "Find clips"}
           </button>
         </div>
