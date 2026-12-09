@@ -17,10 +17,11 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
-use crate::jobs::{self, Job, JobProgress, Stage};
+use crate::jobs::{self, Job, JobProgress, LiveWords, Stage};
+use tauri::Emitter;
 use crate::tasks::{self, StepError, Task};
 use crate::{models, settings, tools};
 
@@ -58,8 +59,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         .ok_or("whisper.cpp is not installed. Run: brew install whisper-cpp")?;
 
     // 1. Models (downloaded once).
-    let model_name = settings::load(app).unwrap_or_default().whisper_model;
-    let model = models::whisper(app, task, &job.id, &model_name)?;
+    let settings = settings::load(app).unwrap_or_default();
+    let model = models::whisper(app, task, &job.id, &settings.whisper_model)?;
     let vad = models::vad(app, task, &job.id)?;
 
     // 2. 16 kHz mono 16-bit WAV, the format whisper.cpp reads.
@@ -94,24 +95,49 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         .args(["-ojf", "-pp"])
         .args(["-t", &threads.to_string()])
         .arg("-of").arg(&out_base);
-    let started = Instant::now();
+    if let Some(prompt) = vocabulary_prompt(&settings.vocabulary) {
+        cmd.arg("--prompt").arg(prompt);
+    }
     let mut last_error = None;
-    let mut transcribe_progress = JobProgress::new(&job.id, Stage::Transcribe);
-    transcribe_progress.emit(app);
+    let mut progress = JobProgress::new(&job.id, Stage::Transcribe);
+    // Time left is measured from the first progress report: before it,
+    // whisper loads the model and scans for speech (minutes on long streams).
+    let mut first_report: Option<(Instant, f64)> = None;
+    let mut live: Vec<Word> = Vec::new();
+    let mut last_live = Instant::now();
+    let job_id = job.id.clone();
+    let send_live = |words: &mut Vec<Word>| {
+        if !words.is_empty() {
+            use tauri::Manager;
+            app.state::<jobs::LiveState>().add_words(&job_id, words);
+            let _ = app.emit(jobs::EVENT_LIVE_WORDS, LiveWords { job_id: job_id.clone(), words: std::mem::take(words) });
+        }
+    };
     tasks::run(task, cmd, "whisper.cpp", |line| {
-        if let Some(pct) = parse_whisper_progress(line) {
-            let p = &mut transcribe_progress;
-            p.percent = Some(pct);
-            if pct > 0.0 {
-                let elapsed = started.elapsed().as_secs_f64();
-                p.eta = Some((elapsed * (100.0 - pct) / pct) as u64);
+        if let Some(word) = parse_live_word(line) {
+            live.push(word);
+            if last_live.elapsed() >= Duration::from_millis(300) {
+                send_live(&mut live);
+                last_live = Instant::now();
             }
+        } else if let Some(pct) = parse_whisper_progress(line) {
+            let (t0, p0) = *first_report.get_or_insert((Instant::now(), pct));
+            progress.stage = Stage::Transcribe;
+            progress.percent = Some(pct);
+            progress.eta = (pct > p0)
+                .then(|| (t0.elapsed().as_secs_f64() * (100.0 - pct) / (pct - p0)) as u64);
+            progress.emit(app);
+        } else if line.contains("detecting speech in") {
+            // ~27 s per hour of audio on Apple silicon (measured).
+            let mut p = JobProgress::new(&job_id, Stage::Speech);
+            p.eta = Some(duration_ms / 3_600_000 * 27 + 5);
             p.emit(app);
         } else if line.to_ascii_lowercase().contains("error") {
             last_error = Some(line.to_string());
         }
     })
     .map_err(|e| e.with_detail(last_error.map(|l| format!("whisper.cpp failed: {l}"))))?;
+    send_live(&mut live);
 
     // 4. Clean up into our own format.
     let json_path = out_base.with_extension("json");
@@ -133,10 +159,87 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     Ok(())
 }
 
+/// The saved transcript with the user's word fixes applied.
 pub fn load(app: &AppHandle, job_id: &str) -> Result<Transcript, String> {
     let path = jobs::job_dir(app, job_id)?.join(TRANSCRIPT_FILE);
     let text = fs::read_to_string(path).map_err(|e| format!("No transcript yet: {e}"))?;
-    serde_json::from_str(&text).map_err(|e| format!("transcript.json is invalid: {e}"))
+    let mut t: Transcript =
+        serde_json::from_str(&text).map_err(|e| format!("transcript.json is invalid: {e}"))?;
+    apply_fixes(&mut t.words, &settings::load(app).unwrap_or_default().word_fixes);
+    Ok(t)
+}
+
+/// The vocabulary as one punctuated line ("Followsito, panda, Silksong.").
+/// Whisper copies the hint's style: a bare lowercase list made it drop
+/// accents and punctuation in tests, a punctuated line did not. No label
+/// ("Words:") so it doesn't push any language.
+fn vocabulary_prompt(words: &[String]) -> Option<String> {
+    let words: Vec<&str> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).collect();
+    if words.is_empty() {
+        return None;
+    }
+    let line = words.join(", ");
+    let mut chars = line.chars();
+    let first = chars.next()?;
+    Some(format!("{}{}.", first.to_uppercase(), chars.as_str()))
+}
+
+/// Replace whole words (case-insensitive), keeping the punctuation around
+/// them and capitalizing the fix if the original was capitalized. A fix can
+/// span several words ("polo ncito" → "followsito").
+pub fn apply_fixes(words: &mut Vec<Word>, fixes: &[crate::settings::WordFix]) {
+    for fix in fixes {
+        let from: Vec<String> = fix.from.split_whitespace().map(normalize).collect();
+        if from.is_empty() || from.iter().any(String::is_empty) || fix.to.trim().is_empty() {
+            continue;
+        }
+        let mut i = 0;
+        while i + from.len() <= words.len() {
+            let hit = (0..from.len()).all(|k| normalize(&words[i + k].text) == from[k]);
+            if !hit {
+                i += 1;
+                continue;
+            }
+            let first = &words[i].text;
+            let last = &words[i + from.len() - 1].text;
+            let lead: String = first.chars().take_while(|c| !c.is_alphanumeric()).collect();
+            let trail: String = {
+                let t: Vec<char> = last.chars().rev().take_while(|c| !c.is_alphanumeric()).collect();
+                t.into_iter().rev().collect()
+            };
+            let capital = first.chars().find(|c| c.is_alphanumeric()).is_some_and(char::is_uppercase);
+            let mut to = fix.to.trim().to_string();
+            if capital {
+                let mut c = to.chars();
+                if let Some(f) = c.next() {
+                    to = f.to_uppercase().chain(c).collect();
+                }
+            }
+            let end = words[i + from.len() - 1].end;
+            words[i].text = format!("{lead}{to}{trail}");
+            words[i].end = end;
+            words.drain(i + 1..i + from.len());
+            i += 1;
+        }
+    }
+}
+
+/// "[00:01:02.380 --> 00:01:02.820]   Hola," → the word, in ms.
+fn parse_live_word(line: &str) -> Option<Word> {
+    let rest = line.strip_prefix('[')?;
+    let (times, text) = rest.split_once(']')?;
+    let (from, to) = times.split_once("-->")?;
+    let ms = |t: &str| -> Option<u64> {
+        let mut parts = t.trim().split(':');
+        let (h, m, s) = (parts.next()?, parts.next()?, parts.next()?);
+        let secs: f64 = s.parse().ok()?;
+        Some(h.parse::<u64>().ok()? * 3_600_000 + m.parse::<u64>().ok()? * 60_000 + (secs * 1000.0).round() as u64)
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(Word { start: ms(from)?, end: ms(to)?, text: text.to_string() })
 }
 
 /// "whisper_print_progress_callback: progress =  42%" → 42.0
@@ -253,6 +356,37 @@ mod tests {
     fn parses_progress_line() {
         assert_eq!(parse_whisper_progress("whisper_print_progress_callback: progress =  42%"), Some(42.0));
         assert_eq!(parse_whisper_progress("whisper_init: loading model"), None);
+    }
+
+    #[test]
+    fn builds_vocabulary_prompt() {
+        let v = vec!["followsito".into(), " panda ".into(), "".into(), "Silksong".into()];
+        assert_eq!(vocabulary_prompt(&v).as_deref(), Some("Followsito, panda, Silksong."));
+        assert_eq!(vocabulary_prompt(&[]), None);
+    }
+
+    #[test]
+    fn applies_word_fixes() {
+        use crate::settings::WordFix;
+        let mut ws = words("Muchas gracias por ese poloncito. ¡Poloncito! el de Tata");
+        apply_fixes(
+            &mut ws,
+            &[
+                WordFix { from: "poloncito".into(), to: "followsito".into() },
+                WordFix { from: "de tata".into(), to: "de panda".into() },
+            ],
+        );
+        assert_eq!(joined(&ws), "Muchas gracias por ese followsito. ¡Followsito! el de panda");
+    }
+
+    #[test]
+    fn parses_live_words() {
+        assert_eq!(
+            parse_live_word("[01:02:03.380 --> 01:02:03.820]   Hola,"),
+            Some(Word { start: 3_723_380, end: 3_723_820, text: "Hola,".into() })
+        );
+        assert_eq!(parse_live_word("[00:00:01.350 --> 00:00:01.450]  "), None);
+        assert_eq!(parse_live_word("whisper_init: loading"), None);
     }
 
     #[test]

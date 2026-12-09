@@ -140,8 +140,14 @@ export default function ReviewView({ job, transcript, onError }: Props) {
                 </span>
               </label>
               <div className="row">
-                <span className="score" title="Score relative to the best moment">
-                  <span style={{ width: `${clip.score}%` }} />
+                <span
+                  className="score"
+                  title="How strongly this moment stands out compared with the best one in the stream (100)."
+                >
+                  <span className="score-label">Score {clip.score}</span>
+                  <span className="score-bar">
+                    <span style={{ width: `${clip.score}%` }} />
+                  </span>
                 </span>
                 <button onClick={() => togglePlay(clip)} disabled={loading === clip.id}>
                   {loading === clip.id ? "Loading…" : isPlaying ? "■ Stop" : "▶ Play"}

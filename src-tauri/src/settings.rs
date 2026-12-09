@@ -30,6 +30,12 @@ pub struct Settings {
     pub reaction_words: Vec<String>,
     /// whisper.cpp model name, e.g. "small", "medium", "large-v3-turbo".
     pub whisper_model: String,
+    /// Names, slang and game titles whisper should recognize ("followsito",
+    /// "Silksong"). Sent to whisper as a hint.
+    pub vocabulary: Vec<String>,
+    /// Find-and-replace fixes for words whisper keeps getting wrong, applied
+    /// whenever a transcript is read (so they fix existing jobs too).
+    pub word_fixes: Vec<WordFix>,
     /// "auto" = same language as the video, otherwise an ISO code ("en", "es", ...).
     pub subtitle_language: String,
     /// "center" | "blur" | "split"
@@ -41,6 +47,12 @@ pub struct Settings {
     pub output_dir: String,
     /// Default instructions sent to Claude along with the transcript.
     pub default_prompt: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct WordFix {
+    pub from: String,
+    pub to: String,
 }
 
 impl Default for Settings {
@@ -63,6 +75,8 @@ impl Default for Settings {
             .map(String::from)
             .collect(),
             whisper_model: "large-v3-turbo".into(),
+            vocabulary: Vec::new(),
+            word_fixes: Vec::new(),
             subtitle_language: "auto".into(),
             crop_mode: "blur".into(),
             clip_count: 6,

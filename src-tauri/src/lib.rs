@@ -62,6 +62,30 @@ fn get_job(app: tauri::AppHandle, id: String) -> Result<Job, String> {
     jobs::load(&app, &id)
 }
 
+/// Progress and recent live words of a running job, for a page that opens
+/// midway.
+#[tauri::command]
+fn get_live(app: tauri::AppHandle, id: String) -> jobs::Live {
+    use tauri::Manager;
+    app.state::<jobs::LiveState>().get(&id)
+}
+
+/// Delete a job and its files; returns the bytes freed.
+#[tauri::command]
+async fn delete_job(app: tauri::AppHandle, id: String) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || jobs::delete(&app, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Disk space used by these jobs, in bytes.
+#[tauri::command]
+async fn jobs_disk_usage(app: tauri::AppHandle, ids: Vec<String>) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || jobs::disk_usage(&app, &ids))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// All jobs, newest first.
 #[tauri::command]
 async fn list_jobs(app: tauri::AppHandle) -> Result<Vec<Job>, String> {
@@ -120,6 +144,7 @@ async fn more_clips(app: tauri::AppHandle, id: String, extra: usize) -> Result<V
 pub fn run() {
     tauri::Builder::default()
         .manage(tasks::Tasks::default())
+        .manage(jobs::LiveState::default())
         .setup(|app| {
             jobs::recover_interrupted(app.handle());
             Ok(())
@@ -136,6 +161,9 @@ pub fn run() {
             create_job,
             get_job,
             list_jobs,
+            get_live,
+            delete_job,
+            jobs_disk_usage,
             clip_preview,
             cancel_job,
             retry_job,

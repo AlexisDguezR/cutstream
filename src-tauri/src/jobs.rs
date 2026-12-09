@@ -16,9 +16,10 @@
 //! saved and sent as `job-updated`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -29,6 +30,8 @@ use crate::{download, scoring, transcribe};
 pub const EVENT_JOB_UPDATED: &str = "job-updated";
 /// Emitted with a `JobProgress` while a step is running.
 pub const EVENT_JOB_PROGRESS: &str = "job-progress";
+/// Emitted with `LiveWords` as whisper recognizes speech.
+pub const EVENT_LIVE_WORDS: &str = "live-words";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -79,6 +82,15 @@ pub struct Job {
     pub status: JobStatus,
     /// Video title from yt-dlp, or the file name.
     pub title: Option<String>,
+    /// Channel name, from yt-dlp.
+    #[serde(default)]
+    pub channel: Option<String>,
+    /// Date the stream was published, "YYYYMMDD", from yt-dlp.
+    #[serde(default)]
+    pub upload_date: Option<String>,
+    /// Thumbnail image URL, from yt-dlp.
+    #[serde(default)]
+    pub thumbnail: Option<String>,
     /// Absolute path of the source video: set for local files.
     pub video_path: Option<String>,
     /// Absolute path of the downloaded audio: set for VOD links. Their video
@@ -104,6 +116,8 @@ pub enum Stage {
     Model,
     /// Converting the audio for whisper.
     Prepare,
+    /// whisper scanning the audio for speech (VAD), before transcribing.
+    Speech,
     Transcribe,
     /// Measuring loudness for scoring.
     Analyze,
@@ -122,6 +136,44 @@ pub struct JobProgress {
     pub speed: Option<f64>,
     /// Seconds left.
     pub eta: Option<u64>,
+    /// When this stage started (Unix ms), so the UI can show elapsed time
+    /// even if it opened midway. Set by `emit`.
+    pub started_at: u64,
+}
+
+/// What a running job has reported so far, kept so a page opened midway
+/// (or reopened after switching) can catch up. Managed as Tauri state.
+#[derive(Default)]
+pub struct LiveState(Mutex<HashMap<String, Live>>);
+
+#[derive(Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Live {
+    pub progress: Option<JobProgress>,
+    /// The most recent words whisper recognized.
+    pub words: VecDeque<crate::transcribe::Word>,
+}
+
+/// Keep at most this many live words per job (~a few hundred lines).
+const LIVE_WORDS_KEPT: usize = 4000;
+
+impl LiveState {
+    pub fn get(&self, job_id: &str) -> Live {
+        self.0.lock().unwrap().get(job_id).cloned().unwrap_or_default()
+    }
+
+    fn clear(&self, job_id: &str) {
+        self.0.lock().unwrap().remove(job_id);
+    }
+
+    pub fn add_words(&self, job_id: &str, words: &[crate::transcribe::Word]) {
+        let mut map = self.0.lock().unwrap();
+        let live = map.entry(job_id.to_string()).or_default();
+        live.words.extend(words.iter().cloned());
+        while live.words.len() > LIVE_WORDS_KEPT {
+            live.words.pop_front();
+        }
+    }
 }
 
 impl JobProgress {
@@ -134,12 +186,33 @@ impl JobProgress {
             total_bytes: None,
             speed: None,
             eta: None,
+            started_at: 0,
         }
     }
 
+    /// Remember and send this progress. The stage's start time carries over
+    /// from earlier reports of the same stage.
     pub fn emit(&self, app: &AppHandle) {
-        let _ = app.emit(EVENT_JOB_PROGRESS, self);
+        let mut p = self.clone();
+        {
+            let state = app.state::<LiveState>();
+            let mut map = state.0.lock().unwrap();
+            let live = map.entry(p.job_id.clone()).or_default();
+            p.started_at = match &live.progress {
+                Some(prev) if prev.stage == p.stage => prev.started_at,
+                _ => now_millis(),
+            };
+            live.progress = Some(p.clone());
+        }
+        let _ = app.emit(EVENT_JOB_PROGRESS, &p);
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveWords {
+    pub job_id: String,
+    pub words: Vec<crate::transcribe::Word>,
 }
 
 fn now_millis() -> u64 {
@@ -179,6 +252,39 @@ pub fn publish(app: &AppHandle, job: &Job) {
         eprintln!("could not save job {}: {e}", job.id);
     }
     let _ = app.emit(EVENT_JOB_UPDATED, job);
+}
+
+/// Delete a job and its folder (downloaded audio, transcript, previews).
+/// A local source video lives outside the folder and is never touched.
+/// Returns the bytes freed.
+pub fn delete(app: &AppHandle, id: &str) -> Result<u64, String> {
+    if app.state::<Tasks>().is_running(id) {
+        return Err("Cancel this job before deleting it.".into());
+    }
+    let dir = job_dir(app, id)?;
+    let size = dir_size(&dir);
+    fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete the job: {e}"))?;
+    Ok(size)
+}
+
+/// Total size in bytes of the given jobs' folders.
+pub fn disk_usage(app: &AppHandle, ids: &[String]) -> u64 {
+    ids.iter().filter_map(|id| job_dir(app, id).ok()).map(|d| dir_size(&d)).sum()
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| match e.metadata() {
+                    Ok(m) if m.is_dir() => dir_size(&e.path()),
+                    Ok(m) => m.len(),
+                    Err(_) => 0,
+                })
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 /// All jobs, newest first. Unreadable folders are skipped.
@@ -276,6 +382,9 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
         options,
         status: JobStatus::Downloading,
         title: None,
+        channel: None,
+        upload_date: None,
+        thumbnail: None,
         video_path: None,
         audio_path: None,
         language: None,
@@ -361,6 +470,7 @@ fn start(app: &AppHandle, mut job: Job) -> Result<(), String> {
             remove_temp_files(&dir, &job);
         }
         app.state::<Tasks>().finish(&job.id);
+        app.state::<LiveState>().clear(&job.id);
         publish(&app, &job);
     });
     Ok(())

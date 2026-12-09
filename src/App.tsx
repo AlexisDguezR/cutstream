@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { api, events, Job, Settings } from "./lib/api";
+import { formatBytes } from "./lib/format";
 import NewJob from "./views/NewJob";
 import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
@@ -26,8 +28,9 @@ export default function App() {
   const [recent, setRecent] = useState<Job[]>([]);
 
   // Recent jobs in the sidebar, kept fresh as jobs change.
+  const refreshRecent = () => api.listJobs().then(setRecent).catch(() => {});
   useEffect(() => {
-    const refresh = () => api.listJobs().then(setRecent).catch(() => {});
+    const refresh = refreshRecent;
     refresh();
     const unlisten = events.onJobUpdated(refresh);
     return () => {
@@ -50,6 +53,27 @@ export default function App() {
 
   const needsKey = settings?.pickMode === "cloud" && !hasKey;
 
+  const stale = recent.filter((j) => j.status === "failed" || j.status === "cancelled");
+  async function clearStale() {
+    try {
+      const ids = stale.map((j) => j.id);
+      const size = await api.jobsDiskUsage(ids);
+      const ok = await ask(
+        `Delete ${ids.length} failed or cancelled job${ids.length === 1 ? "" : "s"}? This frees ${formatBytes(size)}.`,
+        { title: "Clear jobs", kind: "warning", okLabel: "Delete" },
+      );
+      if (!ok) return;
+      for (const id of ids) await api.deleteJob(id);
+      if (job && ids.includes(job.id)) {
+        setJob(null);
+        setView("new");
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+    refreshRecent();
+  }
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -68,7 +92,14 @@ export default function App() {
         </nav>
         {recent.length > 0 && (
           <div className="recent">
-            <span className="recent-label">Recent</span>
+            <div className="recent-head">
+              <span className="recent-label">Recent</span>
+              {stale.length > 0 && (
+                <button className="link-btn" onClick={clearStale} title="Delete failed and cancelled jobs">
+                  Clear failed
+                </button>
+              )}
+            </div>
             {recent.slice(0, 12).map((j) => (
               <button
                 key={j.id}
@@ -102,7 +133,16 @@ export default function App() {
             }}
           />
         ) : view === "job" && job ? (
-          <JobView key={job.id} initial={job} onNew={() => setView("new")} />
+          <JobView
+            key={job.id}
+            initial={job}
+            onNew={() => setView("new")}
+            onDeleted={() => {
+              setJob(null);
+              setView("new");
+              refreshRecent();
+            }}
+          />
         ) : (
           <SettingsView
             settings={settings}

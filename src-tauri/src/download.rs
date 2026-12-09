@@ -18,6 +18,7 @@ use crate::tools;
 /// confused with yt-dlp's other output.
 const TAG_PROGRESS: &str = "CLIPPER_PROGRESS ";
 const TAG_TITLE: &str = "CLIPPER_TITLE ";
+const TAG_META: &str = "CLIPPER_META ";
 const TAG_FILE: &str = "CLIPPER_FILE ";
 
 /// Download the job's audio and set `job.audio_path` (and `job.title`).
@@ -49,6 +50,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         .arg("--print")
         .arg(format!("before_dl:{TAG_TITLE}%(title)s"))
         .arg("--print")
+        .arg(format!("before_dl:{TAG_META}%(.{{uploader,upload_date,duration,thumbnail}})j"))
+        .arg("--print")
         .arg(format!("after_move:{TAG_FILE}%(filepath)s"))
         .arg("-o")
         .arg(dir.join("audio.%(ext)s"));
@@ -73,6 +76,10 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
                 job.title = Some(title.to_string());
                 jobs::publish(app, job);
             }
+        } else if let Some(meta) = line.strip_prefix(TAG_META) {
+            if apply_meta(job, meta) {
+                jobs::publish(app, job);
+            }
         } else if let Some(f) = line.strip_prefix(TAG_FILE) {
             file = Some(f.trim().to_string());
         } else if let Some(err) = line.strip_prefix("ERROR:") {
@@ -88,6 +95,23 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         }
         None => Err("yt-dlp finished but the downloaded file is missing.".into()),
     }
+}
+
+/// Fill channel, date, length and thumbnail from yt-dlp's JSON. True if
+/// anything changed.
+fn apply_meta(job: &mut Job, json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    let text = |k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    job.channel = text("uploader").or(job.channel.take());
+    job.upload_date = text("upload_date").or(job.upload_date.take());
+    job.thumbnail = text("thumbnail").filter(|t| t.starts_with("https://")).or(job.thumbnail.take());
+    // Approximate until transcription measures the audio exactly.
+    if job.duration_ms.is_none() {
+        job.duration_ms = v["duration"].as_f64().map(|d| (d * 1000.0) as u64);
+    }
+    true
 }
 
 /// Parse "downloaded total total_estimate speed eta fragment_index
@@ -147,6 +171,23 @@ mod tests {
         // Byte estimate says 10%, fragments say 50%: trust the fragments.
         let p = parse_progress("j", "100 NA 1000 NA NA 5 10").unwrap();
         assert_eq!(p.percent, Some(50.0));
+    }
+
+    #[test]
+    fn reads_metadata() {
+        let mut job: Job = serde_json::from_value(serde_json::json!({
+            "id": "1", "createdAt": 0, "source": {"kind": "url", "url": "https://x"},
+            "options": {"prompt": "", "clipCount": 6, "minClipSeconds": 20, "maxClipSeconds": 60,
+                        "subtitleLanguage": "auto", "cropMode": "blur"},
+            "status": "downloading", "title": null, "videoPath": null, "error": null
+        }))
+        .unwrap();
+        let meta = r#"{"uploader": "T1MK1LL3R4LL", "upload_date": "20261205", "duration": 22010, "thumbnail": "https://static-cdn.jtvnw.net/x.jpg"}"#;
+        assert!(apply_meta(&mut job, meta));
+        assert_eq!(job.channel.as_deref(), Some("T1MK1LL3R4LL"));
+        assert_eq!(job.upload_date.as_deref(), Some("20261205"));
+        assert_eq!(job.duration_ms, Some(22_010_000));
+        assert!(job.thumbnail.is_some());
     }
 
     #[test]

@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { api, events, Job, JobProgress, Stage, Transcript, Word } from "../lib/api";
-import { formatBytes, formatEta, formatTime, languageName } from "../lib/format";
+import { formatBytes, formatDuration, formatEta, formatTime, languageName } from "../lib/format";
 import ReviewView from "./ReviewView";
 
 interface Props {
   initial: Job;
   onNew: () => void;
+  onDeleted: () => void;
 }
 
 /** Group words into readable lines: break on pauses, sentence ends and length. */
@@ -31,20 +33,66 @@ const STAGE_TITLES: Record<Stage, string> = {
   download: "Downloading audio",
   model: "Downloading speech model (first time only)",
   prepare: "Preparing audio",
+  speech: "Finding speech in the audio",
   transcribe: "Transcribing",
   analyze: "Finding the best moments",
 };
 
-export default function JobView({ initial, onNew }: Props) {
+/** Which progress stages belong to each running status. */
+const STATUS_STAGES: Record<string, Stage[]> = {
+  downloading: ["download"],
+  transcribing: ["model", "prepare", "speech", "transcribe"],
+  picking: ["analyze"],
+};
+
+const STEPS = [
+  { label: "Audio", statuses: ["downloading"] },
+  { label: "Transcript", statuses: ["transcribing", "transcribed"] },
+  { label: "Moments", statuses: ["picking"] },
+  { label: "Review", statuses: ["review"] },
+];
+
+/** "20261205" → "Dec 5, 2026" */
+function formatDate(d: string | null): string | null {
+  if (!d || d.length !== 8) return null;
+  const date = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
+  return date.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function StepTracker({ job }: { job: Job }) {
+  const current = STEPS.findIndex((s) => s.statuses.includes(job.status));
+  // Failed/cancelled: show how far it got from what exists.
+  const reached = current >= 0 ? current : job.wordCount != null ? 2 : job.audioPath || job.videoPath ? 1 : 0;
+  const stopped = current < 0;
+  return (
+    <ol className="steps">
+      {STEPS.map((s, i) => {
+        const state = i < reached ? "done" : i === reached ? (stopped ? "stopped" : "current") : "todo";
+        return (
+          <li key={s.label} className={state}>
+            <span className="step-dot">{state === "done" ? "✓" : i + 1}</span>
+            {s.label}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function JobView({ initial, onNew, onDeleted }: Props) {
   const [job, setJob] = useState(initial);
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [live, setLive] = useState<Word[]>([]);
+  const liveBox = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
 
   useEffect(() => {
     const id = initial.id;
     const unlisten = [
       events.onJobUpdated((j) => j.id === id && setJob(j)),
+      events.onLiveWords((p) => p.jobId === id && setLive((prev) => [...prev, ...p.words].slice(-6000))),
       events.onJobProgress((p) => {
         if (p.jobId !== id) return;
         // Never let the bar move backwards within a stage when an estimate is revised.
@@ -55,8 +103,16 @@ export default function JobView({ initial, onNew }: Props) {
         );
       }),
     ];
-    // Catch up on anything that happened before we subscribed.
+    // Catch up on anything that happened before we subscribed: status, the
+    // current step's progress (with its start time) and recent live words.
     api.getJob(id).then(setJob).catch((e) => setError(String(e)));
+    api
+      .getLive(id)
+      .then((l) => {
+        if (l.progress) setProgress((prev) => prev ?? l.progress);
+        if (l.words.length) setLive((prev) => (prev.length ? prev : l.words));
+      })
+      .catch(() => {});
     return () => unlisten.forEach((u) => u.then((f) => f()));
   }, [initial.id]);
 
@@ -67,6 +123,14 @@ export default function JobView({ initial, onNew }: Props) {
   }, [job.status, job.id, transcript]);
 
   const lines = useMemo(() => (transcript ? toLines(transcript.words) : []), [transcript]);
+  const liveLines = useMemo(() => toLines(live), [live]);
+
+  // Keep the live transcript scrolled to the newest line, unless the user
+  // scrolled up to read; scrolling back to the bottom resumes following.
+  useEffect(() => {
+    const el = liveBox.current;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
+  }, [liveLines]);
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
@@ -79,18 +143,46 @@ export default function JobView({ initial, onNew }: Props) {
 
   const running = job.status === "downloading" || job.status === "transcribing" || job.status === "picking";
   const defaultStage: Record<string, Stage> = { downloading: "download", transcribing: "prepare", picking: "analyze" };
-  const stage: Stage | null = progress?.stage ?? defaultStage[job.status] ?? null;
+  // Ignore progress left over from a previous step.
+  const stage: Stage | null =
+    progress && STATUS_STAGES[job.status]?.includes(progress.stage) ? progress.stage : (defaultStage[job.status] ?? null);
   const done = job.status === "transcribed" || job.status === "review";
-  const percent = progress?.percent ?? null;
+  const current = progress?.stage === stage ? progress : null;
+
+  // Time spent in the current step, ticking every second while it runs. The
+  // start time comes from the backend, so it survives switching pages.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [running]);
+  const elapsed = current?.startedAt ? `${formatDuration(now - current.startedAt)} elapsed` : null;
+  // The backend sends the speech-scan estimate once, when the scan starts; if
+  // this page opened later, work it out the same way (~27 s per hour of audio).
+  const speechEstimate =
+    current?.eta ?? (job.durationMs != null ? Math.floor(job.durationMs / 3_600_000) * 27 + 5 : null);
+  const percent = current?.percent ?? null;
+  const meta = [job.channel, formatDate(job.uploadDate), job.durationMs != null ? formatTime(job.durationMs) : null].filter(
+    Boolean,
+  );
   const source = job.source.kind === "url" ? job.source.url : job.source.path;
   const media = job.audioPath ?? job.videoPath;
 
   return (
     <div className="page">
-      <header>
-        <h1>{job.title ?? "New job"}</h1>
-        <p className="muted path">{source}</p>
+      <header className="job-header">
+        {job.thumbnail && <img className="thumb" src={job.thumbnail} alt="" />}
+        <div className="job-heading">
+          <h1 className="clamp2" title={job.title ?? undefined}>
+            {job.title ?? "New job"}
+          </h1>
+          {meta.length > 0 && <p className="muted">{meta.join(" · ")}</p>}
+          <p className="muted path small">{source}</p>
+        </div>
       </header>
+
+      <StepTracker job={job} />
 
       {error && <div className="banner error">{error}</div>}
 
@@ -99,7 +191,7 @@ export default function JobView({ initial, onNew }: Props) {
           <div className="row spread">
             <h2>{STAGE_TITLES[stage]}</h2>
             <span className="muted">
-              {percent != null ? `${percent.toFixed(stage === "transcribe" ? 0 : 1)}%` : "Starting…"}
+              {percent != null ? `${percent.toFixed(stage === "transcribe" ? 0 : 1)}%` : stage === "speech" ? "" : "Starting…"}
             </span>
           </div>
           {percent == null ? (
@@ -116,20 +208,55 @@ export default function JobView({ initial, onNew }: Props) {
           <div className="row spread">
             <span className="muted small">
               {stage === "download" || stage === "model"
-                ? progress?.downloadedBytes != null
-                  ? `${formatBytes(progress.downloadedBytes)} of ${formatBytes(progress.totalBytes)}` +
-                    (progress.speed ? ` · ${formatBytes(progress.speed)}/s` : "")
+                ? current?.downloadedBytes != null
+                  ? `${formatBytes(current.downloadedBytes)} of ${formatBytes(current.totalBytes)}` +
+                    (current.speed ? ` · ${formatBytes(current.speed)}/s` : "")
                   : "Connecting…"
                 : stage === "prepare"
                   ? "Converting the audio for transcription…"
+                  : stage === "speech"
+                    ? "Scanning the whole video for speech before transcribing."
                   : stage === "analyze"
                     ? "Listening for loud reactions and bursts of speech…"
                     : "Runs on this computer; nothing is uploaded."}
             </span>
-            <span className="muted small">{formatEta(progress?.eta ?? null)}</span>
+            <span className="muted small">
+              {[
+                elapsed,
+                stage === "speech" && speechEstimate != null
+                  ? `usually about ${formatDuration(speechEstimate * 1000)}`
+                  : formatEta(current?.eta ?? null),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
           </div>
           <div className="actions">
             <button onClick={() => run(() => api.cancelJob(job.id))}>Cancel</button>
+          </div>
+        </section>
+      )}
+
+      {job.status === "transcribing" && liveLines.length > 0 && (
+        <section className="card">
+          <div className="row spread">
+            <h2>Live transcript</h2>
+            <span className="hint">Misheard words? Add word fixes in Settings.</span>
+          </div>
+          <div
+            className="transcript"
+            ref={liveBox}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+            }}
+          >
+            {liveLines.map((l, i) => (
+              <p key={i}>
+                <span className="ts">{formatTime(l.start)}</span>
+                {l.text}
+              </p>
+            ))}
           </div>
         </section>
       )}
@@ -204,6 +331,24 @@ export default function JobView({ initial, onNew }: Props) {
             </button>
           )}
           <button onClick={onNew}>New clips</button>
+          <button
+            className="danger"
+            onClick={() =>
+              run(async () => {
+                const size = await api.jobsDiskUsage([job.id]);
+                const ok = await ask(
+                  `Delete this job? Its downloaded audio, transcript and clips (${formatBytes(size)}) are removed.` +
+                    (job.videoPath ? " Your original video file is not touched." : ""),
+                  { title: "Delete job", kind: "warning", okLabel: "Delete" },
+                );
+                if (!ok) return;
+                await api.deleteJob(job.id);
+                onDeleted();
+              })
+            }
+          >
+            Delete job
+          </button>
         </div>
       )}
     </div>

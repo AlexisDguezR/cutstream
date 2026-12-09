@@ -17,6 +17,10 @@ export interface Settings {
   openaiModel: string;
   reactionWords: string[];
   whisperModel: string;
+  /** Names, slang and game titles whisper should recognize. */
+  vocabulary: string[];
+  /** Find-and-replace fixes applied to every transcript. */
+  wordFixes: { from: string; to: string }[];
   subtitleLanguage: string;
   cropMode: CropMode;
   clipCount: number;
@@ -63,6 +67,12 @@ export interface Job {
   options: JobOptions;
   status: JobStatus;
   title: string | null;
+  /** From yt-dlp, for VOD links. */
+  channel: string | null;
+  /** "YYYYMMDD" */
+  uploadDate: string | null;
+  /** Thumbnail image URL. */
+  thumbnail: string | null;
   /** Set for local files. */
   videoPath: string | null;
   /** Set for VOD links; their video is downloaded per clip at render time. */
@@ -75,7 +85,7 @@ export interface Job {
 }
 
 /** download: yt-dlp · model: one-time speech model download · prepare: audio conversion · analyze: loudness */
-export type Stage = "download" | "model" | "prepare" | "transcribe" | "analyze";
+export type Stage = "download" | "model" | "prepare" | "speech" | "transcribe" | "analyze";
 
 export interface Clip {
   id: string;
@@ -113,6 +123,14 @@ export interface JobProgress {
   speed: number | null;
   /** Seconds left. */
   eta: number | null;
+  /** When this stage started (Unix ms). */
+  startedAt: number;
+}
+
+/** What a running job has reported so far. */
+export interface Live {
+  progress: JobProgress | null;
+  words: Word[];
 }
 
 export const events = {
@@ -120,6 +138,9 @@ export const events = {
     listen<Job>("job-updated", (e) => cb(e.payload)),
   onJobProgress: (cb: (p: JobProgress) => void): Promise<UnlistenFn> =>
     listen<JobProgress>("job-progress", (e) => cb(e.payload)),
+  /** Words as whisper recognizes them, in batches. */
+  onLiveWords: (cb: (p: { jobId: string; words: Word[] }) => void): Promise<UnlistenFn> =>
+    listen<{ jobId: string; words: Word[] }>("live-words", (e) => cb(e.payload)),
 };
 
 export const api = {
@@ -132,6 +153,10 @@ export const api = {
   createJob: (source: Source, options: JobOptions) => invoke<Job>("create_job", { source, options }),
   getJob: (id: string) => invoke<Job>("get_job", { id }),
   listJobs: () => invoke<Job[]>("list_jobs"),
+  getLive: (id: string) => invoke<Live>("get_live", { id }),
+  /** Deletes the job's folder; returns bytes freed. */
+  deleteJob: (id: string) => invoke<number>("delete_job", { id }),
+  jobsDiskUsage: (ids: string[]) => invoke<number>("jobs_disk_usage", { ids }),
   /** Path of a short audio file of start..end (ms), cut on demand. */
   clipPreview: (id: string, start: number, end: number) => invoke<string>("clip_preview", { id, start, end }),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),

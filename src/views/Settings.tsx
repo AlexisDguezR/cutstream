@@ -14,6 +14,8 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
   const [keyInput, setKeyInput] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [wordsText, setWordsText] = useState(settings.reactionWords.join(", "));
+  const [vocabText, setVocabText] = useState(settings.vocabulary.join(", "));
+  const [fixesText, setFixesText] = useState(settings.wordFixes.map((f) => `${f.from} = ${f.to}`).join("\n"));
   const provider = PROVIDERS.find((p) => p.id === draft.cloudProvider) ?? PROVIDERS[0];
 
   useEffect(() => {
@@ -63,7 +65,17 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       .split(",")
       .map((w) => w.trim().toLowerCase())
       .filter(Boolean);
-    const next = { ...draft, reactionWords };
+    const vocabulary = vocabText
+      .split(",")
+      .map((w) => w.trim())
+      .filter(Boolean);
+    // One fix per line: "wrong = right".
+    const wordFixes = fixesText
+      .split("\n")
+      .map((line) => line.split("="))
+      .filter((parts) => parts.length === 2 && parts[0].trim() && parts[1].trim())
+      .map(([from, to]) => ({ from: from.trim(), to: to.trim() }));
+    const next = { ...draft, reactionWords, vocabulary, wordFixes };
     try {
       await api.saveSettings(next);
       setDraft(next);
@@ -176,6 +188,33 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
           </select>
           <span className="hint">Downloaded the first time it's used.</span>
         </label>
+        <label>
+          Words to recognize
+          <textarea
+            rows={2}
+            placeholder="followsito, Silksong, Hornet, Team Cherry"
+            value={vocabText}
+            onChange={(e) => setVocabText(e.target.value)}
+          />
+          <span className="hint">
+            Comma-separated names, slang and game titles you say often. Helps the next transcriptions get them right.
+          </span>
+        </label>
+        <label>
+          Word fixes
+          <textarea
+            rows={3}
+            placeholder={"poloncito = followsito\nStillson = Silksong"}
+            value={fixesText}
+            onChange={(e) => setFixesText(e.target.value)}
+          />
+          <span className="hint">
+            One per line: misheard = correct. Applied to every transcript and caption, including existing ones.
+          </span>
+        </label>
+        <div className="actions">
+          <button className="primary" onClick={save}>Save settings</button>
+        </div>
       </section>
 
       <section className="card">
