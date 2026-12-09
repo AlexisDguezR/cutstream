@@ -478,3 +478,11 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .hw-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; font-size: 13.5px; }
 .hw-list li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .hw-list li span { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+
+/* Picked for this computer */
+.picks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.picks li { display: grid; grid-template-columns: 140px 1fr; column-gap: 16px; row-gap: 2px; padding: 10px 0; border-top: 1px solid var(--border); }
+.picks li:first-child { border-top: none; padding-top: 2px; }
+.pick-what { grid-row: span 2; color: var(--muted); font-size: 12.5px; padding-top: 1px; }
+.pick-choice { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pick-override { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: #241d12; color: var(--warn); }

@@ -4,6 +4,7 @@ import { api, CaptionStyle, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLA
 import { toast } from "../lib/toast";
 import CaptionPreview, { CAPTION_FONTS } from "./CaptionPreview";
 import { ColorPicker } from "./CtaEditor";
+import HardwarePicks from "./HardwarePicks";
 
 const SAMPLE = ["esto", "está", "brutal"];
 
@@ -465,8 +466,27 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
         ) : (
           <p className="muted">Detecting…</p>
         )}
-        <span className="hint">Settings left on Auto pick what fits this computer. Change any of them below.</span>
       </section>
+
+      {system && (
+        <section className="card">
+          <div className="row spread">
+            <h2>Picked for this computer</h2>
+            {(draft.performance !== "auto" || draft.encoder !== "auto" || draft.localAiQuality !== "auto" || draft.whisperModel !== "auto") && (
+              <button
+                className="small-btn"
+                onClick={() =>
+                  setDraft({ ...draft, performance: "auto", encoder: "auto", localAiQuality: "auto", whisperModel: "auto" })
+                }
+              >
+                Use Auto for everything
+              </button>
+            )}
+          </div>
+          <HardwarePicks system={system} settings={draft} />
+          <span className="hint">Settings left on Auto follow these picks. Change any of them below or in the Transcription tab.</span>
+        </section>
+      )}
 
       <section className="card">
         <h2>While Clipper works</h2>

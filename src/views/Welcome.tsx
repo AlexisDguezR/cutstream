@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, Settings } from "../lib/api";
+import { api, Settings, SystemInfo } from "../lib/api";
 import { toast } from "../lib/toast";
 import CaptionPreview from "./CaptionPreview";
+import HardwarePicks from "./HardwarePicks";
 
 interface Props {
   /** Finished or skipped: where to go next. */
@@ -42,9 +43,12 @@ export default function Welcome({ onDone }: Props) {
   const [adding, setAdding] = useState(false);
   const [pick, setPick] = useState<Pick>("free");
   const [beat, setBeat] = useState(0);
+  const [system, setSystem] = useState<SystemInfo | null>(null);
 
   useEffect(() => {
     api.getSettings().then(setSettings).catch((e) => toast.error(e));
+    // Detecting runs short test encodes; start it right away.
+    api.systemInfo().then(setSystem).catch(() => {});
     const t = window.setInterval(() => setBeat((b) => b + 1), 450);
     return () => window.clearInterval(t);
   }, []);
@@ -81,7 +85,7 @@ export default function Welcome({ onDone }: Props) {
   }
 
   const style = settings.captionStyle;
-  const steps = ["Your channel", "Picking", "Look"];
+  const steps = ["Your channel", "Picking", "Your computer", "Look"];
 
   return (
     <div className="page welcome">
@@ -155,6 +159,32 @@ export default function Welcome({ onDone }: Props) {
 
       {step === 2 && (
         <section className="card">
+          <h2>Tuned for your computer</h2>
+          {system ? (
+            <>
+              <p className="muted">
+                {system.cpu} · {Math.round(system.memoryGb)} GB of memory · {system.cores} cores
+                {system.gpu ? ` · ${system.gpu.name}` : ""}
+              </p>
+              <HardwarePicks system={system} />
+              <span className="hint">You can change any of these later in Settings → Performance.</span>
+            </>
+          ) : (
+            <p className="muted">Checking this computer…</p>
+          )}
+          <div className="welcome-nav">
+            <button className="link-btn" onClick={() => setStep(1)}>
+              Back
+            </button>
+            <button className="primary" onClick={() => setStep(3)} disabled={!system}>
+              Next
+            </button>
+          </div>
+        </section>
+      )}
+
+      {step === 3 && (
+        <section className="card">
           <h2>Your clips' look</h2>
           <div className="welcome-look">
             <div className="welcome-look-controls">
@@ -197,7 +227,7 @@ export default function Welcome({ onDone }: Props) {
             </div>
           </div>
           <div className="welcome-nav">
-            <button className="link-btn" onClick={() => setStep(1)}>
+            <button className="link-btn" onClick={() => setStep(2)}>
               Back
             </button>
             <button className="primary" onClick={() => finish(false)}>
