@@ -3,6 +3,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
 
 interface Props {
+  /** A link to start with (from My channels). */
+  initialUrl?: string;
   settings: Settings;
   /** Cloud picking is selected but its API key is missing. */
   needsKey: boolean;
@@ -12,9 +14,9 @@ interface Props {
 
 type SourceKind = "url" | "file";
 
-export default function NewJob({ settings, needsKey, onOpenSettings, onStarted }: Props) {
+export default function NewJob({ initialUrl = "", settings, needsKey, onOpenSettings, onStarted }: Props) {
   const [kind, setKind] = useState<SourceKind>("url");
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl);
   const [file, setFile] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(settings.defaultPrompt);
   const [clipCount, setClipCount] = useState(settings.clipCount);

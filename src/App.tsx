@@ -5,9 +5,10 @@ import { formatBytes } from "./lib/format";
 import NewJob from "./views/NewJob";
 import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
+import ChannelsView from "./views/ChannelsView";
 import "./App.css";
 
-type View = "new" | "job" | "settings";
+type View = "new" | "channels" | "job" | "settings";
 
 const STATUS_LABELS: Record<Job["status"], string> = {
   downloading: "Downloading",
@@ -25,6 +26,8 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   // Bumped each time Settings opens, so it starts from fresh values.
   const [settingsOpened, setSettingsOpened] = useState(0);
+  // A link from My channels to start New clips with.
+  const [prefillUrl, setPrefillUrl] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
@@ -84,8 +87,17 @@ export default function App() {
           <span className="brand-mark">▶</span> Clipper
         </div>
         <nav>
-          <button className={view === "new" ? "active" : ""} onClick={() => setView("new")}>
+          <button
+            className={view === "new" ? "active" : ""}
+            onClick={() => {
+              setPrefillUrl("");
+              setView("new");
+            }}
+          >
             New clips
+          </button>
+          <button className={view === "channels" ? "active" : ""} onClick={() => setView("channels")}>
+            My channels
           </button>
 
           <button
@@ -140,10 +152,27 @@ export default function App() {
           !error && <p className="muted">Loading…</p>
         ) : view === "new" ? (
           <NewJob
+            key={prefillUrl}
+            initialUrl={prefillUrl}
             settings={settings}
             needsKey={needsKey}
             onOpenSettings={() => setView("settings")}
             onStarted={(j) => {
+              setJob(j);
+              setView("job");
+            }}
+          />
+        ) : view === "channels" ? (
+          <ChannelsView
+            channels={settings.channels}
+            onChannels={(channels) => setSettings({ ...settings, channels })}
+            jobs={recent}
+            statusLabels={STATUS_LABELS}
+            onMakeClips={(url) => {
+              setPrefillUrl(url);
+              setView("new");
+            }}
+            onOpenJob={(j) => {
               setJob(j);
               setView("job");
             }}

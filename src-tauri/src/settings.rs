@@ -45,6 +45,8 @@ pub struct Settings {
     /// Layout for new jobs from a channel with no saved layout:
     /// "center" | "blur" ("split" = blur, from older versions).
     pub crop_mode: String,
+    /// The user's channels ("My channels"), canonical links.
+    pub channels: Vec<String>,
     /// How captions look, for every clip.
     pub caption_style: CaptionStyle,
     /// Saved layout per channel (lowercase name; "" = local files).
@@ -90,6 +92,7 @@ impl Default for Settings {
             crop_mode: "blur".into(),
             layouts: BTreeMap::new(),
             caption_style: CaptionStyle::default(),
+            channels: Vec::new(),
             clip_count: 6,
             min_clip_seconds: 20,
             max_clip_seconds: 60,

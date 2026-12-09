@@ -293,3 +293,14 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .word-input { font: inherit; padding: 0 4px; margin: 0 2px; border-radius: 4px; border-color: var(--accent); min-width: 4ch; }
 .word-fix-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: -4px; }
 .danger-text { color: var(--bad); }
+
+/* My channels */
+.channel-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.video-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.video-row { display: grid; grid-template-columns: 112px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.video-row:first-child { border-top: none; }
+.video-thumb { width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--panel-2); }
+.video-thumb.empty { display: grid; place-items: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; border: 1px solid var(--border); }
+.video-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.video-title { font-size: 13.5px; line-height: 1.35; }
+.video-action { display: flex; align-items: center; gap: 10px; }

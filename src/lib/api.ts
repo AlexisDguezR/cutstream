@@ -34,6 +34,22 @@ export interface CaptionStyle {
   maxWords: number;
 }
 
+export interface ChannelVideo {
+  url: string;
+  title: string;
+  durationMs: number | null;
+  views: number | null;
+  thumbnail: string | null;
+  /** Unix seconds, when the platform gives it. */
+  timestamp: number | null;
+}
+
+export interface ChannelFeed {
+  videos: ChannelVideo[];
+  /** YouTube: the tab listed ("streams" or "videos"). */
+  tab: string | null;
+}
+
 export type CtaMode = "bar" | "start" | "end";
 
 /** "Follow me on…" drawn on the clip (see cta.rs). */
@@ -92,6 +108,8 @@ export interface Settings {
   subtitleLanguage: string;
   cropMode: CropMode;
   captionStyle: CaptionStyle;
+  /** My channels: canonical channel links. */
+  channels: string[];
   /** Saved layout per channel (lowercase name; "" = local files). */
   layouts: Record<string, Layout>;
   clipCount: number;
@@ -256,6 +274,10 @@ export const api = {
   outdatedClips: (id: string, clips: Clip[]) => invoke<string[]>("outdated_clips", { id, clips }),
   /** Fix one word (by start ms); empty text removes it. */
   editWord: (id: string, start: number, text: string) => invoke<Transcript>("edit_word", { id, start, text }),
+  addChannel: (url: string) => invoke<string[]>("add_channel", { url }),
+  removeChannel: (url: string) => invoke<string[]>("remove_channel", { url }),
+  /** On YouTube `tab` is "streams" or "videos". */
+  channelVideos: (channel: string, tab: string) => invoke<ChannelFeed>("channel_videos", { channel, tab }),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */
   saveLayout: (id: string, layout: Layout, remember: boolean) =>
