@@ -4,7 +4,7 @@ Turn long streams into short, vertical clips with burned-in captions, ready for 
 
 Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper transcribes it, asks Claude to find the funniest and most interesting moments, and renders each one as a 9:16 MP4 with captions in TikTok style. Everything except the Claude call runs on your own computer.
 
-> **Status:** foundation. The app shell, settings, API key storage and tool checks work. The processing pipeline (download → transcribe → pick → render) is next.
+> **Status:** early. Settings, API key storage, tool checks and getting the source video (download or local file) work. Transcription is next.
 
 ## How it works
 
@@ -56,17 +56,18 @@ The `.app` and `.dmg` are written to `src-tauri/target/release/bundle/`.
 ```
 src/                 React + TypeScript UI
   lib/api.ts         Typed wrappers for the Rust commands
-  views/             Screens (New clips, Settings)
+  views/             Screens (New clips, Job, Settings)
 src-tauri/           Rust backend (Tauri 2)
   src/lib.rs         Command registration
   src/settings.rs    Settings file + keychain API key
+  src/jobs.rs        Jobs (one folder per video) + yt-dlp download
   src/tools.rs       Finds ffmpeg / yt-dlp / whisper.cpp
 ```
 
 ## Roadmap
 
 - [x] App shell, settings, API key in keychain, tool detection
-- [ ] Download VODs with yt-dlp (with progress)
+- [x] Download VODs with yt-dlp (with progress)
 - [ ] Transcription with whisper.cpp (model download on first use)
 - [ ] Moment picking with Claude
 - [ ] Clip review screen

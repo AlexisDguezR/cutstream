@@ -5,7 +5,7 @@
 //! folders matter. Bundled sidecars will be checked first once we ship them.
 
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,8 +73,21 @@ pub fn find_binary(binary: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn read_version(path: &PathBuf, args: &[&str]) -> Option<String> {
-    let out = Command::new(path).args(args).output().ok()?;
+/// A `Command` for an external tool. On Windows it doesn't flash a console window.
+pub fn command(path: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+fn read_version(path: &Path, args: &[&str]) -> Option<String> {
+    let out = command(path).args(args).output().ok()?;
     let text = if out.stdout.is_empty() { out.stderr } else { out.stdout };
     String::from_utf8_lossy(&text)
         .lines()

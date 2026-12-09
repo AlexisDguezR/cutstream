@@ -104,3 +104,12 @@ button.link { background: none; border: none; padding: 0; color: inherit; text-d
 .tools li { display: flex; gap: 12px; align-items: flex-start; }
 .tools .pill { margin-top: 2px; min-width: 58px; text-align: center; }
 code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+
+.progress { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.3s ease; }
+.progress.indeterminate > div { width: 30%; animation: indeterminate 1.2s ease-in-out infinite; }
+@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+  .progress > div { transition: none; }
+  .progress.indeterminate > div { width: 30%; animation: none; opacity: 0.5; }
+}

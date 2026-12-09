@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
-import { api, Settings } from "./lib/api";
+import { api, Job, Settings } from "./lib/api";
 import NewJob from "./views/NewJob";
+import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
 import "./App.css";
 
-type View = "new" | "settings";
+type View = "new" | "job" | "settings";
 
 export default function App() {
   const [view, setView] = useState<View>("new");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
 
   useEffect(() => {
     Promise.all([api.getSettings(), api.hasApiKey()])
@@ -32,6 +34,11 @@ export default function App() {
           <button className={view === "new" ? "active" : ""} onClick={() => setView("new")}>
             New clips
           </button>
+          {job && (
+            <button className={view === "job" ? "active" : ""} onClick={() => setView("job")}>
+              Current job
+            </button>
+          )}
           <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}>
             Settings
             {!hasKey && <span className="dot" title="API key missing" />}
@@ -44,7 +51,17 @@ export default function App() {
         {!settings ? (
           !error && <p className="muted">Loading…</p>
         ) : view === "new" ? (
-          <NewJob settings={settings} hasKey={hasKey} onOpenSettings={() => setView("settings")} />
+          <NewJob
+            settings={settings}
+            hasKey={hasKey}
+            onOpenSettings={() => setView("settings")}
+            onStarted={(j) => {
+              setJob(j);
+              setView("job");
+            }}
+          />
+        ) : view === "job" && job ? (
+          <JobView key={job.id} initial={job} onNew={() => setView("new")} />
         ) : (
           <SettingsView
             settings={settings}

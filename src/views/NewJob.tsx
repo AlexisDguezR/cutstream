@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Settings, LANGUAGES, CROP_MODES } from "../lib/api";
+import { api, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
 
 interface Props {
   settings: Settings;
   hasKey: boolean;
   onOpenSettings: () => void;
+  onStarted: (job: Job) => void;
 }
 
 type SourceKind = "url" | "file";
 
-export default function NewJob({ settings, hasKey, onOpenSettings }: Props) {
+export default function NewJob({ settings, hasKey, onOpenSettings, onStarted }: Props) {
   const [kind, setKind] = useState<SourceKind>("url");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<string | null>(null);
@@ -20,6 +21,8 @@ export default function NewJob({ settings, hasKey, onOpenSettings }: Props) {
   const [maxLen, setMaxLen] = useState(settings.maxClipSeconds);
   const [language, setLanguage] = useState(settings.subtitleLanguage);
   const [crop, setCrop] = useState(settings.cropMode);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function pickFile() {
     const picked = await open({
@@ -30,6 +33,29 @@ export default function NewJob({ settings, hasKey, onOpenSettings }: Props) {
   }
 
   const hasSource = kind === "url" ? url.trim().length > 0 : !!file;
+  const lengthsValid = minLen > 0 && minLen <= maxLen;
+
+  async function start() {
+    setStarting(true);
+    setError(null);
+    try {
+      const job = await api.createJob(
+        kind === "url" ? { kind: "url", url: url.trim() } : { kind: "file", path: file! },
+        {
+          prompt,
+          clipCount,
+          minClipSeconds: minLen,
+          maxClipSeconds: maxLen,
+          subtitleLanguage: language,
+          cropMode: crop,
+        },
+      );
+      onStarted(job);
+    } catch (e) {
+      setError(String(e));
+      setStarting(false);
+    }
+  }
 
   return (
     <div className="page">
@@ -40,7 +66,7 @@ export default function NewJob({ settings, hasKey, onOpenSettings }: Props) {
 
       {!hasKey && (
         <div className="banner warn">
-          Add your Anthropic API key before starting.{" "}
+          No API key yet. Downloading works without one; picking clips will need it.{" "}
           <button className="link" onClick={onOpenSettings}>Open settings</button>
         </div>
       )}
@@ -104,12 +130,22 @@ export default function NewJob({ settings, hasKey, onOpenSettings }: Props) {
         </div>
       </section>
 
+      {error && <div className="banner error">{error}</div>}
+
       <div className="actions">
-        <button className="primary" disabled title="The processing pipeline is the next milestone">
-          Find clips
+        <button
+          className="primary"
+          disabled={!hasSource || !lengthsValid || starting}
+          onClick={start}
+        >
+          {starting ? "Starting…" : "Find clips"}
         </button>
         <span className="muted">
-          {!hasSource ? "Add a source to continue." : "Pipeline not built yet: this is the next milestone."}
+          {!hasSource
+            ? "Add a source to continue."
+            : !lengthsValid
+              ? "Min length must be less than or equal to max length."
+              : ""}
         </span>
       </div>
     </div>
