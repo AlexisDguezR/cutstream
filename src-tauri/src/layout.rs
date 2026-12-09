@@ -240,13 +240,14 @@ pub fn filter(l: &Layout) -> String {
             let f = Float::new(l);
             let pad = if l.shadow { SHADOW_PAD as i64 } else { 0 };
             let (dx, dy) = (f.x - f.border as i64 - pad, f.y - f.border as i64 - pad);
-            let bg = if l.background == "center" {
-                format!("[a]{}", fill(OUT_W, OUT_H))
+            // Every split output must be used, or ffmpeg refuses the graph.
+            let (split, bg) = if l.background == "center" {
+                ("split=2[a][c]", format!("[a]{}", fill(OUT_W, OUT_H)))
             } else {
-                blur_bg
+                ("split=3[a][b][c]", blur_bg)
             };
             format!(
-                "[0:v]split=3[a][b][c];{bg}[bg];\
+                "[0:v]{split};{bg}[bg];\
 [c]{cam_crop},{},format=yuva420p[cam];[2:v]format=gray[mask];[cam][mask]alphamerge[camr];\
 [bg][1:v]overlay={dx}:{dy}[deco];[deco][camr]overlay={}:{},ass=captions.ass[v]",
                 fill(f.size, f.size),
@@ -374,6 +375,34 @@ mod tests {
         assert_eq!(files.len(), 2);
         assert!(files.iter().all(|f| f.is_file()));
         assert!(prepare(&Layout::default(), &dir).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Runs each layout through a real ffmpeg (if one with libass is
+    /// installed) on a tiny generated video, so a broken graph fails here.
+    #[test]
+    fn every_layout_runs_in_ffmpeg() {
+        let Some(ffmpeg) = crate::tools::find_ffmpeg_with_captions() else { return };
+        let dir = std::env::temp_dir().join(format!("clipper-ffmpeg-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("captions.ass"), crate::captions::build(&[], 0, 1000, &Default::default())).unwrap();
+        for kind in ["blur", "center", "stacked", "circle", "rounded"] {
+            for background in ["blur", "center"] {
+                for (border, shadow) in [(true, true), (false, false)] {
+                    let l = Layout { kind: kind.into(), background: background.into(), border, shadow, ..Layout::default() };
+                    let mut cmd = std::process::Command::new(&ffmpeg);
+                    cmd.current_dir(&dir).args(["-nostdin", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=0.2"]);
+                    for image in prepare(&l, &dir).unwrap() {
+                        cmd.args(["-loop", "1", "-i"]).arg(image);
+                    }
+                    let out = cmd
+                        .args(["-t", "0.2", "-filter_complex", &filter(&l), "-map", "[v]", "-f", "null", "-"])
+                        .output()
+                        .unwrap();
+                    assert!(out.status.success(), "{kind}/{background}/{border}: {}", String::from_utf8_lossy(&out.stderr));
+                }
+            }
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }
