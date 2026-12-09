@@ -45,6 +45,9 @@ pub struct Settings {
     /// Layout for new jobs from a channel with no saved layout:
     /// "center" | "blur" ("split" = blur, from older versions).
     pub crop_mode: String,
+    /// "balanced" or "light": keep the computer fast (heavy steps on 2
+    /// cores, one at a time, at the lowest priority).
+    pub performance: String,
     /// The first-run welcome was finished or skipped.
     pub welcomed: bool,
     /// The user's channels ("My channels"), canonical links.
@@ -96,6 +99,7 @@ impl Default for Settings {
             caption_style: CaptionStyle::default(),
             channels: Vec::new(),
             welcomed: false,
+            performance: "balanced".into(),
             clip_count: 6,
             min_clip_seconds: 20,
             max_clip_seconds: 60,

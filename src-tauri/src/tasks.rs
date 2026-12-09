@@ -143,6 +143,10 @@ fn admit(running: &[(u64, f64)], need_gb: f64, total_gb: f64, available_gb: f64)
     if running.is_empty() {
         return true;
     }
+    // "Keep my computer fast": one heavy step at a time.
+    if crate::tools::light() {
+        return false;
+    }
     let reserved: f64 = running.iter().map(|(_, gb)| gb).sum();
     reserved + need_gb <= total_gb - KEEP_FREE_GB && available_gb >= need_gb + MARGIN_GB
 }
@@ -182,6 +186,11 @@ mod heavy_tests {
         assert!(!admit(&[(1, 2.0)], 4.0, 8.0, 6.0));
         // Fits the budget, but other apps already took the memory.
         assert!(!admit(&[(1, 2.0)], 2.0, 8.0, 2.5));
+        // Light mode: one at a time, however much memory there is.
+        crate::tools::set_light(true);
+        assert!(!admit(&[(1, 2.0)], 1.0, 64.0, 60.0));
+        assert!(admit(&[], 1.0, 64.0, 60.0));
+        crate::tools::set_light(false);
         // 32 GB: plenty of room for all three.
         assert!(admit(&[(1, 2.0), (2, 4.0)], 1.0, 32.0, 20.0));
     }

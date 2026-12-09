@@ -44,6 +44,7 @@ fn save_settings(app: tauri::AppHandle, mut settings: Settings) -> Result<(), St
     settings.layouts = current.layouts;
     // Same for channels, managed on the My channels page.
     settings.channels = current.channels;
+    tools::set_light(settings.performance == "light");
     settings::save(&app, &settings)
 }
 
@@ -269,6 +270,7 @@ pub fn run() {
         .manage(tasks::Tasks::default())
         .manage(jobs::LiveState::default())
         .setup(|app| {
+            tools::set_light(settings::load(app.handle()).unwrap_or_default().performance == "light");
             jobs::recover_interrupted(app.handle());
             Ok(())
         })

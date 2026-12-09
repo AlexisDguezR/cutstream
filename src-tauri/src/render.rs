@@ -120,6 +120,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             .args(["-filter_complex", &layout::filter(&layout)])
             .args(["-map", "[v]", "-map", "0:a?"])
             .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
+            .args(["-threads", &tools::heavy_threads().to_string()])
             .args(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
             .arg(&tmp);
         let mut last_error = None;

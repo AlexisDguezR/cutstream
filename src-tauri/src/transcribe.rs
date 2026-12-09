@@ -91,8 +91,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
 
     // 3. whisper.cpp
     let out_base = dir.join("whisper");
-    // Leave two cores for the rest of the computer.
-    let threads = std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(2, 8)).unwrap_or(4);
+    // Leaves cores for the rest of the computer (two in light mode).
+    let threads = tools::heavy_threads();
     let mut cmd = tools::heavy_command(&whisper);
     cmd.arg("-m").arg(&model)
         .arg("-f").arg(&wav)

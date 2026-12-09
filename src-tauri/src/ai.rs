@@ -173,8 +173,21 @@ impl Cloud {
         }
     }
 
+    /// The service's name for progress messages (matches cloudName in api.ts).
     fn label(&self) -> String {
-        if self.provider == "anthropic" { "Claude".into() } else { self.model.clone() }
+        if self.provider == "anthropic" {
+            return "Claude".into();
+        }
+        let host = self.base_url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_lowercase();
+        let known = [
+            ("api.openai.com", "OpenAI"),
+            ("generativelanguage.googleapis.com", "Gemini"),
+            ("api.x.ai", "Grok"),
+            ("api.groq.com", "Groq"),
+            ("openrouter.ai", "OpenRouter"),
+            ("localhost:11434", "Ollama"),
+        ];
+        known.iter().find(|(h, _)| host == *h).map(|(_, n)| n.to_string()).unwrap_or_else(|| self.model.clone())
     }
 
     fn ask(&self, system: &str, user: &str, schema: &Value) -> Result<Value, String> {
@@ -357,6 +370,7 @@ impl<'a> Server<'a> {
             .arg(model)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .args(["-c", &CONTEXT.to_string(), "-np", "1", "-ngl", "99", "--no-webui"])
+            .args(["-t", &tools::heavy_threads().to_string()])
             .stdin(Stdio::null())
             .stdout(log_file)
             .stderr(err_file)

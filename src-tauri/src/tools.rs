@@ -123,6 +123,27 @@ pub fn command(path: &Path) -> Command {
     cmd
 }
 
+/// "Keep my computer fast" (Settings → Performance), set at startup and
+/// whenever settings are saved.
+static LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_light(on: bool) {
+    LIGHT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Heavy steps should stay small: 2 cores, one at a time, lowest priority.
+pub fn light() -> bool {
+    LIGHT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Cores a heavy program may use: all but two, or two in light mode.
+pub fn heavy_threads() -> usize {
+    if light() {
+        return 2;
+    }
+    std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(2, 8)).unwrap_or(4)
+}
+
 /// A `Command` for heavy work (whisper, ffmpeg encoding, the AI model) at
 /// lower priority, so the computer stays responsive: other apps get the
 /// processor first, the work uses what's left. Unix runs it through `nice`
@@ -133,7 +154,8 @@ pub fn heavy_command(path: &Path) -> Command {
     {
         if let Some(nice) = ["/usr/bin/nice", "/bin/nice"].iter().map(Path::new).find(|p| p.is_file()) {
             let mut cmd = Command::new(nice);
-            cmd.args(["-n", "10"]).arg(path);
+            // 19 is the lowest priority: only spare processor time.
+            cmd.args(["-n", if light() { "19" } else { "10" }]).arg(path);
             return cmd;
         }
         command(path)
@@ -143,8 +165,10 @@ pub fn heavy_command(path: &Path) -> Command {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
+        let priority = if light() { IDLE_PRIORITY_CLASS } else { BELOW_NORMAL_PRIORITY_CLASS };
         let mut cmd = Command::new(path);
-        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+        cmd.creation_flags(CREATE_NO_WINDOW | priority);
         cmd
     }
 }
