@@ -206,6 +206,14 @@ async fn edit_word(app: tauri::AppHandle, id: String, start: u64, text: String) 
         .map_err(|e| e.to_string())?
 }
 
+/// The stream's loudness (dB every 0.5 s), for the trim timeline.
+#[tauri::command]
+async fn get_loudness(app: tauri::AppHandle, id: String) -> Result<Vec<f32>, String> {
+    tauri::async_runtime::spawn_blocking(move || scoring::loudness(&app, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Check the cloud AI settings with a tiny request.
 #[tauri::command]
 async fn test_cloud(app: tauri::AppHandle) -> Result<String, String> {
@@ -290,6 +298,7 @@ pub fn run() {
             channel_videos,
             ai_pick,
             test_cloud,
+            get_loudness,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -186,7 +186,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   const media = job.audioPath ?? job.videoPath;
 
   return (
-    <div className="page">
+    <div className={`page ${job.status === "review" ? "wide" : ""}`}>
       <header className="job-header">
         {job.thumbnail && <img className="thumb" src={job.thumbnail} alt="" />}
         <div className="job-heading">

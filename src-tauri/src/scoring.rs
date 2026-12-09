@@ -103,6 +103,13 @@ pub fn more(app: &AppHandle, job_id: &str, extra: usize) -> Result<Vec<Clip>, St
     Ok(clips)
 }
 
+/// The stream's loudness (dB every 0.5 s), for the trim timeline.
+pub fn loudness(app: &AppHandle, job_id: &str) -> Result<Vec<f32>, String> {
+    let path = jobs::job_dir(app, job_id)?.join(LOUDNESS_FILE);
+    let text = fs::read_to_string(path).map_err(|_| "The loudness data is missing.".to_string())?;
+    serde_json::from_str(&text).map_err(|e| format!("loudness.json is invalid: {e}"))
+}
+
 pub fn load_clips(app: &AppHandle, job_id: &str) -> Result<Vec<Clip>, String> {
     let path = jobs::job_dir(app, job_id)?.join(CLIPS_FILE);
     let text = fs::read_to_string(path).map_err(|e| format!("No clips yet: {e}"))?;

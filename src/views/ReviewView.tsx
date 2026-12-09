@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip, Job, Transcript, Word } from "../lib/api";
-import { formatTime } from "../lib/format";
+import { toast } from "../lib/toast";
 import LayoutEditor from "./LayoutEditor";
+import Timeline from "./Timeline";
 
 interface Props {
   job: Job;
@@ -12,16 +13,18 @@ interface Props {
   onError: (msg: string) => void;
 }
 
-const NUDGES = [-5, -1, 1, 5];
+type Tab = "clips" | "look";
 
 export default function ReviewView({ job, transcript, onTranscript, onError }: Props) {
-  // The word being fixed: its start (which identifies it) and the draft.
-  const [fixing, setFixing] = useState<{ start: number; original: string; text: string } | null>(null);
+  const [tab, setTab] = useState<Tab>("clips");
   const [clips, setClips] = useState<Clip[] | null>(null);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const [loading, setLoading] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const [noMore, setNoMore] = useState(false);
+  const [loudness, setLoudness] = useState<number[] | null>(null);
+  // Playback of the selected clip's audio.
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [loadingAudio, setLoadingAudio] = useState(false);
   const [position, setPosition] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -31,16 +34,23 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   const [lookVersion, setLookVersion] = useState(0);
 
   useEffect(() => {
+    api
+      .getClips(job.id)
+      .then((c) => {
+        setClips(c);
+        setSelected((s) => s ?? c[0]?.id ?? null);
+      })
+      .catch((e) => onError(String(e)));
+    api.getLoudness(job.id).then(setLoudness).catch(() => setLoudness([]));
+  }, [job.id]);
+
+  useEffect(() => {
     if (!clips) return;
     const t = window.setTimeout(() => {
       api.outdatedClips(job.id, clips).then(setOutdated).catch(() => setOutdated(null));
     }, 500);
     return () => window.clearTimeout(t);
   }, [clips, lookVersion, job.id]);
-
-  useEffect(() => {
-    api.getClips(job.id).then(setClips).catch((e) => onError(String(e)));
-  }, [job.id]);
 
   // Save edits shortly after the user stops changing things.
   function update(next: Clip[]) {
@@ -56,11 +66,18 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     update(clips.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   }
 
-  function nudge(clip: Clip, edge: "start" | "end", seconds: number) {
-    const duration = job.durationMs ?? Number.MAX_SAFE_INTEGER;
-    let { start, end } = clip;
-    if (edge === "start") start = Math.min(Math.max(0, start + seconds * 1000), end - 1000);
-    else end = Math.max(Math.min(duration, end + seconds * 1000), start + 1000);
+  function stop() {
+    audio.current?.pause();
+    setPlaying(null);
+  }
+
+  // Selecting another clip stops the one playing.
+  useEffect(() => {
+    if (playing && playing !== selected) stop();
+  }, [selected]);
+
+  function trim(clip: Clip, start: number, end: number) {
+    if (playing === clip.id) stop();
     // Changed edges mean the rendered file is out of date.
     edit(clip.id, { start, end, renderedKey: null });
   }
@@ -70,14 +87,9 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   async function togglePlay(clip: Clip) {
     const el = audio.current;
     if (!el) return;
-    if (playing === clip.id) {
-      el.pause();
-      setPlaying(null);
-      return;
-    }
-    el.pause();
-    setPlaying(null);
-    setLoading(clip.id);
+    if (playing === clip.id) return stop();
+    stop();
+    setLoadingAudio(true);
     try {
       const path = await api.clipPreview(job.id, clip.start, clip.end);
       el.src = convertFileSrc(path);
@@ -87,7 +99,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     } catch (e) {
       onError(`Could not play the audio: ${e}`);
     } finally {
-      setLoading(null);
+      setLoadingAudio(false);
     }
   }
 
@@ -103,7 +115,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     }
   }
 
-  // The button uses the AI chosen in Settings (cloud mode, or local).
+  // The AI button uses the AI chosen in Settings (cloud mode, or local).
   const [aiLabel, setAiLabel] = useState({
     text: "Pick with local AI",
     hint: "Free and private: a model on this computer picks and titles the best moments. Downloads 2.5 GB the first time.",
@@ -140,41 +152,12 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       await api.saveClips(job.id, clips);
       const next = await api.moreClips(job.id, 12);
       if (next.length === clips.length) setNoMore(true);
+      else toast.ok(`Found ${next.length - clips.length} more moments.`);
       setClips(next);
     } catch (e) {
       onError(String(e));
     } finally {
       setFinding(false);
-    }
-  }
-
-  const wordsOf = (clip: Clip): Word[] =>
-    transcript?.words.filter((w) => w.start >= clip.start && w.start < clip.end) ?? [];
-
-  async function saveWord(text: string) {
-    if (!fixing) return;
-    try {
-      onTranscript(await api.editWord(job.id, fixing.start, text));
-      setLookVersion((v) => v + 1);
-    } catch (e) {
-      onError(String(e));
-    }
-    setFixing(null);
-  }
-
-  /** Also fix this word in every stream from now on (Settings → word fixes). */
-  async function fixEverywhere() {
-    if (!fixing || !fixing.text.trim()) return;
-    const from = fixing.original.replace(/[.,!?¡¿…]/g, "").trim();
-    const to = fixing.text.replace(/[.,!?¡¿…]/g, "").trim();
-    try {
-      const s = await api.getSettings();
-      if (from && to && !s.wordFixes.some((f) => f.from.toLowerCase() === from.toLowerCase())) {
-        await api.saveSettings({ ...s, wordFixes: [...s.wordFixes, { from, to }] });
-      }
-      await saveWord(fixing.text);
-    } catch (e) {
-      onError(String(e));
     }
   }
 
@@ -187,6 +170,16 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   // Frames for the layout editor come from the best moments.
   const best = [...clips].sort((a, b) => b.score - a.score);
   const frameTimes = best.slice(0, 8).map((c) => Math.min(c.start + 3000, c.end));
+  const index = clips.findIndex((c) => c.id === selected);
+  const clip = index >= 0 ? clips[index] : null;
+
+  function onListKey(e: KeyboardEvent) {
+    if (!clips || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+    e.preventDefault();
+    const next = Math.min(clips.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1)));
+    setSelected(clips[next].id);
+    document.getElementById(`clip-row-${clips[next].id}`)?.scrollIntoView({ block: "nearest" });
+  }
 
   return (
     <>
@@ -196,208 +189,126 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
         onEnded={() => setPlaying(null)}
       />
 
-      <section className="card">
-        <div className="row spread">
-          <h2>
-            {clips.length} moments found · {kept} selected
-          </h2>
-          <div className="row">
-            <span className="hint">
-              {clips.some((c) => c.aiNote) ? "AI picks first, then by score." : "Ranked by score."} Play, trim
-              and pick the ones to render.
-            </span>
-            <button onClick={pickWithAi} title={aiLabel.hint}>
-              {aiLabel.text}
-            </button>
-          </div>
+      <div className="review-head">
+        <div className="segmented review-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "clips"} className={tab === "clips" ? "active" : ""} onClick={() => setTab("clips")}>
+            Clips · {kept} of {clips.length}
+          </button>
+          <button role="tab" aria-selected={tab === "look"} className={tab === "look" ? "active" : ""} onClick={() => setTab("look")}>
+            Look
+          </button>
         </div>
-        {clips.length === 0 && (
+        <span className="hint review-hint">
+          {tab === "clips"
+            ? clips.some((c) => c.aiNote)
+              ? "AI picks first, then by score."
+              : "Ranked by score."
+            : "Layout, facecam and call to action, for every clip."}
+        </span>
+        {tab === "clips" && clips.length > 0 && (
+          <button onClick={pickWithAi} title={aiLabel.hint}>
+            {aiLabel.text}
+          </button>
+        )}
+      </div>
+
+      {/* Kept mounted when hidden, so a pending layout save is never lost. */}
+      <div hidden={tab !== "look"}>
+        {clips.length > 0 && (
+          <LayoutEditor
+            job={job}
+            frameTimes={frameTimes}
+            caption={best[0]?.title ?? ""}
+            flushRef={flushLayout}
+            onSaved={() => setLookVersion((v) => v + 1)}
+            onError={onError}
+          />
+        )}
+      </div>
+
+      {tab === "clips" && clips.length === 0 && (
+        <section className="card">
           <p className="muted">
             No moments stood out. This happens with very quiet streams; try lowering the minimum clip length or
             adding reaction words in Settings.
           </p>
-        )}
-      </section>
-
-      {clips.length > 0 && (
-        <LayoutEditor
-          job={job}
-          frameTimes={frameTimes}
-          caption={best[0]?.title ?? ""}
-          flushRef={flushLayout}
-          onSaved={() => setLookVersion((v) => v + 1)}
-          onError={onError}
-        />
+        </section>
       )}
 
-      {clips.map((clip, i) => {
-        const isPlaying = playing === clip.id;
-        const length = Math.round((clip.end - clip.start) / 1000);
-        const played = isPlaying ? Math.min(100, (position / (clip.end - clip.start)) * 100) : 0;
-        return (
-          <section key={clip.id} className={`card clip ${clip.keep ? "" : "dropped"}`}>
-            <div className="row spread">
-              <label className="check">
-                <input type="checkbox" checked={clip.keep} onChange={(e) => edit(clip.id, { keep: e.target.checked })} />
-                <span>
-                  <strong>#{i + 1}</strong>{" "}
-                  <span className="muted">
-                    {formatTime(clip.start)} – {formatTime(clip.end)} · {length}s
-                  </span>
-                </span>
-              </label>
-              <div className="row">
-                <span
-                  className="score"
-                  title="How strongly this moment stands out compared with the best one in the stream (100)."
-                >
-                  <span className="score-label">Score {clip.score}</span>
-                  <span className="score-bar">
-                    <span style={{ width: `${clip.score}%` }} />
-                  </span>
-                </span>
-                <button onClick={() => togglePlay(clip)} disabled={loading === clip.id}>
-                  {loading === clip.id ? "Loading…" : isPlaying ? "■ Stop" : "▶ Play"}
-                </button>
-              </div>
-            </div>
-
-            {isPlaying && (
-              <div className="progress thin">
-                <div style={{ width: `${played}%` }} />
-              </div>
-            )}
-
-            <input
-              className="title"
-              value={clip.title}
-              onChange={(e) => edit(clip.id, { title: e.target.value })}
-              aria-label="Clip title"
-            />
-
-            <div className="chips">
-              {clip.reasons.map((r) => (
-                <span key={r} className={`chip ${r === "AI pick" ? "ai" : ""}`}>
-                  {r}
-                </span>
-              ))}
-            </div>
-            {clip.aiNote && <p className="ai-note">{clip.aiNote}</p>}
-
-            <p className="clip-text">
-              {wordsOf(clip).length === 0 && "…"}
-              {wordsOf(clip).map((w) =>
-                fixing?.start === w.start ? (
-                  <input
-                    key={w.start}
-                    className="word-input"
-                    autoFocus
-                    value={fixing.text}
-                    style={{ width: `${Math.max(4, fixing.text.length + 1)}ch` }}
-                    onChange={(e) => setFixing({ ...fixing, text: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") saveWord(fixing.text);
-                      if (e.key === "Escape") setFixing(null);
-                    }}
-                    aria-label={`Fix "${w.text}"`}
-                  />
-                ) : (
-                  <button
-                    key={w.start}
-                    className="word"
-                    title="Click to fix this word"
-                    onClick={() => setFixing({ start: w.start, original: w.text, text: w.text })}
+      {tab === "clips" && clips.length > 0 && (
+        <div className="review-split">
+          <div className="clip-list-col">
+            <ul className="clip-list" role="listbox" aria-label="Moments" tabIndex={0} onKeyDown={onListKey}>
+              {clips.map((c, i) => {
+                const stale = outdated?.includes(c.id) && !!c.output;
+                const done = !!c.output && !!c.renderedKey && !stale;
+                return (
+                  <li
+                    key={c.id}
+                    id={`clip-row-${c.id}`}
+                    role="option"
+                    aria-selected={c.id === selected}
+                    className={`clip-row ${c.id === selected ? "selected" : ""} ${c.keep ? "" : "dropped"}`}
+                    onClick={() => setSelected(c.id)}
                   >
-                    {w.text}
-                  </button>
-                ),
+                    <input
+                      type="checkbox"
+                      checked={c.keep}
+                      aria-label={`Keep ${c.title}`}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => edit(c.id, { keep: e.target.checked })}
+                    />
+                    <div className="clip-row-main">
+                      <span className="clip-row-title">
+                        <span className="muted">{i + 1}.</span> {c.title}
+                      </span>
+                      <span className="clip-row-meta">
+                        {c.aiNote && <span className="badge ai">AI</span>}
+                        <span>{Math.round((c.end - c.start) / 1000)} s</span>
+                        <span className="mini-score" title={`Score ${c.score}`}>
+                          <span style={{ width: `${c.score}%` }} />
+                        </span>
+                        {done && <span className="dot-label ok">Rendered</span>}
+                        {stale && <span className="dot-label warn">Out of date</span>}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="clip-list-foot">
+              {noMore ? (
+                <span className="hint">No more moments stand out in this stream.</span>
+              ) : (
+                <button className="small-btn" onClick={findMore} disabled={finding}>
+                  {finding ? "Finding…" : "Find 12 more moments"}
+                </button>
               )}
-            </p>
-            {fixing && wordsOf(clip).some((w) => w.start === fixing.start) && (
-              <div className="word-fix-bar">
-                <span className="hint">Enter to fix · Esc to cancel</span>
-                <button className="small-btn" onClick={() => saveWord(fixing.text)}>
-                  Fix
-                </button>
-                <button
-                  className="small-btn"
-                  onClick={fixEverywhere}
-                  title={`Also fix "${fixing.original}" in every stream (Settings → word fixes)`}
-                >
-                  Fix in every stream
-                </button>
-                <button className="small-btn danger-text" onClick={() => saveWord("")}>
-                  Remove word
-                </button>
-              </div>
-            )}
-
-            {clip.output && (
-              <div className="rendered">
-                {clip.renderedKey && (
-                  // The version in the URL makes the player load a re-rendered file.
-                  <video
-                    key={clip.renderedKey}
-                    className="rendered-video"
-                    src={`${convertFileSrc(clip.output)}?v=${clip.renderedKey}`}
-                    controls
-                    preload="metadata"
-                  />
-                )}
-                <div className="rendered-info">
-                  {outdated?.includes(clip.id) ? (
-                    <span className="pill warn-pill">Out of date · re-render to apply your changes</span>
-                  ) : (
-                    clip.renderedKey && <span className="pill ok">Rendered</span>
-                  )}
-                  <span className="muted small path" title={clip.output}>
-                    {clip.output.split(/[\\/]/).pop()}
-                  </span>
-                  <button onClick={() => revealItemInDir(clip.output!).catch((e) => onError(String(e)))}>
-                    Show in Finder
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="trim">
-              {(["start", "end"] as const).map((edge) => (
-                <div key={edge} className="row">
-                  <span className="hint trim-label">{edge === "start" ? "Start" : "End"}</span>
-                  {NUDGES.slice(0, 2).map((n) => (
-                    <button key={n} className="small-btn" onClick={() => nudge(clip, edge, n)}>
-                      {n}s
-                    </button>
-                  ))}
-                  <span className="trim-time">{formatTime(clip[edge])}</span>
-                  {NUDGES.slice(2).map((n) => (
-                    <button key={n} className="small-btn" onClick={() => nudge(clip, edge, n)}>
-                      +{n}s
-                    </button>
-                  ))}
-                </div>
-              ))}
             </div>
+          </div>
 
-            {clip.keep && outdated?.includes(clip.id) && (
-              <div className="clip-actions">
-                <button onClick={() => render([clip.id])}>
-                  {clip.output ? "Re-render this clip" : "Render this clip"}
-                </button>
-              </div>
-            )}
-          </section>
-        );
-      })}
-
-      {clips.length > 0 && (
-        <div className="actions">
-          {noMore ? (
-            <span className="muted">No more moments stand out in this stream.</span>
-          ) : (
-            <button onClick={findMore} disabled={finding}>
-              {finding ? "Finding…" : "Find 12 more moments"}
-            </button>
+          {clip && (
+            <ClipDetail
+              key={clip.id}
+              job={job}
+              clip={clip}
+              number={index + 1}
+              words={transcript?.words.filter((w) => w.start >= clip.start && w.start < clip.end) ?? []}
+              loudness={loudness}
+              playing={playing === clip.id}
+              loadingAudio={loadingAudio}
+              position={position}
+              stale={!!outdated?.includes(clip.id)}
+              onPlay={() => togglePlay(clip)}
+              onEdit={(patch) => edit(clip.id, patch)}
+              onTrim={(s, e) => trim(clip, s, e)}
+              onRender={() => render([clip.id])}
+              onTranscript={(t) => {
+                onTranscript(t);
+                setLookVersion((v) => v + 1);
+              }}
+              onError={onError}
+            />
           )}
         </div>
       )}
@@ -423,5 +334,212 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
         </div>
       )}
     </>
+  );
+}
+
+interface DetailProps {
+  job: Job;
+  clip: Clip;
+  number: number;
+  words: Word[];
+  loudness: number[] | null;
+  playing: boolean;
+  loadingAudio: boolean;
+  position: number;
+  stale: boolean;
+  onPlay: () => void;
+  onEdit: (patch: Partial<Clip>) => void;
+  onTrim: (start: number, end: number) => void;
+  onRender: () => void;
+  onTranscript: (t: Transcript) => void;
+  onError: (msg: string) => void;
+}
+
+/** Everything about the selected clip. */
+function ClipDetail(p: DetailProps) {
+  const { job, clip } = p;
+  const [frame, setFrame] = useState<string | null>(null);
+  const [frameFailed, setFrameFailed] = useState(false);
+  // The word being fixed: its start (which identifies it) and the draft.
+  const [fixing, setFixing] = useState<{ start: number; original: string; text: string } | null>(null);
+
+  // A frame of the moment (cached; the same times the layout editor uses).
+  useEffect(() => {
+    let alive = true;
+    api
+      .layoutFrame(job.id, Math.min(clip.start + 3000, clip.end))
+      .then((path) => alive && setFrame(convertFileSrc(path)))
+      .catch(() => alive && setFrameFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [job.id, clip.id]);
+
+  async function saveWord(text: string) {
+    if (!fixing) return;
+    try {
+      p.onTranscript(await api.editWord(job.id, fixing.start, text));
+    } catch (e) {
+      p.onError(String(e));
+    }
+    setFixing(null);
+  }
+
+  /** Also fix this word in every stream from now on (Settings → word fixes). */
+  async function fixEverywhere() {
+    if (!fixing || !fixing.text.trim()) return;
+    const from = fixing.original.replace(/[.,!?¡¿…]/g, "").trim();
+    const to = fixing.text.replace(/[.,!?¡¿…]/g, "").trim();
+    try {
+      const s = await api.getSettings();
+      if (from && to && !s.wordFixes.some((f) => f.from.toLowerCase() === from.toLowerCase())) {
+        await api.saveSettings({ ...s, wordFixes: [...s.wordFixes, { from, to }] });
+        toast.ok(`"${from}" will be fixed to "${to}" in every stream.`);
+      }
+      await saveWord(fixing.text);
+    } catch (e) {
+      p.onError(String(e));
+    }
+  }
+
+  const rendered = clip.output && clip.renderedKey;
+
+  return (
+    <section className="card clip-detail">
+      <div className="clip-media">
+        {frame ? (
+          <img src={frame} alt="" className="clip-frame" />
+        ) : (
+          <div className={`clip-frame ${frameFailed ? "empty" : "skeleton-block"}`}>
+            {frameFailed && <span className="hint">No preview frame</span>}
+          </div>
+        )}
+        <button className="play-btn" onClick={p.onPlay} disabled={p.loadingAudio} aria-label={p.playing ? "Stop" : "Play"}>
+          {p.loadingAudio ? "…" : p.playing ? "■" : "▶"}
+        </button>
+      </div>
+
+      <Timeline
+        start={clip.start}
+        end={clip.end}
+        durationMs={job.durationMs ?? clip.end + 60_000}
+        loudness={p.loudness}
+        playhead={p.playing ? p.position : null}
+        onChange={p.onTrim}
+      />
+
+      <div className="row spread">
+        <label className="check">
+          <input type="checkbox" checked={clip.keep} onChange={(e) => p.onEdit({ keep: e.target.checked })} />
+          Keep clip {p.number}
+        </label>
+        <span className="score" title="How strongly this moment stands out compared with the best one in the stream (100).">
+          <span className="score-label">Score {clip.score}</span>
+          <span className="score-bar">
+            <span style={{ width: `${clip.score}%` }} />
+          </span>
+        </span>
+      </div>
+
+      <input
+        className="title"
+        value={clip.title}
+        onChange={(e) => p.onEdit({ title: e.target.value })}
+        aria-label="Clip title"
+      />
+
+      <div className="chips">
+        {clip.reasons.map((r) => (
+          <span key={r} className={`chip ${r === "AI pick" ? "ai" : ""}`}>
+            {r}
+          </span>
+        ))}
+      </div>
+      {clip.aiNote && <p className="ai-note">{clip.aiNote}</p>}
+
+      <p className="clip-text">
+        {p.words.length === 0 && "…"}
+        {p.words.map((w) =>
+          fixing?.start === w.start ? (
+            <input
+              key={w.start}
+              className="word-input"
+              autoFocus
+              value={fixing.text}
+              style={{ width: `${Math.max(4, fixing.text.length + 1)}ch` }}
+              onChange={(e) => setFixing({ ...fixing, text: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveWord(fixing.text);
+                if (e.key === "Escape") setFixing(null);
+              }}
+              aria-label={`Fix "${w.text}"`}
+            />
+          ) : (
+            <button
+              key={w.start}
+              className="word"
+              title="Click to fix this word"
+              onClick={() => setFixing({ start: w.start, original: w.text, text: w.text })}
+            >
+              {w.text}
+            </button>
+          ),
+        )}
+      </p>
+      {fixing && (
+        <div className="word-fix-bar">
+          <span className="hint">Enter to fix · Esc to cancel</span>
+          <button className="small-btn" onClick={() => saveWord(fixing.text)}>
+            Fix
+          </button>
+          <button className="small-btn" onClick={fixEverywhere} title={`Also fix "${fixing.original}" in every stream`}>
+            Fix in every stream
+          </button>
+          <button className="small-btn danger-text" onClick={() => saveWord("")}>
+            Remove word
+          </button>
+        </div>
+      )}
+      {!fixing && p.words.length > 0 && <span className="hint">Click a word to fix it.</span>}
+
+      {(rendered || (clip.keep && p.stale)) && (
+        <div className="rendered">
+          {rendered && (
+            // The version in the URL makes the player load a re-rendered file.
+            <video
+              key={clip.renderedKey}
+              className="rendered-video"
+              src={`${convertFileSrc(clip.output!)}?v=${clip.renderedKey}#t=0.5`}
+              controls
+              preload="metadata"
+            />
+          )}
+          <div className="rendered-info">
+            {p.stale && clip.output ? (
+              <span className="pill warn-pill">Out of date · re-render to apply your changes</span>
+            ) : (
+              rendered && <span className="pill ok">Rendered</span>
+            )}
+            {clip.output && (
+              <span className="muted small path" title={clip.output}>
+                {clip.output.split(/[\\/]/).pop()}
+              </span>
+            )}
+            <div className="row">
+              {clip.keep && p.stale && (
+                <button className="primary" onClick={p.onRender}>
+                  {clip.output ? "Re-render this clip" : "Render this clip"}
+                </button>
+              )}
+              {clip.output && (
+                <button onClick={() => revealItemInDir(clip.output!).catch((e) => p.onError(String(e)))}>
+                  Show in Finder
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

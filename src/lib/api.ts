@@ -284,6 +284,8 @@ export const api = {
   aiPick: (id: string) => invoke<Job>("ai_pick", { id }),
   /** Tiny request with the saved cloud settings; resolves to a success message. */
   testCloud: () => invoke<string>("test_cloud"),
+  /** Loudness in dB for every 0.5 s of the stream. */
+  getLoudness: (id: string) => invoke<number[]>("get_loudness", { id }),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */
   saveLayout: (id: string, layout: Layout, remember: boolean) =>
