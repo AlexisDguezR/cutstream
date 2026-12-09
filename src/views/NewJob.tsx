@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "../lib/toast";
 import LatestStreams from "./LatestStreams";
+import { confirmIfBusy } from "../lib/busy";
 import { api, JobStatus, SystemInfo, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
 
 interface Props {
@@ -58,6 +59,7 @@ export default function NewJob({
   /** Start finding clips; `streamUrl` starts a stream from the list directly. */
   async function start(streamUrl?: string) {
     if (starting) return;
+    if (!(await confirmIfBusy("a new job"))) return;
     setStarting(true);
     setStartingUrl(streamUrl ?? null);
     try {

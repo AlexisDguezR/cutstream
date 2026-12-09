@@ -3,6 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip, Job, Transcript, Word } from "../lib/api";
 import { toast } from "../lib/toast";
+import { confirmIfBusy } from "../lib/busy";
 import LayoutEditor from "./LayoutEditor";
 import Timeline from "./Timeline";
 
@@ -105,6 +106,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
   async function render(only?: string[]) {
     if (!clips) return;
+    if (!(await confirmIfBusy("rendering", job.id))) return;
     window.clearTimeout(saveTimer.current);
     try {
       await api.saveClips(job.id, clips);
@@ -116,6 +118,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   }
 
   // The AI button uses the AI chosen in Settings (cloud mode, or local).
+  const [aiIsCloud, setAiIsCloud] = useState(false);
   const [aiLabel, setAiLabel] = useState({
     text: "Pick with local AI",
     hint: "Free and private: a model on this computer picks and titles the best moments. Downloads 2.5 GB the first time.",
@@ -124,6 +127,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     api
       .getSettings()
       .then((s) => {
+        setAiIsCloud(s.pickMode === "cloud");
         if (s.pickMode === "cloud") {
           const name = s.cloudProvider === "anthropic" ? "Claude" : s.openaiModel || "cloud AI";
           setAiLabel({ text: `Pick with ${name}`, hint: `Sends the moments' text to ${name} with your key.` });
@@ -134,6 +138,8 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
   async function pickWithAi() {
     if (!clips) return;
+    // The local model is heavy; cloud AI barely uses this computer.
+    if (!aiIsCloud && !(await confirmIfBusy("the local AI", job.id))) return;
     window.clearTimeout(saveTimer.current);
     try {
       await api.saveClips(job.id, clips);
