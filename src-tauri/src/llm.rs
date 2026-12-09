@@ -129,7 +129,7 @@ fn send(client: &reqwest::blocking::Client, req: &ChatRequest, format: Format) -
     let choice = &reply["choices"][0];
     if choice.is_null() {
         return Err(Failure::Fatal(format!(
-            "The AI at {} sent an answer Clipper can't read. Check the address in Settings.",
+            "The AI at {} sent an answer CutStream can't read. Check the address in Settings.",
             req.base_url
         )));
     }

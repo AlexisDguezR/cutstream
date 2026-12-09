@@ -10,7 +10,7 @@ const HEAVY: Partial<Record<JobStatus, string>> = {
 
 /**
  * If another job is in a heavy step, ask before starting `what` (heavy
- * work too). Resolves true to go ahead. Clipper also waits for free memory
+ * work too). Resolves true to go ahead. CutStream also waits for free memory
  * on its own (tasks::heavy); this tells the user why things may slow down.
  */
 export async function confirmIfBusy(what: string, exceptJobId?: string): Promise<boolean> {
@@ -31,7 +31,7 @@ export async function confirmIfBusy(what: string, exceptJobId?: string): Promise
       ? `“${name(busy[0].title)}” ${HEAVY[busy[0].status]}.`
       : `${busy.length} other jobs are busy (${busy.map((j) => name(j.title)).join(", ")}).`;
   return ask(
-    `${doing}\n\nStarting ${what} now can slow your computer down. Clipper waits for enough free memory before the heavy part, so it may take a while to begin.`,
+    `${doing}\n\nStarting ${what} now can slow your computer down. CutStream waits for enough free memory before the heavy part, so it may take a while to begin.`,
     { title: "Another job is running", kind: "warning", okLabel: "Start anyway", cancelLabel: "Not now" },
   );
 }

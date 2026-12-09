@@ -10,7 +10,27 @@ use crate::captions::CaptionStyle;
 use crate::layout::Layout;
 use tauri::{AppHandle, Manager};
 
-const KEYCHAIN_SERVICE: &str = "com.clipper.app";
+const KEYCHAIN_SERVICE: &str = "com.cutstream.app";
+/// Where keys were stored when the app was called Clipper.
+const OLD_KEYCHAIN_SERVICE: &str = "com.clipper.app";
+
+/// Move API keys saved under the old app name to the new one (once; a key
+/// already saved under the new name wins).
+pub fn migrate_keys() {
+    for provider in PROVIDERS {
+        let account = format!("{provider}_api_key");
+        let (Ok(old), Ok(new)) =
+            (keyring::Entry::new(OLD_KEYCHAIN_SERVICE, &account), keyring::Entry::new(KEYCHAIN_SERVICE, &account))
+        else {
+            continue;
+        };
+        if let Ok(key) = old.get_password() {
+            if matches!(new.get_password(), Err(keyring::Error::NoEntry)) && new.set_password(&key).is_ok() {
+                let _ = old.delete_credential();
+            }
+        }
+    }
+}
 /// Cloud AI providers that take an API key.
 pub const PROVIDERS: &[&str] = &["anthropic", "openai"];
 

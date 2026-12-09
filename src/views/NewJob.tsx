@@ -102,7 +102,7 @@ export default function NewJob({
       <header>
         <h1>New clips</h1>
         <p className="muted">
-          Paste a stream link or pick a video. Clipper finds the best moments and turns them into vertical clips with
+          Paste a stream link or pick a video. CutStream finds the best moments and turns them into vertical clips with
           captions.
         </p>
       </header>
@@ -118,8 +118,8 @@ export default function NewJob({
         <div className="system-note" role="note">
           <span>
             {system.level === "low"
-              ? `This computer (${Math.round(system.memoryGb)} GB of memory, ${system.cores} cores) is on the slow side for transcribing and AI. Clipper works, but your computer may lag during those steps: avoid gaming or streaming while it runs.`
-              : `With ${Math.round(system.memoryGb)} GB of memory, Clipper runs heavy steps side by side only when there's room, so some jobs may wait their turn. Closing big apps (games, browsers with many tabs) helps, especially with Local AI.`}
+              ? `This computer (${Math.round(system.memoryGb)} GB of memory, ${system.cores} cores) is on the slow side for transcribing and AI. CutStream works, but your computer may lag during those steps: avoid gaming or streaming while it runs.`
+              : `With ${Math.round(system.memoryGb)} GB of memory, CutStream runs heavy steps side by side only when there's room, so some jobs may wait their turn. Closing big apps (games, browsers with many tabs) helps, especially with Local AI.`}
           </span>
           <button
             className="toast-close"

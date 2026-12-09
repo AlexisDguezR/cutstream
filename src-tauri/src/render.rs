@@ -299,7 +299,7 @@ fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path) -> 
 /// The output folder for this job: <setting or Movies/Clipper>/<stream title>.
 fn output_dir(app: &AppHandle, settings: &settings::Settings, job: &Job) -> Result<PathBuf, String> {
     let base = if settings.output_dir.trim().is_empty() {
-        app.path().video_dir().map_err(|e| e.to_string())?.join("Clipper")
+        app.path().video_dir().map_err(|e| e.to_string())?.join("CutStream")
     } else {
         PathBuf::from(settings.output_dir.trim())
     };

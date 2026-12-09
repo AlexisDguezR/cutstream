@@ -1,8 +1,8 @@
-# Clipper
+# CutStream
 
 Turn long streams into short, vertical clips with burned-in captions, ready for TikTok, Reels and Shorts.
 
-Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper transcribes it, finds the funniest and most interesting moments, and renders each one as a 9:16 MP4 with captions in TikTok style.
+Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. CutStream transcribes it, finds the funniest and most interesting moments, and renders each one as a 9:16 MP4 with captions in TikTok style.
 
 **Free by default.** Everything runs on your own computer, with no account or API key. If you want sharper picks, you can plug in a cloud AI (Claude, or any OpenAI-compatible service) with your own key.
 
@@ -24,7 +24,7 @@ Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. Clipper tran
 - [Homebrew](https://brew.sh)
 - Node.js 20+ and [pnpm](https://pnpm.io)
 - Rust (via `rustup`)
-- The three tools Clipper drives:
+- The three tools CutStream drives:
 
 ```bash
 brew install rustup ffmpeg ffmpeg-full yt-dlp whisper-cpp

@@ -489,7 +489,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       )}
 
       <section className="card">
-        <h2>While Clipper works</h2>
+        <h2>While CutStream works</h2>
         <div className="choice-grid four" role="radiogroup" aria-label="Performance">
           {(
             [
@@ -585,7 +585,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
           Output folder
           <div className="row">
             <button onClick={pickOutputDir}>Choose…</button>
-            <span className="muted path">{draft.outputDir || "~/Movies/Clipper (default)"}</span>
+            <span className="muted path">{draft.outputDir || "~/Movies/CutStream (default)"}</span>
           </div>
         </label>
       </section>

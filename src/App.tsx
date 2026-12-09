@@ -9,6 +9,7 @@ import ChannelsView from "./views/ChannelsView";
 import Welcome from "./views/Welcome";
 import HomeView from "./views/HomeView";
 import Toaster from "./components/Toaster";
+import logo from "./assets/logo.png";
 import "./App.css";
 
 type View = "home" | "new" | "channels" | "job" | "settings";
@@ -92,7 +93,10 @@ export default function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">▶</span> Clipper
+          <img src={logo} alt="" className="brand-logo" />
+          <span className="brand-name">
+            Cut<span className="brand-gradient">Stream</span>
+          </span>
         </div>
         <nav>
           <button className={view === "home" ? "active" : ""} onClick={() => setView("home")}>

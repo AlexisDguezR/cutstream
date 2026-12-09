@@ -90,7 +90,7 @@ export default function Welcome({ onDone }: Props) {
   return (
     <div className="page welcome">
       <header>
-        <h1>Welcome to Clipper</h1>
+        <h1>Welcome to CutStream</h1>
         <p className="muted">Three quick choices, and you're ready to turn your streams into clips. You can change everything later.</p>
       </header>
 
@@ -106,7 +106,7 @@ export default function Welcome({ onDone }: Props) {
       {step === 0 && (
         <section className="card">
           <h2>Add your channel</h2>
-          <p className="muted">Your latest streams show up in My channels, ready to clip. No login: Clipper reads the public video list.</p>
+          <p className="muted">Your latest streams show up in My channels, ready to clip. No login: CutStream reads the public video list.</p>
           <div className="row">
             <input
               autoFocus

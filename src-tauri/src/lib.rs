@@ -286,12 +286,36 @@ async fn more_clips(app: tauri::AppHandle, id: String, extra: usize) -> Result<V
         .map_err(|e| e.to_string())?
 }
 
+/// Jobs, models (~4 GB) and settings move from the old app folder to the
+/// new one in one rename (same disk: instant, nothing copied). Only when the
+/// new folder doesn't hold data yet. Keys move from the old keychain entry.
+fn migrate_from_clipper(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Ok(new) = app.path().app_data_dir() {
+        if let Some(old) = new.parent().map(|p| p.join("com.clipper.app")) {
+            // "No data yet" = no jobs: a first start may already have written
+            // default settings there, which the old ones should replace.
+            let has_jobs = std::fs::read_dir(new.join("jobs")).map(|mut d| d.next().is_some()).unwrap_or(false);
+            if old.is_dir() && !has_jobs {
+                let _ = std::fs::remove_dir_all(&new);
+                if let Err(e) = std::fs::rename(&old, &new) {
+                    eprintln!("could not move data from {}: {e}", old.display());
+                }
+            }
+        }
+    }
+    settings::migrate_keys();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(tasks::Tasks::default())
         .manage(jobs::LiveState::default())
         .setup(|app| {
+            // The app was called Clipper (com.clipper.app); move its jobs,
+            // models and settings to the new folder before anything reads them.
+            migrate_from_clipper(app.handle());
             // Detecting the hardware runs test encodes; keep startup instant.
             let handle = app.handle().clone();
             std::thread::spawn(move || {

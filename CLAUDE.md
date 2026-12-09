@@ -1,4 +1,4 @@
-# Clipper
+# CutStream
 
 Desktop app (Tauri 2: Rust backend + React/TypeScript frontend) that turns long livestream VODs into short vertical clips with burned-in captions for TikTok/Reels/Shorts. Mac first, Windows later.
 
@@ -33,7 +33,8 @@ Pipeline (one "job" per video), every step in the Rust backend:
 ## Rules
 
 - **Free first**: never require an API key, account or payment for the core flow (download → transcribe → pick → review → render). Cloud AI is an add-on; the UI must not block or nag when no key is set and `pickMode` is `free`.
-- **API keys**: one per cloud provider, stored only in the OS keychain (`keyring` crate, service `com.clipper.app`, account `<provider>_api_key`). Never sent to the frontend, logged or written to disk. The UI only learns whether a key exists (`has_api_key`).
+- **Identity**: the app is CutStream (`com.cutstream.app`); it was Clipper (`com.clipper.app`). `migrate_from_clipper` (lib.rs) moves the old data folder and keychain keys on first start. Brand palette: cyan #00E5FF → indigo #4D62FF → violet #6C26FF → magenta #FF2A85 on #111216 (CSS vars in App.css); logo in `src/assets/`, icon source in `src-tauri/icons/source.png` (`pnpm tauri icon` regenerates the sizes).
+- **API keys**: one per cloud provider, stored only in the OS keychain (`keyring` crate, service `com.cutstream.app`, account `<provider>_api_key`). Never sent to the frontend, logged or written to disk. The UI only learns whether a key exists (`has_api_key`).
 - **Jobs**: one folder per job (`jobs/<id>/`). Every step must be cancellable (`tasks.rs`), resumable with Retry, and clean up its temporary files on cancel, failure or an interrupted run.
 - **Settings**: JSON in the app config dir (`settings.rs`). Add new fields with a default in `impl Default` so older files still load (`#[serde(default)]`).
 - **Claude calls** (cloud level, `anthropic`): made from Rust over raw HTTPS to `POST /v1/messages`, since there's no official Rust SDK. Default model `claude-opus-5-5` (user-selectable in Settings). Use adaptive thinking (`thinking: {type: "adaptive"}`, or omit it), structured outputs (`output_config.format`) for the clip list, and streaming for long transcripts. Don't send `budget_tokens`, `temperature` or assistant prefill: current models reject them. Check `stop_reason` (handle `refusal` and `max_tokens`) before reading content.

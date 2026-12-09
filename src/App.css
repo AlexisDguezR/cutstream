@@ -1,12 +1,20 @@
 :root {
-  --bg: #0e0f12;
-  --panel: #16181d;
-  --panel-2: #1d2026;
-  --border: #2a2e36;
-  --text: #e9eaee;
-  --muted: #8b909c;
-  --accent: #ff4d6d;
-  --accent-2: #ff7a8f;
+  /* CutStream palette: cyan → indigo → violet → magenta on #111216. */
+  --brand-cyan: #00e5ff;
+  --brand-indigo: #4d62ff;
+  --brand-violet: #6c26ff;
+  --brand-magenta: #ff2a85;
+  --brand-gradient: linear-gradient(90deg, var(--brand-cyan), var(--brand-indigo) 38%, var(--brand-violet) 62%, var(--brand-magenta));
+  --bg: #111216;
+  --panel: #17181e;
+  --panel-2: #1e2028;
+  --border: #2a2c36;
+  --text: #ecedf2;
+  --muted: #8d91a0;
+  /* Accents in magenta; buttons a shade deeper so white text reads (AA). */
+  --accent: #ff2a85;
+  --accent-2: #ff5aa2;
+  --accent-strong: #d81468;
   --ok: #3ccf8e;
   --warn: #f5b84a;
   --bad: #ff5f5f;
@@ -80,8 +88,8 @@ button:focus { outline: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:hover:not(:disabled) { border-color: #3a3f4a; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-button.primary:hover:not(:disabled) { background: var(--accent-2); }
+button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #e81c76; border-color: #e81c76; }
 button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; }
 
 .row { display: flex; gap: 10px; align-items: center; }
@@ -515,3 +523,11 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .project-stats { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .project-stats .ok { color: var(--ok); }
 .home-empty div { display: flex; }
+
+/* Brand */
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-logo { width: 30px; height: 30px; flex: none; }
+.brand-name { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+.brand-gradient { background: var(--brand-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* Progress bars run along the brand gradient, cyan to magenta. */
+.progress > div, .running-info .progress > span { background: var(--brand-gradient); }

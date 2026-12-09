@@ -75,7 +75,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
     <div className="page home">
       <header className="home-head">
         <div>
-          <h1>{projects.length ? "Welcome back" : "Welcome to Clipper"}</h1>
+          <h1>{projects.length ? "Welcome back" : "Welcome to CutStream"}</h1>
           <p className="muted">
             {projects.length
               ? `${projects.length} stream${projects.length === 1 ? "" : "s"} · ${home?.totalRendered ?? 0} clip${home?.totalRendered === 1 ? "" : "s"} rendered`
