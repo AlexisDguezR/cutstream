@@ -90,6 +90,7 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
   const [frameIndex, setFrameIndex] = useState(0);
   const [loadingFrame, setLoadingFrame] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [replay, setReplay] = useState(0);
   const pending = useRef<{ timer?: number; save?: () => Promise<void> }>({});
 
   useEffect(() => {
@@ -323,13 +324,21 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onErr
           </label>
         </div>
 
-        <Preview
-          layout={layout}
-          frame={frame}
-          caption={caption}
-          language={job.language}
-          onMove={(camX, camY) => change({ camX, camY })}
-        />
+        <div className="layout-preview-col">
+          <Preview
+            layout={layout}
+            frame={frame}
+            caption={caption}
+            language={job.language}
+            replay={replay}
+            onMove={(camX, camY) => change({ camX, camY })}
+          />
+          {layout.cta.enabled && (
+            <button className="link-btn" onClick={() => setReplay((n) => n + 1)}>
+              Replay animation
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -397,12 +406,14 @@ function Preview({
   frame,
   caption,
   language,
+  replay,
   onMove,
 }: {
   layout: Layout;
   frame: { src: string; w: number; h: number } | null;
   caption: string;
   language: string | null;
+  replay: number;
   onMove: (camX: number, camY: number) => void;
 }) {
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
@@ -486,7 +497,8 @@ function Preview({
           ))}
         </div>
       )}
-      <CtaOverlay cta={layout.cta} language={language} k={K} />
+      {/* A new key replays the pop (not on every keystroke in the handle). */}
+      <CtaOverlay key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.position}`} cta={layout.cta} language={language} k={K} />
     </div>
   );
 }

@@ -248,3 +248,18 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .cta-end { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.65); pointer-events: none; }
 .cta-end-circle { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 50%; display: grid; place-items: center; }
 .cta-end-line { position: absolute; left: 0; right: 0; align-items: center; color: #fff; transform: translateY(-50%); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+.layout-preview-col { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.hex { width: 82px; padding: 4px 8px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: lowercase; }
+.hex.invalid { border-color: var(--bad); }
+.swatches { align-items: center; }
+/* Same timing as cta.rs: 150 ms fade, grow to 108% in 180 ms, settle in 120 ms. */
+.cta-pop { animation: cta-pop 300ms linear both; }
+.cta-end { animation: cta-dim 300ms linear both; }
+@keyframes cta-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  50% { opacity: 1; }
+  60% { transform: scale(1.08); }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes cta-dim { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cta-pop, .cta-end { animation: none; } }

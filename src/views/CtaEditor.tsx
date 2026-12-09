@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Cta, CtaMode } from "../lib/api";
 import { Platform, PLATFORMS } from "../lib/platforms";
 
@@ -177,7 +178,7 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
   );
 }
 
-/** A swatch that opens the system color picker. */
+/** A swatch that opens the system color picker, plus a hex field. */
 export function ColorPicker({
   value,
   active,
@@ -187,15 +188,35 @@ export function ColorPicker({
   active: boolean;
   onChange: (hex: string) => void;
 }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const valid = /^#[0-9a-f]{6}$/i;
   return (
-    <label className={`swatch picker ${active ? "active" : ""}`} title="Pick any color">
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Pick any color" />
-    </label>
+    <>
+      <label className={`swatch picker ${active ? "active" : ""}`} title="Pick any color">
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Pick any color" />
+      </label>
+      <input
+        className={`hex ${valid.test(text) ? "" : "invalid"}`}
+        value={text}
+        maxLength={7}
+        spellCheck={false}
+        aria-label="Hex color"
+        onChange={(e) => {
+          let v = e.target.value.trim();
+          if (v && !v.startsWith("#")) v = `#${v}`;
+          setText(v);
+          if (valid.test(v)) onChange(v.toLowerCase());
+        }}
+        onBlur={() => setText(value)}
+      />
+    </>
   );
 }
 
 /** The call to action drawn over the 9:16 preview, at scale `k`. */
 export function CtaOverlay({ cta, language, k }: { cta: Cta; language: string | null; k: number }) {
+  // Pops in like the render (cta.rs): grows past full size, then settles.
   if (!cta.enabled || !cta.handle.trim()) return null;
   const platform = platformOf(cta);
   const color = cta.color || platform.color;
@@ -208,6 +229,7 @@ export function CtaOverlay({ cta, language, k }: { cta: Cta; language: string | 
   if (cta.mode === "end") {
     return (
       <div className="cta-end">
+        <div className="cta-pop" style={{ position: "absolute", inset: 0, transformOrigin: `50% ${((END_CIRCLE_Y + END_HANDLE_Y + 50) / 2) * k}px` }}>
         <div
           className="cta-end-circle"
           style={{
@@ -226,6 +248,7 @@ export function CtaOverlay({ cta, language, k }: { cta: Cta; language: string | 
         <div className="cta-end-line" style={{ top: END_HANDLE_Y * k, fontSize: font(END_HANDLE_FS) }}>
           {cta.handle}
         </div>
+        </div>
       </div>
     );
   }
@@ -234,7 +257,7 @@ export function CtaOverlay({ cta, language, k }: { cta: Cta; language: string | 
   return (
     <div className="cta-pill-row" style={{ top }}>
       <div
-        className="cta-pill"
+        className="cta-pill cta-pop"
         style={{
           height: PILL_H * k,
           borderRadius: (PILL_H / 2) * k,

@@ -127,32 +127,32 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     let label = escape(&label);
     let secs = cta.seconds as u64 * 1000;
 
-    let mut out = String::new();
-    let mut ev = |layer: u32, from: u64, to: u64, text: String| {
-        out.push_str(&format!(
-            "Dialogue: {layer},{},{},Caption,,0,0,0,,{text}\n",
-            timestamp(from),
-            timestamp(to)
-        ));
-    };
-
     if cta.mode == "end" {
         let from = duration_ms.saturating_sub(secs);
         let to = duration_ms;
-        // Rises 40 px while fading in.
-        let mv = |x: f64, y: f64| format!("\\move({x:.0},{:.0},{x:.0},{y:.0},0,350)\\fad(300,0)", y + 40.0);
-        ev(10, from, to, format!("{{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a&H59&\\fad(300,0)\\p1}}{}", rect(1080.0, 1920.0, 0.0)));
-        let cx = (1080.0 - END_CIRCLE_D) / 2.0;
-        ev(11, from, to, format!("{{\\an7{}\\bord0\\shad0\\blur14\\1c&H000000&\\1a&H70&\\p1}}{}", mv(cx, END_CIRCLE_Y + 10.0), rect(END_CIRCLE_D, END_CIRCLE_D, END_CIRCLE_D / 2.0)));
+        let mut out = format!(
+            "Dialogue: 10,{},{},Caption,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a&H59&\\fad(300,0)\\p1}}{}\n",
+            timestamp(from),
+            timestamp(to),
+            rect(1080.0, 1920.0, 0.0)
+        );
+        let circle = rect(END_CIRCLE_D, END_CIRCLE_D, END_CIRCLE_D / 2.0);
         let edge = if luminance(r, g, b) < 0.15 { "\\bord4\\3c&HFFFFFF&\\3a&H90&" } else { "\\bord0" };
-        ev(12, from, to, format!("{{\\an7{}{edge}\\shad0\\1c{bg}\\p1}}{}", mv(cx, END_CIRCLE_Y), rect(END_CIRCLE_D, END_CIRCLE_D, END_CIRCLE_D / 2.0)));
-        let icon_xy = (cx + (END_CIRCLE_D - END_ICON) / 2.0, END_CIRCLE_Y + (END_CIRCLE_D - END_ICON) / 2.0);
-        let (draw, ox, oy) = icon(platform.path, END_ICON);
-        ev(13, from, to, format!("{{\\an7{}\\bord0\\shad0\\1c{fg}\\p3}}{draw}", mv(icon_xy.0 + ox, icon_xy.1 + oy)));
+        let ccy = END_CIRCLE_Y + END_CIRCLE_D / 2.0;
+        let draw = icon(platform.path, END_ICON);
         let label_fs = fit(&label, END_LABEL_FS, END_MAX_W);
         let handle_fs = fit(&cta.handle, END_HANDLE_FS, END_MAX_W);
-        ev(13, from, to, format!("{{\\an5{}\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad2\\4a&H60&\\1c&HFFFFFF&\\1a&H20&}}{label}", mv(540.0, END_LABEL_Y)));
-        ev(13, from, to, format!("{{\\an5{}\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad3\\4a&H60&\\1c&HFFFFFF&}}{handle}", mv(540.0, END_HANDLE_Y)));
+        let els = [
+            El { layer: 11, cx: 540.0, cy: ccy + 10.0, tags: "\\bord0\\shad0\\blur14\\1c&H000000&\\1a&H70&\\p1".into(), content: circle.clone() },
+            El { layer: 12, cx: 540.0, cy: ccy, tags: format!("{edge}\\shad0\\1c{bg}\\p1"), content: circle },
+            El { layer: 13, cx: 540.0, cy: ccy, tags: format!("\\bord0\\shad0\\1c{fg}\\p3"), content: draw },
+            El { layer: 13, cx: 540.0, cy: END_LABEL_Y, tags: format!("\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad2\\4a&H60&\\1c&HFFFFFF&\\1a&H20&"), content: label },
+            El { layer: 13, cx: 540.0, cy: END_HANDLE_Y, tags: format!("\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad3\\4a&H60&\\1c&HFFFFFF&"), content: handle },
+        ];
+        let center = (540.0, (END_CIRCLE_Y + END_HANDLE_Y + 50.0) / 2.0);
+        for e in &els {
+            out += &pop(e, center, from, to, 0);
+        }
         return out;
     }
 
@@ -165,27 +165,73 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     let room = PILL_MAX_W - text_x - PILL_RIGHT;
     let label_fs = fit(&label, PILL_LABEL_FS, room);
     let handle_fs = fit(&cta.handle, PILL_HANDLE_FS, room);
-    let text_w = text_width(&label, label_fs).max(text_width(&cta.handle, handle_fs));
-    let w = (text_x + text_w + PILL_RIGHT).round();
+    let label_w = text_width(&label, label_fs);
+    let handle_w = text_width(&cta.handle, handle_fs);
+    let w = (text_x + label_w.max(handle_w) + PILL_RIGHT).round();
     let x = ((1080.0 - w) / 2.0).round();
     let y = if cta.position == "top" { PILL_TOP_Y } else { PILL_BOTTOM_Y };
-    // Slides 30 px toward its place while fading in.
-    let dir = if cta.position == "top" { -30.0 } else { 30.0 };
-    let mv = |ex: f64, ey: f64| {
-        format!("\\move({ex:.0},{:.0},{ex:.0},{ey:.0},0,300)\\fad(250,{fade_out})", ey + dir)
-    };
-    ev(10, from, to, format!("{{\\an7{}\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1}}{}", mv(x, y + 8.0), rect(w, PILL_H, PILL_H / 2.0)));
+    let pill = rect(w, PILL_H, PILL_H / 2.0);
     // A dark pill gets a light outline so it shows on dark games.
     let edge = if luminance(r, g, b) < 0.15 { "\\bord3\\3c&HFFFFFF&\\3a&H90&" } else { "\\bord0" };
-    ev(11, from, to, format!("{{\\an7{}{edge}\\shad0\\1c{bg}\\p1}}{}", mv(x, y), rect(w, PILL_H, PILL_H / 2.0)));
-    let (cx, cy) = (x + PILL_PAD, y + (PILL_H - PILL_ICON_D) / 2.0);
-    ev(12, from, to, format!("{{\\an7{}\\bord0\\shad0\\1c&HFFFFFF&\\p1}}{}", mv(cx, cy), rect(PILL_ICON_D, PILL_ICON_D, PILL_ICON_D / 2.0)));
     let icon_color = if luminance(r, g, b) > 0.85 { "&H000000&".to_string() } else { bg.clone() };
-    let (draw, ox, oy) = icon(platform.path, PILL_ICON);
-    let off = (PILL_ICON_D - PILL_ICON) / 2.0;
-    ev(13, from, to, format!("{{\\an7{}\\bord0\\shad0\\1c{icon_color}\\p3}}{draw}", mv(cx + off + ox, cy + off + oy)));
-    ev(13, from, to, format!("{{\\an4{}\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&}}{label}", mv(x + text_x, y + PILL_LABEL_Y)));
-    ev(13, from, to, format!("{{\\an4{}\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad0\\1c{fg}}}{handle}", mv(x + text_x, y + PILL_HANDLE_Y)));
+    let draw = icon(platform.path, PILL_ICON);
+    let (pcx, pcy) = (x + w / 2.0, y + PILL_H / 2.0);
+    let icx = x + PILL_PAD + PILL_ICON_D / 2.0;
+    let els = [
+        El { layer: 10, cx: pcx, cy: pcy + 8.0, tags: "\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1".into(), content: pill.clone() },
+        El { layer: 11, cx: pcx, cy: pcy, tags: format!("{edge}\\shad0\\1c{bg}\\p1"), content: pill },
+        El { layer: 12, cx: icx, cy: pcy, tags: "\\bord0\\shad0\\1c&HFFFFFF&\\p1".into(), content: rect(PILL_ICON_D, PILL_ICON_D, PILL_ICON_D / 2.0) },
+        El { layer: 13, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{icon_color}\\p3"), content: draw },
+        El { layer: 13, cx: x + text_x + label_w / 2.0, cy: y + PILL_LABEL_Y, tags: format!("\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&"), content: label },
+        El { layer: 13, cx: x + text_x + handle_w / 2.0, cy: y + PILL_HANDLE_Y, tags: format!("\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad0\\1c{fg}"), content: handle },
+    ];
+    let mut out = String::new();
+    for e in &els {
+        out += &pop(e, (pcx, pcy), from, to, fade_out);
+    }
+    out
+}
+
+/// One piece of the call to action, centered on (`cx`, `cy`).
+struct El {
+    layer: u32,
+    cx: f64,
+    cy: f64,
+    /// Override tags, without position or scale.
+    tags: String,
+    content: String,
+}
+
+/// Pop-in timing: grow to `POP_PEAK` in `POP_GROW` ms, settle in `POP_SETTLE` ms.
+const POP_FROM: f64 = 0.4;
+const POP_PEAK: f64 = 1.08;
+const POP_GROW: u64 = 180;
+const POP_SETTLE: u64 = 120;
+
+/// Events that pop `e` in, scaling around the group's `center`. libass
+/// scales each event around its own anchor, so every piece is anchored at
+/// its center and moved to where the scaled group puts it; each phase is
+/// linear in both scale and position, so the pieces stay together.
+fn pop(e: &El, center: (f64, f64), from: u64, to: u64, fade_out: u64) -> String {
+    let at = |s: f64| (center.0 + (e.cx - center.0) * s, center.1 + (e.cy - center.1) * s);
+    let mid = (from + POP_GROW).min(to);
+    let ((x0, y0), (x1, y1), (x2, y2)) = (at(POP_FROM), at(POP_PEAK), at(1.0));
+    let (s0, s1) = (POP_FROM * 100.0, POP_PEAK * 100.0);
+    let line = |a: u64, b: u64, tags: String| {
+        format!("Dialogue: {},{},{},Caption,,0,0,0,,{{\\an5{tags}{}}}{}\n", e.layer, timestamp(a), timestamp(b), e.tags, e.content)
+    };
+    let mut out = line(
+        from,
+        mid,
+        format!("\\move({x0:.1},{y0:.1},{x1:.1},{y1:.1},0,{POP_GROW})\\fscx{s0:.0}\\fscy{s0:.0}\\t(0,{POP_GROW},\\fscx{s1:.0}\\fscy{s1:.0})\\fad(150,0)"),
+    );
+    if to > mid {
+        out += &line(
+            mid,
+            to,
+            format!("\\move({x1:.1},{y1:.1},{x2:.1},{y2:.1},0,{POP_SETTLE})\\fscx{s1:.0}\\fscy{s1:.0}\\t(0,{POP_SETTLE},\\fscx100\\fscy100)\\fad(0,{fade_out})"),
+        );
+    }
     out
 }
 
@@ -213,9 +259,9 @@ fn rect(w: f64, h: f64, r: f64) -> String {
 }
 
 /// A 24×24 SVG logo scaled to `size` px, as a `\p3` drawing (quarter-pixel
-/// precision). libass places a drawing by its bounding box, so this also
-/// returns where that box sits inside the 24×24 square (in px).
-fn icon(path: &str, size: f64) -> (String, f64, f64) {
+/// precision), moved so its bounding box starts at 0,0: with `\an5` libass
+/// then centers the logo itself on the anchor.
+fn icon(path: &str, size: f64) -> String {
     let segs = parse_svg_path(path);
     let pts = segs.iter().flat_map(|s| match s {
         Seg::Move(p) | Seg::Line(p) => vec![*p],
@@ -236,7 +282,7 @@ fn icon(path: &str, size: f64) -> (String, f64, f64) {
             Seg::Cubic(a, b, c) => format!("b {} {} {}", q(*a), q(*b), q(*c)),
         });
     }
-    (out.join(" "), minx * scale, miny * scale)
+    out.join(" ")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -543,7 +589,9 @@ mod tests {
     #[test]
     fn end_card_covers_the_last_seconds() {
         let ev = events(&on("end"), 30_000, Some("es"));
-        assert!(ev.lines().all(|l| l.contains("0:00:27.00,0:00:30.00")), "{ev}");
+        // Pops in at 27 s; every piece is up until the end.
+        assert!(ev.lines().all(|l| l.contains("0:00:27.") || l.contains(",0:00:30.00,")), "{ev}");
+        assert!(ev.lines().filter(|l| l.contains(",0:00:30.00,")).count() >= 6);
         assert!(ev.contains("SÍGUEME EN TWITCH"));
         assert!(ev.contains("@t1mk1ll3r4ll"));
     }
@@ -551,7 +599,9 @@ mod tests {
     #[test]
     fn bar_stays_for_the_whole_clip() {
         let ev = events(&on("bar"), 30_000, Some("en"));
-        assert!(ev.lines().all(|l| l.contains("0:00:00.40,0:00:30.00")), "{ev}");
+        assert!(ev.lines().all(|l| l.contains(",0:00:00.40,") || l.contains(",0:00:30.00,")), "{ev}");
+        // Two phases (grow, settle) for each of the six pieces.
+        assert_eq!(ev.lines().count(), 12);
         assert!(ev.contains("FOLLOW ME ON TWITCH"));
     }
 
@@ -598,7 +648,7 @@ mod tests {
     #[test]
     fn every_logo_converts() {
         for p in platforms::PLATFORMS {
-            let (draw, _, _) = icon(p.path, 54.0);
+            let draw = icon(p.path, 54.0);
             assert!(draw.starts_with("m "), "{}", p.id);
             // All coordinates fit in the 54 px box (×4 for \p3).
             for n in draw.split(' ').filter_map(|t| t.parse::<i64>().ok()) {
