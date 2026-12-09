@@ -1,0 +1,222 @@
+import { useEffect, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { api, events, Home, Job, JobStatus, Settings } from "../lib/api";
+import { confirmIfBusy } from "../lib/busy";
+import { formatDuration, formatTime } from "../lib/format";
+import { toast } from "../lib/toast";
+import LatestStreams from "./LatestStreams";
+
+interface Props {
+  settings: Settings;
+  jobs: Job[];
+  statusLabels: Record<JobStatus, string>;
+  onNewClips: () => void;
+  onOpenJob: (job: Job) => void;
+}
+
+const RUNNING: JobStatus[] = ["downloading", "transcribing", "picking", "rendering"];
+
+/** "20261205" → "Dec 5" */
+function shortDate(d: string | null, createdAt: number) {
+  const date =
+    d && d.length === 8 ? new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) : new Date(createdAt);
+  return date.toLocaleDateString("en", { month: "short", day: "numeric" });
+}
+
+export default function HomeView({ settings, jobs, statusLabels, onNewClips, onOpenJob }: Props) {
+  const [home, setHome] = useState<Home | null>(null);
+  const [percent, setPercent] = useState<Record<string, number>>({});
+  const [starting, setStarting] = useState<string | null>(null);
+
+  // Counts and clips refresh whenever a job changes (a render finishing, a
+  // new job, a deletion).
+  const statusKey = jobs.map((j) => `${j.id}:${j.status}`).join(",");
+  useEffect(() => {
+    api.getHome(12).then(setHome).catch((e) => toast.error(e));
+  }, [statusKey]);
+
+  // Live progress for jobs that are running.
+  useEffect(() => {
+    const off = events.onJobProgress((p) => {
+      if (p.percent != null) setPercent((m) => ({ ...m, [p.jobId]: p.percent! }));
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
+
+  async function start(url: string) {
+    if (starting || !(await confirmIfBusy("a new job"))) return;
+    setStarting(url);
+    try {
+      const job = await api.createJob(
+        { kind: "url", url },
+        {
+          prompt: settings.defaultPrompt,
+          clipCount: settings.clipCount,
+          minClipSeconds: settings.minClipSeconds,
+          maxClipSeconds: settings.maxClipSeconds,
+          subtitleLanguage: settings.subtitleLanguage,
+          cropMode: settings.cropMode,
+        },
+      );
+      onOpenJob(job);
+    } catch (e) {
+      toast.error(e);
+      setStarting(null);
+    }
+  }
+
+  const running = jobs.filter((j) => RUNNING.includes(j.status));
+  const projects = home?.projects ?? [];
+
+  return (
+    <div className="page home">
+      <header className="home-head">
+        <div>
+          <h1>{projects.length ? "Welcome back" : "Welcome to Clipper"}</h1>
+          <p className="muted">
+            {projects.length
+              ? `${projects.length} stream${projects.length === 1 ? "" : "s"} · ${home?.totalRendered ?? 0} clip${home?.totalRendered === 1 ? "" : "s"} rendered`
+              : "Turn your streams into vertical clips with captions."}
+          </p>
+        </div>
+        <button className="primary big-btn" onClick={onNewClips}>
+          New clips
+        </button>
+      </header>
+
+      <LatestStreams
+        channels={settings.channels}
+        jobs={jobs}
+        statusLabels={statusLabels}
+        starting={starting}
+        disabled={!!starting}
+        onPick={start}
+        onOpenJob={onOpenJob}
+      />
+
+      {running.length > 0 && (
+        <section className="card">
+          <h2>In progress</h2>
+          <ul className="running-list">
+            {running.map((j) => (
+              <li key={j.id}>
+                <button className="running-row" onClick={() => onOpenJob(j)}>
+                  {j.thumbnail ? <img src={j.thumbnail} alt="" className="running-thumb" /> : <span className="running-thumb" />}
+                  <span className="running-info">
+                    <span className="running-title">{j.title ?? "Untitled"}</span>
+                    <span className="hint">
+                      {statusLabels[j.status]}
+                      {percent[j.id] != null ? ` · ${percent[j.id].toFixed(0)}%` : ""}
+                    </span>
+                    <span className="progress thin">
+                      <span style={{ width: `${percent[j.id] ?? 0}%` }} />
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {home && home.clips.length > 0 && (
+        <section className="home-section">
+          <div className="row spread">
+            <h2>Recent clips</h2>
+            <span className="hint">Hover to play</span>
+          </div>
+          <div className="clip-shelf">
+            {home.clips.map((c) => (
+              <div key={`${c.jobId}-${c.clipId}`} className="shelf-tile">
+                <video
+                  src={`${convertFileSrc(c.output)}?v=${c.renderedAt}#t=0.5`}
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.pause();
+                    e.currentTarget.currentTime = 0.5;
+                  }}
+                />
+                <span className="shelf-title" title={c.title}>
+                  {c.title}
+                </span>
+                <span className="shelf-meta">
+                  <button
+                    className="link-btn"
+                    title={c.jobTitle ?? undefined}
+                    onClick={() => {
+                      const job = jobs.find((j) => j.id === c.jobId);
+                      if (job) onOpenJob(job);
+                    }}
+                  >
+                    {formatTime(c.durationMs)} · open stream
+                  </button>
+                  <button className="link-btn" onClick={() => revealItemInDir(c.output).catch((e) => toast.error(e))}>
+                    Finder
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {projects.length > 0 && (
+        <section className="home-section">
+          <h2>Recent projects</h2>
+          <div className="project-grid">
+            {projects.slice(0, 9).map((p) => (
+              <button key={p.job.id} className="project-card" onClick={() => onOpenJob(p.job)}>
+                {p.job.thumbnail ? (
+                  <img src={p.job.thumbnail} alt="" className="project-thumb" loading="lazy" />
+                ) : (
+                  <span className="project-thumb empty" />
+                )}
+                <span className="project-body">
+                  <span className="project-title clamp2" title={p.job.title ?? undefined}>
+                    {p.job.title ?? "Untitled"}
+                  </span>
+                  <span className="hint">
+                    {shortDate(p.job.uploadDate, p.job.createdAt)}
+                    {p.job.durationMs ? ` · ${formatDuration(p.job.durationMs)}` : ""}
+                  </span>
+                  <span className="project-stats">
+                    {p.moments > 0 ? (
+                      <>
+                        <span>{p.moments} moments</span>
+                        <span>{p.kept} picked</span>
+                        <span className={p.rendered ? "ok" : ""}>{p.rendered} rendered</span>
+                      </>
+                    ) : (
+                      <span className={`recent-status ${p.job.status}`}>{statusLabels[p.job.status]}</span>
+                    )}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {home && projects.length === 0 && (
+        <section className="card home-empty">
+          <h2>Make your first clips</h2>
+          <p className="muted">
+            Paste a link to one of your streams, or add your channel in My channels to pick from your latest ones.
+          </p>
+          <div>
+            <button className="primary" onClick={onNewClips}>
+              New clips
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

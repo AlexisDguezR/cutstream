@@ -7,10 +7,11 @@ import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
 import ChannelsView from "./views/ChannelsView";
 import Welcome from "./views/Welcome";
+import HomeView from "./views/HomeView";
 import Toaster from "./components/Toaster";
 import "./App.css";
 
-type View = "new" | "channels" | "job" | "settings";
+type View = "home" | "new" | "channels" | "job" | "settings";
 
 const STATUS_LABELS: Record<Job["status"], string> = {
   downloading: "Downloading",
@@ -24,7 +25,7 @@ const STATUS_LABELS: Record<Job["status"], string> = {
 };
 
 export default function App() {
-  const [view, setView] = useState<View>("new");
+  const [view, setView] = useState<View>("home");
   const [settings, setSettings] = useState<Settings | null>(null);
   // Bumped each time Settings opens, so it starts from fresh values.
   const [settingsOpened, setSettingsOpened] = useState(0);
@@ -94,6 +95,9 @@ export default function App() {
           <span className="brand-mark">▶</span> Clipper
         </div>
         <nav>
+          <button className={view === "home" ? "active" : ""} onClick={() => setView("home")}>
+            Home
+          </button>
           <button
             className={view === "new" ? "active" : ""}
             onClick={() => {
@@ -172,6 +176,20 @@ export default function App() {
               setView(next);
             }}
           />
+        ) : view === "home" ? (
+          <HomeView
+            settings={settings}
+            jobs={recent}
+            statusLabels={STATUS_LABELS}
+            onNewClips={() => {
+              setPrefillUrl("");
+              setView("new");
+            }}
+            onOpenJob={(j) => {
+              setJob(j);
+              setView("job");
+            }}
+          />
         ) : view === "new" ? (
           <NewJob
             key={prefillUrl}
@@ -217,7 +235,7 @@ export default function App() {
             onNew={() => setView("new")}
             onDeleted={() => {
               setJob(null);
-              setView("new");
+              setView("home");
               refreshRecent();
             }}
           />

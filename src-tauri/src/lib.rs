@@ -4,6 +4,7 @@ mod captions;
 mod channels;
 mod cta;
 mod download;
+mod home;
 mod jobs;
 mod layout;
 mod llm;
@@ -216,6 +217,14 @@ async fn get_loudness(app: tauri::AppHandle, id: String) -> Result<Vec<f32>, Str
         .map_err(|e| e.to_string())?
 }
 
+/// Projects with clip counts and the latest rendered clips, for Home.
+#[tauri::command]
+async fn get_home(app: tauri::AppHandle, limit: usize) -> Result<home::Home, String> {
+    tauri::async_runtime::spawn_blocking(move || home::load(&app, limit))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// This computer's hardware and the settings "auto" picks for it.
 #[tauri::command]
 async fn system_info() -> Result<system::Info, String> {
@@ -328,6 +337,7 @@ pub fn run() {
             get_loudness,
             system_info,
             redetect_system,
+            get_home,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

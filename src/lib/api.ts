@@ -66,6 +66,22 @@ export interface SystemInfo {
 
 export type Performance = "light" | "balanced" | "max";
 
+/** Home: projects with clip counts, and the latest rendered clips. */
+export interface Home {
+  projects: { job: Job; moments: number; kept: number; rendered: number }[];
+  clips: {
+    jobId: string;
+    jobTitle: string | null;
+    clipId: string;
+    title: string;
+    output: string;
+    durationMs: number;
+    /** ms since 1970. */
+    renderedAt: number;
+  }[];
+  totalRendered: number;
+}
+
 /** Friendly names for ffmpeg's H.264 encoders. */
 export const ENCODER_NAMES: Record<string, string> = {
   h264_videotoolbox: "Apple VideoToolbox",
@@ -319,6 +335,7 @@ export const api = {
   testCloud: () => invoke<string>("test_cloud"),
   /** Loudness in dB for every 0.5 s of the stream. */
   systemInfo: () => invoke<SystemInfo>("system_info"),
+  getHome: (limit: number) => invoke<Home>("get_home", { limit }),
   /** Detect the hardware again (new graphics card or driver). */
   redetectSystem: () => invoke<SystemInfo>("redetect_system"),
   getLoudness: (id: string) => invoke<number[]>("get_loudness", { id }),
