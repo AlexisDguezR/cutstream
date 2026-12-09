@@ -4,7 +4,8 @@
 //! Per clip:
 //! 1. Video: for a VOD link, yt-dlp downloads only `start-5s .. end+5s`
 //!    (measured: 38 s of 1080p60 in 8 s, starting exactly where requested,
-//!    so transcript times line up). A local file is read in place.
+//!    so transcript times line up), kept in `sections/` for re-renders. A
+//!    local file is read in place.
 //! 2. Captions: `captions.rs` writes an ASS file from the transcript (with
 //!    the user's word fixes).
 //! 3. ffmpeg crops/pads to 9:16 (`cropMode`), burns in the captions and
@@ -45,6 +46,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let out_dir = output_dir(app, &settings, job)?;
     let _ = app.asset_protocol_scope().allow_directory(&out_dir, true);
     let work_root = jobs::job_dir(app, &job.id)?.join("render");
+    let sections = jobs::job_dir(app, &job.id)?.join(SECTIONS_DIR);
     let transcript = transcribe::load(app, &job.id)?;
     let words = transcribe::collapse_repeats(transcript.words);
     let layout = jobs::layout_for(app, job);
@@ -85,12 +87,16 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         // 1. The video for this clip, and where the clip starts inside it.
         let (input, offset_ms) = match (&job.source, &job.video_path) {
             (_, Some(video)) => (PathBuf::from(video), clip.start),
-            (Source::Url { url }, None) => {
-                report(0.0, "downloading video");
-                let from = clip.start.saturating_sub(MARGIN_MS);
-                let to = clip.end + MARGIN_MS;
-                (download_section(task, url, from, to, &work)?, clip.start - from)
-            }
+            (Source::Url { url }, None) => match cached_section(&sections, clip.start, clip.end) {
+                Some((path, from)) => (path, clip.start - from),
+                None => {
+                    report(0.0, "downloading video");
+                    let from = clip.start.saturating_sub(MARGIN_MS);
+                    let to = clip.end + MARGIN_MS;
+                    let path = keep_section(download_section(task, url, from, to, &work)?, &sections, from, to)?;
+                    (path, clip.start - from)
+                }
+            },
             (Source::File { .. }, None) => return Err("The source video is missing.".into()),
         };
 
@@ -139,6 +145,32 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     Ok(())
 }
 
+/// Downloaded pieces of a VOD's video, kept so re-rendering (a new layout,
+/// captions, a trim within the margin) doesn't download them again. Named
+/// `<from>-<to>.mp4` in ms. Deleted with the job.
+const SECTIONS_DIR: &str = "sections";
+
+/// A kept piece of video that covers `start..end`, and where it starts.
+fn cached_section(dir: &Path, start: u64, end: u64) -> Option<(PathBuf, u64)> {
+    fs::read_dir(dir).ok()?.flatten().find_map(|e| {
+        let path = e.path();
+        let name = path.file_stem()?.to_str()?.to_string();
+        let (from, to) = name.split_once('-')?;
+        let (from, to) = (from.parse::<u64>().ok()?, to.parse::<u64>().ok()?);
+        (path.extension()? == "mp4" && from <= start && end <= to).then_some((path, from))
+    })
+}
+
+/// Move a finished download into the job's sections folder.
+fn keep_section(downloaded: PathBuf, dir: &Path, from: u64, to: u64) -> Result<PathBuf, String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{from}-{to}.mp4"));
+    fs::rename(&downloaded, &path)
+        .or_else(|_| fs::copy(&downloaded, &path).map(|_| ()))
+        .map_err(|e| format!("Could not keep the clip's video: {e}"))?;
+    Ok(path)
+}
+
 /// Captions plus call to action for one clip.
 fn clip_ass(words: &[transcribe::Word], clip: &Clip, layout: &Layout, style: &captions::CaptionStyle, job: &Job) -> String {
     captions::build(words, clip.start, clip.end, style)
@@ -181,6 +213,10 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
     let work = dir.join(format!("tmp-{at_ms}"));
     let (input, offset_ms) = match (&job.source, &job.video_path) {
         (_, Some(video)) => (PathBuf::from(video), at_ms),
+        (Source::Url { .. }, None) if cached_section(&dir.with_file_name(SECTIONS_DIR), at_ms, at_ms + 1000).is_some() => {
+            let (path, from) = cached_section(&dir.with_file_name(SECTIONS_DIR), at_ms, at_ms + 1000).unwrap();
+            (path, at_ms - from)
+        }
         (Source::Url { url }, None) => {
             fs::create_dir_all(&work).map_err(|e| e.to_string())?;
             let got = download_section(&Task::default(), url, at_ms, at_ms + 3_000, &work);
@@ -299,5 +335,18 @@ mod tests {
     fn formats_seconds_for_ffmpeg() {
         assert_eq!(secs(2_219_410), "2219.410");
         assert_eq!(secs(5_000), "5.000");
+    }
+
+    #[test]
+    fn finds_a_kept_section_that_covers_the_clip() {
+        let dir = std::env::temp_dir().join(format!("clipper-sections-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("95000-140000.mp4"), b"x").unwrap();
+        fs::write(dir.join("notes.txt"), b"x").unwrap();
+        assert_eq!(cached_section(&dir, 100_000, 135_000).map(|(_, f)| f), Some(95_000));
+        // Trimmed past the margin: needs a new download.
+        assert!(cached_section(&dir, 90_000, 135_000).is_none());
+        assert!(cached_section(&dir.join("missing"), 0, 1).is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
