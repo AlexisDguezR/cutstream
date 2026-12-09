@@ -108,6 +108,8 @@ export interface Settings {
   subtitleLanguage: string;
   cropMode: CropMode;
   captionStyle: CaptionStyle;
+  /** The first-run welcome was finished or skipped. */
+  welcomed: boolean;
   /** My channels: canonical channel links. */
   channels: string[];
   /** Saved layout per channel (lowercase name; "" = local files). */

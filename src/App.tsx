@@ -6,6 +6,7 @@ import NewJob from "./views/NewJob";
 import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
 import ChannelsView from "./views/ChannelsView";
+import Welcome from "./views/Welcome";
 import Toaster from "./components/Toaster";
 import "./App.css";
 
@@ -162,6 +163,15 @@ export default function App() {
         {error && <div className="banner error">{error}</div>}
         {!settings ? (
           !error && <p className="muted">Loading…</p>
+        ) : !settings.welcomed ? (
+          <Welcome
+            onDone={(fresh, next) => {
+              setSettings(fresh);
+              setChannelsOpened((n) => n + 1);
+              setPrefillUrl("");
+              setView(next);
+            }}
+          />
         ) : view === "new" ? (
           <NewJob
             key={prefillUrl}

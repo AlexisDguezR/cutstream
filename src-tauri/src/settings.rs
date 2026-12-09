@@ -45,6 +45,8 @@ pub struct Settings {
     /// Layout for new jobs from a channel with no saved layout:
     /// "center" | "blur" ("split" = blur, from older versions).
     pub crop_mode: String,
+    /// The first-run welcome was finished or skipped.
+    pub welcomed: bool,
     /// The user's channels ("My channels"), canonical links.
     pub channels: Vec<String>,
     /// How captions look, for every clip.
@@ -93,6 +95,7 @@ impl Default for Settings {
             layouts: BTreeMap::new(),
             caption_style: CaptionStyle::default(),
             channels: Vec::new(),
+            welcomed: false,
             clip_count: 6,
             min_clip_seconds: 20,
             max_clip_seconds: 60,
