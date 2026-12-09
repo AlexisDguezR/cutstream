@@ -22,7 +22,7 @@ Pipeline (one "job" per video), every step in the Rust backend:
    2. **Local AI** (optional, free): llama.cpp with an open model downloaded on first use, same pattern as whisper. Reads the transcript plus the level-1 scores, picks and titles clips. Nothing leaves the computer.
    3. **Cloud AI** (optional, user's own key): `cloudProvider` = `anthropic` (Claude) or `openai` (any OpenAI-compatible API: OpenAI, Gemini, Groq, OpenRouter, Ollama…). Also gets the level-1 scores. Structured list of clips (start, end, title, reason).
 4. **Review**: the UI shows suggestions; the user edits, drops or adds clips by hand.
-5. **Render**: `ffmpeg` cuts each clip, converts it to 1080×1920 (`cropMode`: `blur` | `center` | `split`) and burns in ASS captions (word-by-word highlight).
+5. **Render**: `ffmpeg` cuts each clip, lays it out at 1080×1920 (`layout.rs`: `blur`, `center`, `stacked`, `circle`, `rounded`; facecam box drawn by the user, saved per job and per channel) and burns in ASS captions (word-by-word highlight). Masks, borders and shadows are drawn once as images in Rust, never per frame in ffmpeg. The editor's CSS preview mirrors `layout.rs` geometry: change both together.
 
 - External tools are separate programs, run with `std::process::Command`. Never link them as libraries. `src-tauri/src/tools.rs` finds them (PATH, then `/opt/homebrew/bin`, `/usr/local/bin`). They'll later ship inside the app as Tauri sidecars, so keep lookup going through `tools::find_binary`.
 - Long steps must run off the main thread and report progress to the UI with Tauri events.

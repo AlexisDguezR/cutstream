@@ -22,6 +22,7 @@ use tauri::{AppHandle, Manager};
 use crate::jobs::{self, Job, JobProgress, Source, Stage};
 use crate::scoring::{self, Clip};
 use crate::tasks::{self, StepError, Task};
+use crate::layout::{self, Layout};
 use crate::{captions, settings, tools, transcribe};
 
 /// Extra video downloaded on each side of a clip (sections start on a
@@ -43,14 +44,14 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
     let work_root = jobs::job_dir(app, &job.id)?.join("render");
     let transcript = transcribe::load(app, &job.id)?;
     let words = transcribe::collapse_repeats(transcript.words);
-    let crop = settings_crop(&job.options.crop_mode);
+    let layout = jobs::layout_for(app, job);
 
     let total = kept.len();
     for (n, &i) in kept.iter().enumerate() {
         task.check()?;
         let clip = clips[i].clone();
         let ass = captions::build(&words, clip.start, clip.end);
-        let key = render_key(&clip, crop, &ass);
+        let key = render_key(&clip, &layout, &ass);
         if clip.rendered_key.as_deref() == Some(key.as_str())
             && clip.output.as_deref().is_some_and(|o| Path::new(o).is_file())
         {
@@ -67,6 +68,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
         let work = work_root.join(&clip.id);
         fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         fs::write(work.join("captions.ass"), &ass).map_err(|e| e.to_string())?;
+        let overlays = layout::prepare(&layout, &work)?;
 
         // 1. The video for this clip, and where the clip starts inside it.
         let (input, offset_ms) = match (&job.source, &job.video_path) {
@@ -91,9 +93,12 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
             .args(["-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1"])
             .args(["-ss", &secs(offset_ms)])
             .arg("-i")
-            .arg(&input)
-            .args(["-t", &secs(duration_ms)])
-            .args(["-filter_complex", &filter(crop)])
+            .arg(&input);
+        for image in &overlays {
+            cmd.args(["-loop", "1", "-i"]).arg(image);
+        }
+        cmd.args(["-t", &secs(duration_ms)])
+            .args(["-filter_complex", &layout::filter(&layout)])
             .args(["-map", "[v]", "-map", "0:a?"])
             .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
             .args(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
@@ -118,32 +123,54 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Hash)]
-enum Crop {
-    Blur,
-    Center,
-}
-
-fn settings_crop(mode: &str) -> Crop {
-    match mode {
-        "center" => Crop::Center,
-        // "split" (facecam + gameplay) needs the facecam position; until
-        // that's set up, use the layout that never cuts anything off.
-        _ => Crop::Blur,
+/// A frame of the stream at `at_ms`, for drawing the facecam box. Cached in
+/// the job's `frames/` folder.
+pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
+    let job = jobs::load(app, id)?;
+    let dir = jobs::job_dir(app, id)?.join("frames");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(format!("{at_ms}.jpg"));
+    if out.is_file() {
+        return Ok(out.to_string_lossy().into_owned());
     }
-}
-
-/// The ffmpeg filter graph for a layout, ending in captions as `[v]`.
-fn filter(crop: Crop) -> String {
-    let fill = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1";
-    match crop {
-        // Whole frame in the middle over a blurred, darkened copy of itself.
-        Crop::Blur => format!(
-            "[0:v]split[a][b];[a]{fill},boxblur=24:3,eq=brightness=-0.12[bg];\
-[b]scale=1080:-2,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,ass=captions.ass[v]"
-        ),
-        Crop::Center => format!("[0:v]{fill},ass=captions.ass[v]"),
+    let ffmpeg = tools::find_binary("ffmpeg").ok_or("FFmpeg is not installed.")?;
+    let work = dir.join(format!("tmp-{at_ms}"));
+    let (input, offset_ms) = match (&job.source, &job.video_path) {
+        (_, Some(video)) => (PathBuf::from(video), at_ms),
+        (Source::Url { url }, None) => {
+            fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+            let got = download_section(&Task::default(), url, at_ms, at_ms + 3_000, &work);
+            match got {
+                Ok(p) => (p, 500),
+                Err(e) => {
+                    let _ = fs::remove_dir_all(&work);
+                    let why = match e {
+                        StepError::Failed(m) => m,
+                        StepError::Cancelled => "cancelled".into(),
+                    };
+                    return Err(format!("Could not get a frame of the video: {why}"));
+                }
+            }
+        }
+        (Source::File { .. }, None) => return Err("The source video is missing.".into()),
+    };
+    let tmp = dir.join(format!("{at_ms}.tmp.jpg"));
+    let result = tools::command(&ffmpeg)
+        .args(["-nostdin", "-y", "-v", "error", "-ss", &secs(offset_ms)])
+        .arg("-i")
+        .arg(&input)
+        .args(["-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", "-f", "image2"])
+        .arg(&tmp)
+        .output();
+    let _ = fs::remove_dir_all(&work);
+    let result = result.map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+    if !result.status.success() || !tmp.is_file() {
+        let _ = fs::remove_file(&tmp);
+        let msg = String::from_utf8_lossy(&result.stderr);
+        return Err(format!("Could not get a frame: {}", msg.lines().last().unwrap_or("unknown error")));
     }
+    fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    Ok(out.to_string_lossy().into_owned())
 }
 
 /// Download just `from..to` (ms) of the VOD's video, up to 1080p.
@@ -199,9 +226,10 @@ fn safe_name(text: &str, max_chars: usize) -> String {
 }
 
 /// Changes when anything that affects the rendered file changes.
-fn render_key(clip: &Clip, crop: Crop, ass: &str) -> String {
+fn render_key(clip: &Clip, layout: &Layout, ass: &str) -> String {
     let mut h = DefaultHasher::new();
-    (clip.start, clip.end, crop, ass).hash(&mut h);
+    let layout = serde_json::to_string(layout).unwrap_or_default();
+    (clip.start, clip.end, layout, ass).hash(&mut h);
     format!("{:016x}", h.finish())
 }
 
@@ -227,12 +255,5 @@ mod tests {
     fn formats_seconds_for_ffmpeg() {
         assert_eq!(secs(2_219_410), "2219.410");
         assert_eq!(secs(5_000), "5.000");
-    }
-
-    #[test]
-    fn split_layout_falls_back_to_blur_for_now() {
-        assert!(matches!(settings_crop("split"), Crop::Blur));
-        assert!(matches!(settings_crop("center"), Crop::Center));
-        assert!(filter(Crop::Blur).ends_with("ass=captions.ass[v]"));
     }
 }

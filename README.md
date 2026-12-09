@@ -88,7 +88,8 @@ src-tauri/           Rust backend (Tauri 2)
 - [ ] Cloud AI picking (Claude, OpenAI-compatible)
 - [x] Clip review screen (play, trim, rename, keep or drop)
 - [x] Render: 9:16 (blurred background or center crop) + word-by-word burned-in captions
-- [ ] Facecam + gameplay layout
+- [x] Layouts: blur, center, stacked facecam, floating cam (circle or rounded square, border, shadow), saved per channel
+- [ ] Call to action ("Follow me on…")
 - [ ] Caption editing and styles
 - [ ] Caption translation
 - [ ] Bundle the tools inside the app (no Homebrew needed), with yt-dlp self-updates

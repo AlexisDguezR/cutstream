@@ -3,6 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip, Job, Transcript } from "../lib/api";
 import { formatTime } from "../lib/format";
+import LayoutEditor from "./LayoutEditor";
 
 interface Props {
   job: Job;
@@ -21,6 +22,7 @@ export default function ReviewView({ job, transcript, onError }: Props) {
   const [position, setPosition] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
+  const flushLayout = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     api.getClips(job.id).then(setClips).catch((e) => onError(String(e)));
@@ -80,6 +82,7 @@ export default function ReviewView({ job, transcript, onError }: Props) {
     window.clearTimeout(saveTimer.current);
     try {
       await api.saveClips(job.id, clips);
+      await flushLayout.current?.();
       await api.renderClips(job.id);
     } catch (e) {
       onError(String(e));
@@ -112,6 +115,9 @@ export default function ReviewView({ job, transcript, onError }: Props) {
   if (!clips) return <p className="muted">Loading moments…</p>;
 
   const kept = clips.filter((c) => c.keep).length;
+  // Frames for the layout editor come from the best moments.
+  const best = [...clips].sort((a, b) => b.score - a.score);
+  const frameTimes = best.slice(0, 8).map((c) => Math.min(c.start + 3000, c.end));
 
   return (
     <>
@@ -135,6 +141,16 @@ export default function ReviewView({ job, transcript, onError }: Props) {
           </p>
         )}
       </section>
+
+      {clips.length > 0 && (
+        <LayoutEditor
+          job={job}
+          frameTimes={frameTimes}
+          caption={best[0]?.title ?? ""}
+          flushRef={flushLayout}
+          onError={onError}
+        />
+      )}
 
       {clips.map((clip, i) => {
         const isPlaying = playing === clip.id;

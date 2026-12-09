@@ -5,6 +5,35 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export type CropMode = "center" | "blur" | "split";
 
+export type LayoutKind = "blur" | "center" | "stacked" | "circle" | "rounded";
+
+/** A rectangle in fractions (0–1) of the stream's frame. */
+export interface CamRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** How a 16:9 frame becomes a 1080×1920 clip (see layout.rs). */
+export interface Layout {
+  kind: LayoutKind;
+  /** The facecam inside the stream's frame. */
+  cam: CamRect;
+  /** Stacked: share of the height for the facecam. */
+  camHeight: number;
+  /** Floating: facecam width as a share of the clip's width. */
+  camSize: number;
+  /** Floating: center of the facecam, in fractions of the clip. */
+  camX: number;
+  camY: number;
+  /** Floating: gameplay behind the facecam. */
+  background: "blur" | "center";
+  border: boolean;
+  borderColor: string;
+  shadow: boolean;
+}
+
 export type PickMode = "free" | "cloud";
 export type Provider = "anthropic" | "openai";
 
@@ -23,6 +52,8 @@ export interface Settings {
   wordFixes: { from: string; to: string }[];
   subtitleLanguage: string;
   cropMode: CropMode;
+  /** Saved layout per channel (lowercase name; "" = local files). */
+  layouts: Record<string, Layout>;
   clipCount: number;
   minClipSeconds: number;
   maxClipSeconds: number;
@@ -84,6 +115,7 @@ export interface Job {
   language: string | null;
   durationMs: number | null;
   wordCount: number | null;
+  layout: Layout | null;
   error: string | null;
 }
 
@@ -177,6 +209,12 @@ export const api = {
   moreClips: (id: string, extra: number) => invoke<Clip[]>("more_clips", { id, extra }),
   /** Render the kept clips in the background. */
   renderClips: (id: string) => invoke<Job>("render_clips", { id }),
+  getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
+  /** `remember` also makes it the default for the job's channel. */
+  saveLayout: (id: string, layout: Layout, remember: boolean) =>
+    invoke<Job>("save_layout", { id, layout, remember }),
+  /** Path to a JPEG of the stream at `at` ms (downloads a few seconds for VOD links). */
+  layoutFrame: (id: string, at: number) => invoke<string>("layout_frame", { id, at }),
 };
 
 export const CLAUDE_MODELS = [
@@ -208,6 +246,6 @@ export const LANGUAGES = [
 
 export const CROP_MODES: { id: CropMode; label: string; hint: string }[] = [
   { id: "blur", label: "Fit + blurred background", hint: "Whole frame visible, nothing cut off" },
-  { id: "center", label: "Center crop", hint: "Fills the screen, sides are cut" },
-  { id: "split", label: "Facecam + gameplay (coming soon)", hint: "Facecam on top, gameplay below. Uses the blurred layout until it's ready." },
+  { id: "center", label: "Center crop", hint: "Fills the screen, sides are cut. Facecam layouts are set up on the review screen." },
+
 ];

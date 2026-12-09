@@ -2,8 +2,11 @@
 //! Anthropic API key (saved in the OS keychain, never on disk in plain text).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+
+use crate::layout::Layout;
 use tauri::{AppHandle, Manager};
 
 const KEYCHAIN_SERVICE: &str = "com.clipper.app";
@@ -38,8 +41,11 @@ pub struct Settings {
     pub word_fixes: Vec<WordFix>,
     /// "auto" = same language as the video, otherwise an ISO code ("en", "es", ...).
     pub subtitle_language: String,
-    /// "center" | "blur" | "split"
+    /// Layout for new jobs from a channel with no saved layout:
+    /// "center" | "blur" ("split" = blur, from older versions).
     pub crop_mode: String,
+    /// Saved layout per channel (lowercase name; "" = local files).
+    pub layouts: BTreeMap<String, Layout>,
     pub clip_count: u32,
     pub min_clip_seconds: u32,
     pub max_clip_seconds: u32,
@@ -79,6 +85,7 @@ impl Default for Settings {
             word_fixes: Vec::new(),
             subtitle_language: "auto".into(),
             crop_mode: "blur".into(),
+            layouts: BTreeMap::new(),
             clip_count: 6,
             min_clip_seconds: 20,
             max_clip_seconds: 60,

@@ -1,0 +1,457 @@
+import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { api, CamRect, Job, Layout, LayoutKind } from "../lib/api";
+
+interface Props {
+  job: Job;
+  /** Times (ms) to take frames from, best moments first. */
+  frameTimes: number[];
+  /** Sample caption shown in the preview. */
+  caption: string;
+  /** Set to a function that saves pending changes (called before rendering). */
+  flushRef: MutableRefObject<(() => Promise<void>) | null>;
+  onError: (msg: string) => void;
+}
+
+const KINDS: { id: LayoutKind; label: string; hint: string }[] = [
+  { id: "blur", label: "Blur", hint: "The whole frame over a blurred copy. Nothing is cut off." },
+  { id: "center", label: "Center", hint: "Fills the screen; the sides are cut off." },
+  { id: "stacked", label: "Stacked", hint: "Your facecam on top, gameplay below." },
+  { id: "circle", label: "Cam circle", hint: "Gameplay with your facecam floating in a circle." },
+  { id: "rounded", label: "Cam square", hint: "Gameplay with your facecam floating in a rounded square." },
+];
+const COLORS = ["#ffffff", "#ffd700", "#ff4d6d", "#9146ff", "#3ccf8e", "#111111"];
+
+// Keep in sync with layout.rs.
+const OUT_W = 1080;
+const OUT_H = 1920;
+const CORNER = 0.16;
+const PREVIEW_W = 252;
+const K = PREVIEW_W / OUT_W;
+const PREVIEW_H = OUT_H * K;
+
+const usesCam = (k: LayoutKind) => k === "stacked" || k === "circle" || k === "rounded";
+const isFloating = (k: LayoutKind) => k === "circle" || k === "rounded";
+const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+/** Width/height the facecam is cropped to in the clip. */
+function camAspect(l: Layout) {
+  return l.kind === "stacked" ? OUT_W / even(OUT_H * l.camHeight) : 1;
+}
+
+/** Reshape the facecam box to `aspect` (in pixels), keeping its center. */
+function fitCam(cam: CamRect, aspect: number, nw: number, nh: number): CamRect {
+  let w = cam.w;
+  let h = (w * nw) / (aspect * nh);
+  if (h > 1) {
+    h = 1;
+    w = (h * aspect * nh) / nw;
+  }
+  if (w > 1) {
+    w = 1;
+    h = (w * nw) / (aspect * nh);
+  }
+  const cx = cam.x + cam.w / 2;
+  const cy = cam.y + cam.h / 2;
+  return { w, h, x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h) };
+}
+
+/** Floating facecam position in clip pixels, as layout.rs computes it. */
+function floatGeometry(l: Layout) {
+  const size = even(OUT_W * l.camSize);
+  const border = l.border ? even(Math.max(6, size / 45)) : 0;
+  const outer = size + 2 * border;
+  const x = clamp(Math.round(l.camX * OUT_W) - outer / 2, 0, OUT_W - outer);
+  const y = clamp(Math.round(l.camY * OUT_H) - outer / 2, 0, OUT_H - outer);
+  return { size, border, outer, x, y };
+}
+
+/** Styles that show `rect` of the frame filling a box, like ffmpeg's scale + crop. */
+function cover(src: string, nw: number, nh: number, rect: CamRect, bw: number, bh: number): CSSProperties {
+  const rw = rect.w * nw;
+  const rh = rect.h * nh;
+  const s = Math.max(bw / rw, bh / rh);
+  return {
+    width: bw,
+    height: bh,
+    backgroundImage: `url("${src}")`,
+    backgroundSize: `${nw * s}px ${nh * s}px`,
+    backgroundPosition: `${-(rect.x * nw * s) - (rw * s - bw) / 2}px ${-(rect.y * nh * s) - (rh * s - bh) / 2}px`,
+  };
+}
+
+const FULL: CamRect = { x: 0, y: 0, w: 1, h: 1 };
+
+export default function LayoutEditor({ job, frameTimes, caption, flushRef, onError }: Props) {
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const [frame, setFrame] = useState<{ src: string; w: number; h: number } | null>(null);
+  const [frameIndex, setFrameIndex] = useState(0);
+  const [loadingFrame, setLoadingFrame] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const pending = useRef<{ timer?: number; save?: () => Promise<void> }>({});
+
+  useEffect(() => {
+    api.getLayout(job.id).then(setLayout).catch((e) => onError(String(e)));
+  }, [job.id]);
+
+  // A frame of the stream, to draw the facecam box on and preview with.
+  useEffect(() => {
+    if (frameTimes.length === 0) return;
+    const at = frameTimes[frameIndex % frameTimes.length];
+    let alive = true;
+    setLoadingFrame(true);
+    api
+      .layoutFrame(job.id, at)
+      .then((path) => {
+        const src = convertFileSrc(path);
+        const img = new Image();
+        img.onload = () => alive && setFrame({ src, w: img.naturalWidth, h: img.naturalHeight });
+        img.onerror = () => alive && onError("Could not load the frame.");
+        img.src = src;
+      })
+      .catch((e) => alive && onError(String(e)))
+      .finally(() => alive && setLoadingFrame(false));
+    return () => {
+      alive = false;
+    };
+  }, [job.id, frameIndex, frameTimes.length > 0]);
+
+  // Save shortly after the last change; rendering flushes it first.
+  useEffect(() => {
+    flushRef.current = async () => {
+      window.clearTimeout(pending.current.timer);
+      const save = pending.current.save;
+      pending.current.save = undefined;
+      if (save) await save();
+    };
+    return () => {
+      flushRef.current = null;
+    };
+  }, [flushRef]);
+
+  function change(patch: Partial<Layout>, keepRemember = remember) {
+    if (!layout) return;
+    const next = { ...layout, ...patch };
+    if (usesCam(next.kind) && frame) next.cam = fitCam(next.cam, camAspect(next), frame.w, frame.h);
+    setLayout(next);
+    pending.current.save = () =>
+      api
+        .saveLayout(job.id, next, keepRemember)
+        .then(() => undefined)
+        .catch((e) => onError(String(e)));
+    window.clearTimeout(pending.current.timer);
+    pending.current.timer = window.setTimeout(() => flushRef.current?.(), 400);
+  }
+
+  // Fit the box to the layout's shape once the frame size is known.
+  useEffect(() => {
+    if (layout && frame && usesCam(layout.kind)) {
+      const fitted = fitCam(layout.cam, camAspect(layout), frame.w, frame.h);
+      if (Math.abs(fitted.h - layout.cam.h) > 0.002 || Math.abs(fitted.w - layout.cam.w) > 0.002) {
+        setLayout({ ...layout, cam: fitted });
+      }
+    }
+  }, [frame?.w, frame?.h, layout?.kind]);
+
+  if (!layout) return null;
+  const kind = KINDS.find((k) => k.id === layout.kind) ?? KINDS[0];
+  const who = job.channel ? `every stream from ${job.channel}` : "every local video";
+
+  return (
+    <section className="card layout-card">
+      <div className="row spread">
+        <h2>Layout</h2>
+        <span className="hint">Applies to every clip. Changing it re-renders clips that were already made.</span>
+      </div>
+
+      <div className="segmented layout-kinds" role="radiogroup" aria-label="Layout">
+        {KINDS.map((k) => (
+          <button
+            key={k.id}
+            role="radio"
+            aria-checked={layout.kind === k.id}
+            className={layout.kind === k.id ? "active" : ""}
+            onClick={() => change({ kind: k.id })}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint">{kind.hint}</p>
+
+      <div className="layout-body">
+        <div className="layout-source">
+          {frame ? (
+            usesCam(layout.kind) ? (
+              <CamPicker
+                frame={frame}
+                cam={layout.cam}
+                aspect={camAspect(layout)}
+                onChange={(cam) => change({ cam })}
+              />
+            ) : (
+              <img className="layout-frame" src={frame.src} alt="A frame of the stream" />
+            )
+          ) : (
+            <div className="layout-frame placeholder">
+              {loadingFrame ? "Getting a frame from the stream…" : "No frame yet"}
+            </div>
+          )}
+          <div className="row spread">
+            <span className="hint">
+              {usesCam(layout.kind)
+                ? "Drag the box over your facecam; pull the corner to resize."
+                : "Pick Stacked or a cam layout to place your facecam."}
+            </span>
+            <button
+              className="link-btn"
+              disabled={loadingFrame || frameTimes.length < 2}
+              onClick={() => setFrameIndex((i) => i + 1)}
+            >
+              {loadingFrame && frame ? "Loading…" : "Another frame"}
+            </button>
+          </div>
+
+          {layout.kind === "stacked" && (
+            <label>
+              <span>Facecam height · {Math.round(layout.camHeight * 100)}%</span>
+              <input
+                type="range"
+                min={20}
+                max={60}
+                value={Math.round(layout.camHeight * 100)}
+                onChange={(e) => change({ camHeight: Number(e.target.value) / 100 })}
+              />
+            </label>
+          )}
+
+          {isFloating(layout.kind) && (
+            <div className="layout-options">
+              <label>
+                <span>Facecam size · {Math.round(layout.camSize * 100)}%</span>
+                <input
+                  type="range"
+                  min={15}
+                  max={80}
+                  value={Math.round(layout.camSize * 100)}
+                  onChange={(e) => change({ camSize: Number(e.target.value) / 100 })}
+                />
+              </label>
+              <div className="field">
+                <span>Gameplay</span>
+                <div className="segmented">
+                  <button
+                    className={layout.background === "blur" ? "active" : ""}
+                    onClick={() => change({ background: "blur" })}
+                  >
+                    Whole, blurred around
+                  </button>
+                  <button
+                    className={layout.background === "center" ? "active" : ""}
+                    onClick={() => change({ background: "center" })}
+                  >
+                    Fill the screen
+                  </button>
+                </div>
+              </div>
+              <div className="layout-toggles">
+                <label className="check">
+                  <input type="checkbox" checked={layout.border} onChange={(e) => change({ border: e.target.checked })} />
+                  Border
+                </label>
+                {layout.border && (
+                  <div className="swatches" role="radiogroup" aria-label="Border color">
+                    {COLORS.map((c) => (
+                      <button
+                        key={c}
+                        role="radio"
+                        aria-checked={layout.borderColor.toLowerCase() === c}
+                        aria-label={c}
+                        className={`swatch ${layout.borderColor.toLowerCase() === c ? "active" : ""}`}
+                        style={{ background: c }}
+                        onClick={() => change({ borderColor: c })}
+                      />
+                    ))}
+                  </div>
+                )}
+                <label className="check">
+                  <input type="checkbox" checked={layout.shadow} onChange={(e) => change({ shadow: e.target.checked })} />
+                  Drop shadow
+                </label>
+              </div>
+              <span className="hint">Drag the facecam in the preview to move it.</span>
+            </div>
+          )}
+
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => {
+                setRemember(e.target.checked);
+                change({}, e.target.checked);
+              }}
+            />
+            Use this layout for {who}
+          </label>
+        </div>
+
+        <Preview layout={layout} frame={frame} caption={caption} onMove={(camX, camY) => change({ camX, camY })} />
+      </div>
+    </section>
+  );
+}
+
+/** The frame with a draggable, resizable box over the facecam. */
+function CamPicker({
+  frame,
+  cam,
+  aspect,
+  onChange,
+}: {
+  frame: { src: string; w: number; h: number };
+  cam: CamRect;
+  aspect: number;
+  onChange: (cam: CamRect) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ mode: "move" | "resize"; px: number; py: number; cam: CamRect } | null>(null);
+
+  function down(e: PointerEvent, mode: "move" | "resize") {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.target as Element).setPointerCapture(e.pointerId);
+    drag.current = { mode, px: e.clientX, py: e.clientY, cam };
+  }
+
+  function move(e: PointerEvent) {
+    const d = drag.current;
+    const rect = box.current?.getBoundingClientRect();
+    if (!d || !rect) return;
+    const dx = (e.clientX - d.px) / rect.width;
+    const dy = (e.clientY - d.py) / rect.height;
+    if (d.mode === "move") {
+      onChange({ ...d.cam, x: clamp(d.cam.x + dx, 0, 1 - d.cam.w), y: clamp(d.cam.y + dy, 0, 1 - d.cam.h) });
+    } else {
+      // Width follows the pointer; height follows the shape.
+      const ratio = frame.w / (aspect * frame.h);
+      const maxW = Math.min(1 - d.cam.x, (1 - d.cam.y) / ratio);
+      const w = clamp(d.cam.w + dx, 0.04, maxW);
+      onChange({ ...d.cam, w, h: w * ratio });
+    }
+  }
+
+  const up = () => (drag.current = null);
+
+  return (
+    <div className="cam-picker" ref={box} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <img className="layout-frame" src={frame.src} alt="A frame of the stream" draggable={false} />
+      <div
+        className="cam-box"
+        style={{ left: `${cam.x * 100}%`, top: `${cam.y * 100}%`, width: `${cam.w * 100}%`, height: `${cam.h * 100}%` }}
+        onPointerDown={(e) => down(e, "move")}
+      >
+        <span className="cam-label">Facecam</span>
+        <div className="cam-handle" onPointerDown={(e) => down(e, "resize")} aria-label="Resize" />
+      </div>
+    </div>
+  );
+}
+
+/** A 9:16 preview built from the frame with CSS, matching the ffmpeg render. */
+function Preview({
+  layout,
+  frame,
+  caption,
+  onMove,
+}: {
+  layout: Layout;
+  frame: { src: string; w: number; h: number } | null;
+  caption: string;
+  onMove: (camX: number, camY: number) => void;
+}) {
+  const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  if (!frame) return <div className="layout-preview placeholder" style={{ width: PREVIEW_W, height: PREVIEW_H }} />;
+
+  const { src, w: nw, h: nh } = frame;
+  const fullFill = cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H);
+  const blurred = (
+    <>
+      <div className="pv-layer pv-blur" style={fullFill} />
+      <div
+        className="pv-layer"
+        style={{ ...cover(src, nw, nh, FULL, PREVIEW_W, (PREVIEW_W * nh) / nw), top: (PREVIEW_H - (PREVIEW_W * nh) / nw) / 2 }}
+      />
+    </>
+  );
+
+  let content;
+  if (layout.kind === "center") {
+    content = <div className="pv-layer" style={fullFill} />;
+  } else if (layout.kind === "stacked") {
+    const camH = even(OUT_H * layout.camHeight) * K;
+    content = (
+      <>
+        <div className="pv-layer" style={cover(src, nw, nh, layout.cam, PREVIEW_W, camH)} />
+        <div className="pv-layer" style={{ ...cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H - camH), top: camH }} />
+      </>
+    );
+  } else if (isFloating(layout.kind)) {
+    const g = floatGeometry(layout);
+    const radius = layout.kind === "circle" ? "50%" : `${g.outer * CORNER * K}px`;
+    const innerRadius = layout.kind === "circle" ? "50%" : `${Math.max(g.outer * CORNER - g.border, 0) * K}px`;
+    content = (
+      <>
+        {layout.background === "center" ? <div className="pv-layer" style={fullFill} /> : blurred}
+        <div
+          className="pv-cam"
+          style={{
+            left: g.x * K,
+            top: g.y * K,
+            width: g.outer * K,
+            height: g.outer * K,
+            padding: g.border * K,
+            borderRadius: radius,
+            background: layout.border ? layout.borderColor : "transparent",
+            boxShadow: layout.shadow ? `0 ${14 * K}px ${30 * K}px rgba(0,0,0,0.55)` : "none",
+          }}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { px: e.clientX, py: e.clientY, x: layout.camX, y: layout.camY };
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d) return;
+            onMove(clamp(d.x + (e.clientX - d.px) / PREVIEW_W, 0, 1), clamp(d.y + (e.clientY - d.py) / PREVIEW_H, 0, 1));
+          }}
+          onPointerUp={() => (drag.current = null)}
+          onPointerCancel={() => (drag.current = null)}
+        >
+          <div
+            style={{ ...cover(src, nw, nh, layout.cam, g.size * K, g.size * K), borderRadius: innerRadius }}
+          />
+        </div>
+      </>
+    );
+  } else {
+    content = blurred;
+  }
+
+  const words = caption.toUpperCase().split(/\s+/).filter(Boolean).slice(0, 3);
+  return (
+    <div className="layout-preview" style={{ width: PREVIEW_W, height: PREVIEW_H }} aria-label="Preview">
+      {content}
+      {words.length > 0 && (
+        <div className="pv-caption" style={{ bottom: 520 * K, fontSize: 86 * K }}>
+          {words.map((w, i) => (
+            <span key={i} className={i === 1 || words.length === 1 ? "hl" : ""}>
+              {w}{" "}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

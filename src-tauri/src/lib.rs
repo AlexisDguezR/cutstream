@@ -1,6 +1,7 @@
 mod captions;
 mod download;
 mod jobs;
+mod layout;
 mod models;
 mod render;
 mod scoring;
@@ -147,6 +148,26 @@ fn render_clips(app: tauri::AppHandle, id: String) -> Result<Job, String> {
     jobs::render(&app, &id)
 }
 
+/// The layout this job's clips are rendered with.
+#[tauri::command]
+fn get_layout(app: tauri::AppHandle, id: String) -> Result<layout::Layout, String> {
+    Ok(jobs::layout_for(&app, &jobs::load(&app, &id)?))
+}
+
+/// Save the job's layout; `remember` makes it the channel's default too.
+#[tauri::command]
+fn save_layout(app: tauri::AppHandle, id: String, layout: layout::Layout, remember: bool) -> Result<Job, String> {
+    jobs::save_layout(&app, &id, layout, remember)
+}
+
+/// A frame of the stream (path to a JPEG), for drawing the facecam box.
+#[tauri::command]
+async fn layout_frame(app: tauri::AppHandle, id: String, at: u64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || render::frame(&app, &id, at))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Suggest `extra` more moments, keeping the existing ones and their edits.
 #[tauri::command]
 async fn more_clips(app: tauri::AppHandle, id: String, extra: usize) -> Result<Vec<Clip>, String> {
@@ -187,6 +208,9 @@ pub fn run() {
             save_clips,
             more_clips,
             render_clips,
+            get_layout,
+            save_layout,
+            layout_frame,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

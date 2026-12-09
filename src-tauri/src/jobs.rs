@@ -24,7 +24,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::tasks::{StepError, Task, Tasks};
-use crate::{download, render, scoring, transcribe};
+use crate::layout::Layout;
+use crate::{download, render, scoring, settings, transcribe};
 
 /// Emitted with a `Job` whenever its status or fields change.
 pub const EVENT_JOB_UPDATED: &str = "job-updated";
@@ -107,6 +108,10 @@ pub struct Job {
     pub duration_ms: Option<u64>,
     #[serde(default)]
     pub word_count: Option<usize>,
+    /// How clips are laid out; `None` until the user picks one (then the
+    /// channel's saved layout, or the crop mode, applies: see `layout_for`).
+    #[serde(default)]
+    pub layout: Option<Layout>,
     pub error: Option<String>,
 }
 
@@ -311,6 +316,40 @@ pub fn list(app: &AppHandle) -> Result<Vec<Job>, String> {
 /// cut on demand and cached in `previews/`. The webview can't reliably seek
 /// inside a several-hundred-MB file served from disk, but a clip-sized file
 /// plays at once; it also works for local videos in any codec.
+/// Key for a channel's saved layout; local files share "".
+fn channel_key(job: &Job) -> String {
+    job.channel.as_deref().unwrap_or("").trim().to_lowercase()
+}
+
+/// The layout clips of this job are rendered with.
+pub fn layout_for(app: &AppHandle, job: &Job) -> Layout {
+    if let Some(l) = &job.layout {
+        return l.clone().sanitized();
+    }
+    let settings = settings::load(app).unwrap_or_default();
+    match settings.layouts.get(&channel_key(job)) {
+        Some(l) => l.clone().sanitized(),
+        None => Layout::from_crop_mode(&job.options.crop_mode),
+    }
+}
+
+/// Save the job's layout and, with `remember`, make it the channel's default.
+pub fn save_layout(app: &AppHandle, id: &str, layout: Layout, remember: bool) -> Result<Job, String> {
+    if app.state::<Tasks>().is_running(id) {
+        return Err("Wait for this job to finish before changing its layout.".into());
+    }
+    let layout = layout.sanitized();
+    let mut job = load(app, id)?;
+    if remember {
+        let mut s = settings::load(app)?;
+        s.layouts.insert(channel_key(&job), layout.clone());
+        settings::save(app, &s)?;
+    }
+    job.layout = Some(layout);
+    publish(app, &job);
+    Ok(job)
+}
+
 pub fn clip_preview(app: &AppHandle, id: &str, start: u64, end: u64) -> Result<String, String> {
     let job = load(app, id)?;
     let input = job
@@ -403,6 +442,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
         language: None,
         duration_ms: None,
         word_count: None,
+        layout: None,
         error: None,
     };
     match source {
