@@ -229,7 +229,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                     (current.detail ? ` · ${current.detail}` : "")
                   : "Connecting…"
                 : stage === "prepare"
-                  ? "Converting the audio for transcription…"
+                  ? (current?.detail ? `${current.detail}…` : "Converting the audio for transcription…")
                   : stage === "speech"
                     ? "Scanning the whole video for speech before transcribing."
                   : stage === "analyze"

@@ -46,6 +46,9 @@ pub struct Transcript {
 
 /// Transcribe the job's source into `transcript.json`; sets the job's
 /// language, duration and word count.
+/// Memory whisper needs with the default model, for running side by side.
+const TRANSCRIBE_GB: f64 = 2.0;
+
 pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError> {
     let input = job
         .audio_path
@@ -63,10 +66,17 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     let model = models::whisper(app, task, &job.id, &settings.whisper_model)?;
     let vad = models::vad(app, task, &job.id)?;
 
+    // Waits if other heavy steps leave too little memory (tasks::heavy).
+    let _heavy = tasks::heavy(task, TRANSCRIBE_GB, || {
+        let mut p = JobProgress::new(&job.id, Stage::Prepare);
+        p.detail = Some("Waiting for memory: another job is using it".into());
+        p.emit(app);
+    })?;
+
     // 2. 16 kHz mono 16-bit WAV, the format whisper.cpp reads.
     JobProgress::new(&job.id, Stage::Prepare).emit(app);
     let wav = dir.join("audio.wav");
-    let mut cmd = tools::command(&ffmpeg);
+    let mut cmd = tools::heavy_command(&ffmpeg);
     cmd.args(["-nostdin", "-y", "-v", "error", "-i"])
         .arg(&input)
         .args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
@@ -81,8 +91,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
 
     // 3. whisper.cpp
     let out_base = dir.join("whisper");
-    let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4);
-    let mut cmd = tools::command(&whisper);
+    // Leave two cores for the rest of the computer.
+    let threads = std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(2, 8)).unwrap_or(4);
+    let mut cmd = tools::heavy_command(&whisper);
     cmd.arg("-m").arg(&model)
         .arg("-f").arg(&wav)
         .args(["-l", "auto"])

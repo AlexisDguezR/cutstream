@@ -12,6 +12,7 @@ mod platforms;
 mod render;
 mod scoring;
 mod settings;
+mod system;
 mod tasks;
 mod transcribe;
 mod tools;
@@ -214,6 +215,12 @@ async fn get_loudness(app: tauri::AppHandle, id: String) -> Result<Vec<f32>, Str
         .map_err(|e| e.to_string())?
 }
 
+/// This computer's memory and cores, for warnings on modest machines.
+#[tauri::command]
+fn system_info() -> system::Info {
+    system::info()
+}
+
 /// Check the cloud AI settings with a tiny request.
 #[tauri::command]
 async fn test_cloud(app: tauri::AppHandle) -> Result<String, String> {
@@ -299,6 +306,7 @@ pub fn run() {
             ai_pick,
             test_cloud,
             get_loudness,
+            system_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

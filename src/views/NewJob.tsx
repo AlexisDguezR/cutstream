@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "../lib/toast";
 import LatestStreams from "./LatestStreams";
-import { api, JobStatus, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
+import { api, JobStatus, SystemInfo, Job, Settings, LANGUAGES, CROP_MODES } from "../lib/api";
 
 interface Props {
   /** A link to start with (from My channels). */
@@ -84,6 +84,13 @@ export default function NewJob({
     }
   }
 
+  // A note for modest machines (shown until dismissed, once per run).
+  const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [hideNote, setHideNote] = useState(() => sessionStorage.getItem("hide-system-note") === "1");
+  useEffect(() => {
+    api.systemInfo().then(setSystem).catch(() => {});
+  }, []);
+
   const languageLabel = LANGUAGES.find((l) => l.id === language)?.label ?? language;
   const summary = `${clipCount} clip${clipCount === 1 ? "" : "s"} · ${minLen}–${maxLen} s · captions: ${languageLabel.toLowerCase()}`;
   const canStart = hasSource && lengthsValid && !starting;
@@ -102,6 +109,26 @@ export default function NewJob({
         <div className="banner warn">
           Cloud AI is selected but has no API key. Add one, or switch to free picking.{" "}
           <button className="link" onClick={onOpenSettings}>Open settings</button>
+        </div>
+      )}
+
+      {system && system.level !== "ok" && !hideNote && (
+        <div className="system-note" role="note">
+          <span>
+            {system.level === "low"
+              ? `This computer (${Math.round(system.memoryGb)} GB of memory, ${system.cores} cores) is on the slow side for transcribing and AI. Clipper works, but your computer may lag during those steps: avoid gaming or streaming while it runs.`
+              : `With ${Math.round(system.memoryGb)} GB of memory, Clipper runs heavy steps side by side only when there's room, so some jobs may wait their turn. Closing big apps (games, browsers with many tabs) helps, especially with Local AI.`}
+          </span>
+          <button
+            className="toast-close"
+            aria-label="Dismiss"
+            onClick={() => {
+              sessionStorage.setItem("hide-system-note", "1");
+              setHideNote(true);
+            }}
+          >
+            ×
+          </button>
         </div>
       )}
 

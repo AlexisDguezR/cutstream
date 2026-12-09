@@ -469,3 +469,6 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .latest-go { font-size: 12.5px; font-weight: 600; color: var(--accent-2); }
 .latest-row.pickable:hover .latest-go { color: var(--text); }
 .latest-row[aria-disabled] { opacity: 0.6; }
+
+.system-note { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--muted); background: var(--panel); border: 1px solid var(--border); }
+.system-note span { flex: 1; }

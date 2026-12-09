@@ -26,6 +26,7 @@ Pipeline (one "job" per video), every step in the Rust backend:
 
 - External tools are separate programs, run with `std::process::Command`. Never link them as libraries. `src-tauri/src/tools.rs` finds them (PATH, then `/opt/homebrew/bin`, `/usr/local/bin`). They'll later ship inside the app as Tauri sidecars, so keep lookup going through `tools::find_binary`.
 - Long steps must run off the main thread and report progress to the UI with Tauri events.
+- Heavy steps (whisper, the local AI model, video encoding) start through `tasks::heavy(task, need_gb, ..)`: they run side by side only while free memory allows (the computer restarted from whisper + the AI model at once on 8 GB), and their programs start with `tools::heavy_command` (lower priority: `nice` on Unix, below-normal on Windows) so the computer stays responsive. Downloads don't count as heavy.
 - Frontend ↔ backend goes only through `#[tauri::command]` functions registered in `src-tauri/src/lib.rs`, wrapped and typed in `src/lib/api.ts`. Rust structs use `#[serde(rename_all = "camelCase")]`; keep the TS interfaces in sync when changing them.
 
 ## Rules

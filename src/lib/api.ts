@@ -50,6 +50,14 @@ export interface ChannelFeed {
   tab: string | null;
 }
 
+export interface SystemInfo {
+  memoryGb: number;
+  cores: number;
+  appleSilicon: boolean;
+  /** "ok", "tight" (keep big apps closed during heavy steps) or "low". */
+  level: "ok" | "tight" | "low";
+}
+
 export type CtaMode = "bar" | "start" | "end";
 
 /** "Follow me on…" drawn on the clip (see cta.rs). */
@@ -287,6 +295,7 @@ export const api = {
   /** Tiny request with the saved cloud settings; resolves to a success message. */
   testCloud: () => invoke<string>("test_cloud"),
   /** Loudness in dB for every 0.5 s of the stream. */
+  systemInfo: () => invoke<SystemInfo>("system_info"),
   getLoudness: (id: string) => invoke<number[]>("get_loudness", { id }),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */

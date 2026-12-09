@@ -156,7 +156,7 @@ ametadata=print:key=lavfi.astats.Overall.RMS_level:file={raw_escaped}"
 
     let mut progress = JobProgress::new(&job.id, Stage::Analyze);
     progress.emit(app);
-    let mut cmd = tools::command(&ffmpeg);
+    let mut cmd = tools::heavy_command(&ffmpeg);
     cmd.args(["-nostdin", "-v", "error", "-nostats", "-progress", "pipe:1", "-i"])
         .arg(input)
         .args(["-vn", "-af", &filter, "-f", "null", "-"]);

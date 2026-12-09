@@ -123,6 +123,32 @@ pub fn command(path: &Path) -> Command {
     cmd
 }
 
+/// A `Command` for heavy work (whisper, ffmpeg encoding, the AI model) at
+/// lower priority, so the computer stays responsive: other apps get the
+/// processor first, the work uses what's left. Unix runs it through `nice`
+/// (which replaces itself with the program, so killing it still works);
+/// Windows uses the below-normal priority class.
+pub fn heavy_command(path: &Path) -> Command {
+    #[cfg(unix)]
+    {
+        if let Some(nice) = ["/usr/bin/nice", "/bin/nice"].iter().map(Path::new).find(|p| p.is_file()) {
+            let mut cmd = Command::new(nice);
+            cmd.args(["-n", "10"]).arg(path);
+            return cmd;
+        }
+        command(path)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        let mut cmd = Command::new(path);
+        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+        cmd
+    }
+}
+
 fn read_version(path: &Path, args: &[&str]) -> Option<String> {
     let out = command(path).args(args).output().ok()?;
     let text = if out.stdout.is_empty() { out.stderr } else { out.stdout };

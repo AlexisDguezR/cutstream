@@ -100,13 +100,14 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             (Source::File { .. }, None) => return Err("The source video is missing.".into()),
         };
 
-        // 2. Vertical video with captions.
+        // 2. Vertical video with captions, one heavy step at a time.
+        let _heavy = tasks::heavy(task, 1.0, || report(0.05, "waiting for memory: another job is using it"))?;
         report(0.05, "rendering");
         let name = format!("{:02} - {}.mp4", number(&clip.id), safe_name(&clip.title, 70));
         let output = out_dir.join(&name);
         let tmp = work.join("output.mp4");
         let duration_ms = clip.end - clip.start;
-        let mut cmd = tools::command(&ffmpeg);
+        let mut cmd = tools::heavy_command(&ffmpeg);
         cmd.current_dir(&work) // so the ass filter gets a plain relative path
             .args(["-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1"])
             .args(["-ss", &secs(offset_ms)])

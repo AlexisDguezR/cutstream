@@ -68,6 +68,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<()
             let server = tools::find_binary("llama-server")
                 .ok_or("Local AI needs llama.cpp. Install it with: brew install llama.cpp")?;
             let model = models::llm(app, task, &job.id)?;
+            // The 2.5 GB model plus its 8k context: ~4 GB.
+            let _heavy = crate::tasks::heavy(task, 4.0, || report("Waiting for memory: another job is using it"))?;
             report("Starting the AI model");
             let dir = jobs::job_dir(app, &job.id)?;
             let port = free_port()?;
@@ -350,7 +352,7 @@ impl<'a> Server<'a> {
     fn start(task: &'a Task, bin: &Path, model: &Path, port: u16, log: &Path) -> Result<Self, StepError> {
         let log_file = File::create(log).map_err(|e| e.to_string())?;
         let err_file = log_file.try_clone().map_err(|e| e.to_string())?;
-        let child = tools::command(bin)
+        let child = tools::heavy_command(bin)
             .arg("-m")
             .arg(model)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])

@@ -116,6 +116,77 @@ impl Tasks {
     }
 }
 
+/// Heavy steps (transcribing, the local AI model, encoding video) run side
+/// by side only while memory allows. Two at once on an 8 GB machine
+/// (whisper ~2 GB + the AI model ~4 GB, plus other apps) ran out of memory
+/// and restarted the computer. Downloads don't take part.
+static RUNNING: Mutex<Vec<(u64, f64)>> = Mutex::new(Vec::new());
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Room left for the system and the user's own apps.
+const KEEP_FREE_GB: f64 = 3.0;
+/// Extra free memory a step must see before it starts beside others.
+const MARGIN_GB: f64 = 1.0;
+
+/// A heavy step's place; frees it when dropped.
+pub struct HeavySlot(u64);
+
+impl Drop for HeavySlot {
+    fn drop(&mut self) {
+        RUNNING.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, _)| *id != self.0);
+    }
+}
+
+/// Whether a step needing `need_gb` can start now.
+fn admit(running: &[(u64, f64)], need_gb: f64, total_gb: f64, available_gb: f64) -> bool {
+    // Alone, a step always runs: waiting could never help it.
+    if running.is_empty() {
+        return true;
+    }
+    let reserved: f64 = running.iter().map(|(_, gb)| gb).sum();
+    reserved + need_gb <= total_gb - KEEP_FREE_GB && available_gb >= need_gb + MARGIN_GB
+}
+
+/// Wait until a step needing about `need_gb` of memory can run. `on_wait`
+/// is called once if it has to wait. Cancelling while waiting works.
+pub fn heavy(task: &Task, need_gb: f64, on_wait: impl FnOnce()) -> Result<HeavySlot, StepError> {
+    let mut on_wait = Some(on_wait);
+    loop {
+        task.check()?;
+        {
+            let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+            let (total, available) = crate::system::memory_gb();
+            if admit(&running, need_gb, total, available) {
+                let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+                running.push((id, need_gb));
+                return Ok(HeavySlot(id));
+            }
+        }
+        if let Some(f) = on_wait.take() {
+            f();
+        }
+        std::thread::sleep(Duration::from_millis(1000));
+    }
+}
+
+#[cfg(test)]
+mod heavy_tests {
+    use super::admit;
+
+    #[test]
+    fn runs_side_by_side_only_while_memory_allows() {
+        // Alone: always.
+        assert!(admit(&[], 4.0, 8.0, 0.5));
+        // 8 GB Mac: two transcriptions fit, transcription + local AI doesn't.
+        assert!(admit(&[(1, 2.0)], 2.0, 8.0, 4.0));
+        assert!(!admit(&[(1, 2.0)], 4.0, 8.0, 6.0));
+        // Fits the budget, but other apps already took the memory.
+        assert!(!admit(&[(1, 2.0)], 2.0, 8.0, 2.5));
+        // 32 GB: plenty of room for all three.
+        assert!(admit(&[(1, 2.0), (2, 4.0)], 1.0, 32.0, 20.0));
+    }
+}
+
 /// Run `cmd` to completion, calling `on_line` for every line it writes to
 /// stdout or stderr. Killed promptly if the task is cancelled.
 pub fn run(
