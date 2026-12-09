@@ -123,25 +123,40 @@ pub fn command(path: &Path) -> Command {
     cmd
 }
 
-/// "Keep my computer fast" (Settings → Performance), set at startup and
-/// whenever settings are saved.
-static LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Performance mode in use (Settings → Performance, "auto" resolved):
+/// 0 balanced, 1 light ("Keep my computer fast"), 2 max. Set at startup
+/// and whenever settings are saved.
+static MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-pub fn set_light(on: bool) {
-    LIGHT.store(on, std::sync::atomic::Ordering::Relaxed);
+pub fn set_performance(mode: &str) {
+    let m = match mode {
+        "light" => 1,
+        "max" => 2,
+        _ => 0,
+    };
+    MODE.store(m, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Heavy steps should stay small: 2 cores, one at a time, lowest priority.
 pub fn light() -> bool {
-    LIGHT.load(std::sync::atomic::Ordering::Relaxed)
+    MODE.load(std::sync::atomic::Ordering::Relaxed) == 1
 }
 
-/// Cores a heavy program may use: all but two, or two in light mode.
+fn max_speed() -> bool {
+    MODE.load(std::sync::atomic::Ordering::Relaxed) == 2
+}
+
+/// Cores a heavy program may use: two in light mode, all but two when
+/// balanced, all of them at max speed.
 pub fn heavy_threads() -> usize {
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     if light() {
-        return 2;
+        2
+    } else if max_speed() {
+        cores.clamp(2, 16)
+    } else {
+        cores.saturating_sub(2).clamp(2, 12)
     }
-    std::thread::available_parallelism().map(|n| n.get().saturating_sub(2).clamp(2, 8)).unwrap_or(4)
 }
 
 /// A `Command` for heavy work (whisper, ffmpeg encoding, the AI model) at
@@ -154,7 +169,11 @@ pub fn heavy_command(path: &Path) -> Command {
     {
         if let Some(nice) = ["/usr/bin/nice", "/bin/nice"].iter().map(Path::new).find(|p| p.is_file()) {
             let mut cmd = Command::new(nice);
-            // 19 is the lowest priority: only spare processor time.
+            // 19 is the lowest priority: only spare processor time. Max
+            // speed runs at normal priority.
+            if max_speed() {
+                return command(path);
+            }
             cmd.args(["-n", if light() { "19" } else { "10" }]).arg(path);
             return cmd;
         }
@@ -166,7 +185,14 @@ pub fn heavy_command(path: &Path) -> Command {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
         const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
-        let priority = if light() { IDLE_PRIORITY_CLASS } else { BELOW_NORMAL_PRIORITY_CLASS };
+        const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+        let priority = if light() {
+            IDLE_PRIORITY_CLASS
+        } else if max_speed() {
+            NORMAL_PRIORITY_CLASS
+        } else {
+            BELOW_NORMAL_PRIORITY_CLASS
+        };
         let mut cmd = Command::new(path);
         cmd.creation_flags(CREATE_NO_WINDOW | priority);
         cmd

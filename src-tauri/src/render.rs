@@ -51,6 +51,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let words = transcribe::collapse_repeats(transcript.words);
     let layout = jobs::layout_for(app, job);
     let style = settings.caption_style.clone().sanitized();
+    let encoder = crate::system::effective(&settings).encoder;
 
     // Files are numbered by position among all kept clips, so rendering
     // one clip doesn't renumber it.
@@ -107,31 +108,45 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let output = out_dir.join(&name);
         let tmp = work.join("output.mp4");
         let duration_ms = clip.end - clip.start;
-        let mut cmd = tools::heavy_command(&ffmpeg);
-        cmd.current_dir(&work) // so the ass filter gets a plain relative path
-            .args(["-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1"])
-            .args(["-ss", &secs(offset_ms)])
-            .arg("-i")
-            .arg(&input);
-        for image in &overlays {
-            cmd.args(["-loop", "1", "-i"]).arg(image);
+        // Hardware encoding when it works here; if it fails on this clip
+        // (a driver hiccup), the clip is encoded again in software.
+        let mut encoders = vec![encoder.clone()];
+        if encoder != "libx264" {
+            encoders.push("libx264".into());
         }
-        cmd.args(["-t", &secs(duration_ms)])
-            .args(["-filter_complex", &layout::filter(&layout)])
-            .args(["-map", "[v]", "-map", "0:a?"])
-            .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
-            .args(["-threads", &tools::heavy_threads().to_string()])
-            .args(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
-            .arg(&tmp);
-        let mut last_error = None;
-        tasks::run(task, cmd, "ffmpeg", |line| {
-            if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<u64>().ok()) {
-                report(0.05 + 0.95 * (us as f64 / 1000.0 / duration_ms as f64).min(1.0), "rendering");
-            } else if !line.contains('=') {
-                last_error = Some(line.to_string());
+        let mut result = Ok(());
+        for enc in &encoders {
+            let mut cmd = tools::heavy_command(&ffmpeg);
+            cmd.current_dir(&work) // so the ass filter gets a plain relative path
+                .args(["-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1"])
+                .args(["-ss", &secs(offset_ms)])
+                .arg("-i")
+                .arg(&input);
+            for image in &overlays {
+                cmd.args(["-loop", "1", "-i"]).arg(image);
             }
-        })
-        .map_err(|e| e.with_detail(last_error.map(|l| format!("Could not render \"{}\": {l}", clip.title))))?;
+            cmd.args(["-t", &secs(duration_ms)])
+                .args(["-filter_complex", &layout::filter(&layout)])
+                .args(["-map", "[v]", "-map", "0:a?"])
+                .args(crate::system::encoder_args(enc, tools::heavy_threads()))
+                .args(["-pix_fmt", "yuv420p"])
+                .args(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
+                .arg(&tmp);
+            let mut last_error = None;
+            result = tasks::run(task, cmd, "ffmpeg", |line| {
+                if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<u64>().ok()) {
+                    report(0.05 + 0.95 * (us as f64 / 1000.0 / duration_ms as f64).min(1.0), "rendering");
+                } else if !line.contains('=') {
+                    last_error = Some(line.to_string());
+                }
+            })
+            .map_err(|e| e.with_detail(last_error.map(|l| format!("Could not render \"{}\": {l}", clip.title))));
+            match &result {
+                Ok(()) | Err(StepError::Cancelled) => break,
+                Err(StepError::Failed(_)) => {}
+            }
+        }
+        result?;
         fs::copy(&tmp, &output).map_err(|e| format!("Could not save the clip: {e}"))?;
         // A new title or number gives a new name: remove the old file.
         if let Some(old) = clip.output.as_deref().map(PathBuf::from).filter(|o| *o != output) {

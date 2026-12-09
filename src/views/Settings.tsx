@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, CaptionStyle, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
+import { api, CaptionStyle, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 import { toast } from "../lib/toast";
 import CaptionPreview, { CAPTION_FONTS } from "./CaptionPreview";
 import { ColorPicker } from "./CtaEditor";
 
 const SAMPLE = ["esto", "está", "brutal"];
+
+const PERF_NAMES = { light: "Keep my computer fast", balanced: "Balanced", max: "Max speed" } as const;
 
 type TabId = "picking" | "captions" | "transcription" | "performance" | "defaults" | "tools";
 const TABS: { id: TabId; label: string }[] = [
@@ -47,6 +49,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
 
   const [tab, setTab] = useState<TabId>("picking");
   const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [detecting, setDetecting] = useState(false);
   useEffect(() => {
     api.systemInfo().then(setSystem).catch(() => {});
   }, []);
@@ -276,6 +279,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
         <label>
           Speech model
           <select value={draft.whisperModel} onChange={(e) => update("whisperModel", e.target.value)}>
+            <option value="auto">
+              Auto{system ? ` (${WHISPER_MODELS.find((m) => m.id === system.recommended.whisperModel)?.label ?? system.recommended.whisperModel})` : ""}
+            </option>
             {WHISPER_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
           <span className="hint">Downloaded the first time it's used.</span>
@@ -419,37 +425,109 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       )}
 
       {tab === "performance" && (
+      <>
+      <section className="card">
+        <div className="row spread">
+          <h2>This computer</h2>
+          <button
+            className="small-btn"
+            disabled={detecting}
+            onClick={async () => {
+              setDetecting(true);
+              try {
+                setSystem(await api.redetectSystem());
+                toast.ok("Hardware detected again.");
+              } catch (e) {
+                toast.error(e);
+              } finally {
+                setDetecting(false);
+              }
+            }}
+          >
+            {detecting ? "Detecting…" : "Re-detect"}
+          </button>
+        </div>
+        {system ? (
+          <ul className="hw-list">
+            <li><span>Processor</span>{system.cpu} · {system.cores} cores</li>
+            <li><span>Memory</span>{Math.round(system.memoryGb)} GB</li>
+            <li>
+              <span>Graphics</span>
+              {system.gpu
+                ? `${system.gpu.name}${system.gpu.memoryGb ? ` · ${Math.round(system.gpu.memoryGb)} GB` : system.gpu.vendor === "apple" ? " · shares the system memory" : ""}`
+                : "No supported graphics card found"}
+            </li>
+            <li>
+              <span>Video encoding</span>
+              {system.encoders.length ? system.encoders.map((e) => ENCODER_NAMES[e] ?? e).join(", ") : "Software only"}
+            </li>
+          </ul>
+        ) : (
+          <p className="muted">Detecting…</p>
+        )}
+        <span className="hint">Settings left on Auto pick what fits this computer. Change any of them below.</span>
+      </section>
+
       <section className="card">
         <h2>While Clipper works</h2>
-        <div className="choice-grid two" role="radiogroup" aria-label="Performance">
+        <div className="choice-grid four" role="radiogroup" aria-label="Performance">
           {(
             [
-              ["balanced", "Balanced", "Clips as fast as this computer allows. Heavy steps run side by side when there's enough memory.", "Best when you're not using the computer for much else."],
-              ["light", "Keep my computer fast", "Transcribing, AI and rendering use only 2 cores and run one at a time, at the lowest priority.", "Takes about 1.5–2× longer. Good while gaming or streaming."],
+              ["auto", "Auto", system ? `${PERF_NAMES[system.recommended.performance]} on this computer.` : "Picks for this computer.", ""],
+              ["light", PERF_NAMES.light, "2 cores, one heavy step at a time, lowest priority.", "About 1.5–2× slower. Good while gaming or streaming."],
+              ["balanced", PERF_NAMES.balanced, "All cores but two, side by side when memory allows.", "Fast, and the computer stays usable."],
+              ["max", PERF_NAMES.max, "Every core, the graphics card, normal priority.", "Fastest. Best when you're away from the computer."],
             ] as const
           ).map(([id, title, text, note]) => (
             <button
               key={id}
               role="radio"
-              aria-checked={(draft.performance ?? "balanced") === id}
-              className={`choice ${(draft.performance ?? "balanced") === id ? "active" : ""}`}
+              aria-checked={(draft.performance ?? "auto") === id}
+              className={`choice ${(draft.performance ?? "auto") === id ? "active" : ""}`}
               onClick={() => update("performance", id)}
             >
               <strong>{title}</strong>
               <span>{text}</span>
-              <span className="hint">{note}</span>
+              {note && <span className="hint">{note}</span>}
             </button>
           ))}
         </div>
-        {system && (
-          <p className="hint">
-            This computer: {Math.round(system.memoryGb)} GB of memory, {system.cores} cores
-            {system.appleSilicon ? ", Apple Silicon" : ""}.
-            {system.level !== "ok" && draft.whisperModel === "large-v3-turbo" &&
-              " Tip: the Small speech model (Transcription tab) uses about 0.5 GB instead of 1.6 GB, at some cost in accuracy."}
-          </p>
+      </section>
+
+      <section className="card">
+        <h2>Engines</h2>
+        <div className="grid2">
+          <label>
+            Video encoding
+            <select value={draft.encoder ?? "auto"} onChange={(e) => update("encoder", e.target.value as Settings["encoder"])}>
+              <option value="auto">Auto{system ? ` (${ENCODER_NAMES[system.recommended.encoder] ?? system.recommended.encoder})` : ""}</option>
+              <option value="hardware" disabled={!!system && system.encoders.length === 0}>Graphics card / chip</option>
+              <option value="software">Software (x264)</option>
+            </select>
+            <span className="hint">Hardware encoding looks the same and frees the processor; a clip that fails is encoded in software.</span>
+          </label>
+          <label>
+            Local AI quality
+            <select
+              value={draft.localAiQuality ?? "auto"}
+              onChange={(e) => update("localAiQuality", e.target.value as Settings["localAiQuality"])}
+            >
+              <option value="auto">Auto{system ? ` (${system.recommended.localAi === "high" ? "High" : "Standard"})` : ""}</option>
+              <option value="standard">Standard · 2.5 GB, any computer</option>
+              <option value="high">High · 18.6 GB, much better picks</option>
+            </select>
+            <span className="hint">
+              {draft.localAiQuality === "high" && system?.recommended.localAi !== "high"
+                ? "High needs a 10 GB+ graphics card and 24 GB of memory (or a Mac with 36 GB+). Here it would be very slow."
+                : "High needs a 10 GB+ graphics card and 24 GB of memory, or a Mac with 36 GB+."}
+            </span>
+          </label>
+        </div>
+        {system && system.level !== "ok" && (draft.whisperModel === "large-v3-turbo" || draft.whisperModel === "large-v3") && (
+          <p className="hint">Tip: the Small speech model (Transcription tab) uses about 0.5 GB instead of 1.6 GB, at some cost in accuracy.</p>
         )}
       </section>
+      </>
       )}
 
       {tab === "defaults" && (

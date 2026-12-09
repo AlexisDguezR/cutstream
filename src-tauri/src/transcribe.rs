@@ -46,8 +46,14 @@ pub struct Transcript {
 
 /// Transcribe the job's source into `transcript.json`; sets the job's
 /// language, duration and word count.
-/// Memory whisper needs with the default model, for running side by side.
-const TRANSCRIBE_GB: f64 = 2.0;
+/// Memory whisper needs with a model, for running side by side.
+fn transcribe_gb(model: &str) -> f64 {
+    match model {
+        "small" => 1.0,
+        "large-v3" => 4.0,
+        _ => 2.0,
+    }
+}
 
 pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError> {
     let input = job
@@ -63,11 +69,12 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
 
     // 1. Models (downloaded once).
     let settings = settings::load(app).unwrap_or_default();
-    let model = models::whisper(app, task, &job.id, &settings.whisper_model)?;
+    let model_name = crate::system::effective(&settings).whisper_model;
+    let model = models::whisper(app, task, &job.id, &model_name)?;
     let vad = models::vad(app, task, &job.id)?;
 
     // Waits if other heavy steps leave too little memory (tasks::heavy).
-    let _heavy = tasks::heavy(task, TRANSCRIBE_GB, || {
+    let _heavy = tasks::heavy(task, transcribe_gb(&model_name), || {
         let mut p = JobProgress::new(&job.id, Stage::Prepare);
         p.detail = Some("Waiting for memory: another job is using it".into());
         p.emit(app);

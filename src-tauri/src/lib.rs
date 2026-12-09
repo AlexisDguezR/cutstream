@@ -44,7 +44,7 @@ fn save_settings(app: tauri::AppHandle, mut settings: Settings) -> Result<(), St
     settings.layouts = current.layouts;
     // Same for channels, managed on the My channels page.
     settings.channels = current.channels;
-    tools::set_light(settings.performance == "light");
+    tools::set_performance(&system::effective(&settings).performance);
     settings::save(&app, &settings)
 }
 
@@ -216,10 +216,23 @@ async fn get_loudness(app: tauri::AppHandle, id: String) -> Result<Vec<f32>, Str
         .map_err(|e| e.to_string())?
 }
 
-/// This computer's memory and cores, for warnings on modest machines.
+/// This computer's hardware and the settings "auto" picks for it.
 #[tauri::command]
-fn system_info() -> system::Info {
-    system::info()
+async fn system_info() -> Result<system::Info, String> {
+    tauri::async_runtime::spawn_blocking(system::info).await.map_err(|e| e.to_string())
+}
+
+/// Detect the hardware again (after a new graphics card or driver).
+#[tauri::command]
+async fn redetect_system(app: tauri::AppHandle) -> Result<system::Info, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = system::redetect();
+        let s = settings::load(&app).unwrap_or_default();
+        tools::set_performance(&system::effective(&s).performance);
+        info
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Check the cloud AI settings with a tiny request.
@@ -270,7 +283,12 @@ pub fn run() {
         .manage(tasks::Tasks::default())
         .manage(jobs::LiveState::default())
         .setup(|app| {
-            tools::set_light(settings::load(app.handle()).unwrap_or_default().performance == "light");
+            // Detecting the hardware runs test encodes; keep startup instant.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let s = settings::load(&handle).unwrap_or_default();
+                tools::set_performance(&system::effective(&s).performance);
+            });
             jobs::recover_interrupted(app.handle());
             Ok(())
         })
@@ -309,6 +327,7 @@ pub fn run() {
             test_cloud,
             get_loudness,
             system_info,
+            redetect_system,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

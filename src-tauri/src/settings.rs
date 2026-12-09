@@ -45,9 +45,14 @@ pub struct Settings {
     /// Layout for new jobs from a channel with no saved layout:
     /// "center" | "blur" ("split" = blur, from older versions).
     pub crop_mode: String,
-    /// "balanced" or "light": keep the computer fast (heavy steps on 2
-    /// cores, one at a time, at the lowest priority).
+    /// "auto" (from the detected hardware), "light" (keep the computer
+    /// fast: 2 cores, one heavy step at a time, lowest priority),
+    /// "balanced" or "max" (every core, normal priority).
     pub performance: String,
+    /// Video encoding: "auto", "hardware" or "software".
+    pub encoder: String,
+    /// Local AI model: "auto", "standard" (4B) or "high" (30B).
+    pub local_ai_quality: String,
     /// The first-run welcome was finished or skipped.
     pub welcomed: bool,
     /// The user's channels ("My channels"), canonical links.
@@ -90,7 +95,7 @@ impl Default for Settings {
             .into_iter()
             .map(String::from)
             .collect(),
-            whisper_model: "large-v3-turbo".into(),
+            whisper_model: "auto".into(),
             vocabulary: Vec::new(),
             word_fixes: Vec::new(),
             subtitle_language: "auto".into(),
@@ -99,7 +104,9 @@ impl Default for Settings {
             caption_style: CaptionStyle::default(),
             channels: Vec::new(),
             welcomed: false,
-            performance: "balanced".into(),
+            performance: "auto".into(),
+            encoder: "auto".into(),
+            local_ai_quality: "auto".into(),
             clip_count: 6,
             min_clip_seconds: 20,
             max_clip_seconds: 60,

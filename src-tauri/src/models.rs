@@ -13,7 +13,7 @@ use tauri::{AppHandle, Manager};
 use crate::jobs::{JobProgress, Stage};
 use crate::tasks::{StepError, Task};
 
-const WHISPER_MODELS: &[&str] = &["small", "medium", "large-v3-turbo"];
+const WHISPER_MODELS: &[&str] = &["small", "medium", "large-v3-turbo", "large-v3"];
 const WHISPER_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
 const VAD_FILE: &str = "ggml-silero-v5.1.2.bin";
 const VAD_URL: &str = "https://huggingface.co/ggml-org/whisper-vad/resolve/main";
@@ -43,8 +43,20 @@ pub fn whisper(app: &AppHandle, task: &Task, job_id: &str, name: &str) -> Result
 pub const LLM_FILE: &str = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
 const LLM_URL: &str = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main";
 
-pub fn llm(app: &AppHandle, task: &Task, job_id: &str) -> Result<PathBuf, StepError> {
-    ensure(app, task, job_id, LLM_FILE, &format!("{LLM_URL}/{LLM_FILE}"))
+/// The "high" local AI model: Qwen3 30B-A3B Instruct 2507, Q4_K_M
+/// (18.6 GB, Apache 2.0). A mixture of experts: 30B of knowledge, ~3B used
+/// per token, so it stays fast with part of it in a 10–12 GB graphics card
+/// and the rest in RAM (llama.cpp fits it automatically).
+pub const LLM_HIGH_FILE: &str = "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf";
+const LLM_HIGH_URL: &str = "https://huggingface.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF/resolve/main";
+
+/// The local AI model for `quality` ("standard" or "high").
+pub fn llm(app: &AppHandle, task: &Task, job_id: &str, quality: &str) -> Result<PathBuf, StepError> {
+    if quality == "high" {
+        ensure(app, task, job_id, LLM_HIGH_FILE, &format!("{LLM_HIGH_URL}/{LLM_HIGH_FILE}"))
+    } else {
+        ensure(app, task, job_id, LLM_FILE, &format!("{LLM_URL}/{LLM_FILE}"))
+    }
 }
 
 pub fn vad(app: &AppHandle, task: &Task, job_id: &str) -> Result<PathBuf, StepError> {

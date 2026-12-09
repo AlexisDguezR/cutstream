@@ -67,13 +67,16 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<()
         None => {
             let server = tools::find_binary("llama-server")
                 .ok_or("Local AI needs llama.cpp. Install it with: brew install llama.cpp")?;
-            let model = models::llm(app, task, &job.id)?;
-            // The 2.5 GB model plus its 8k context: ~4 GB.
-            let _heavy = crate::tasks::heavy(task, 4.0, || report("Waiting for memory: another job is using it"))?;
+            let quality = crate::system::effective(&settings::load(app).unwrap_or_default()).local_ai;
+            let model = models::llm(app, task, &job.id, &quality)?;
+            // Standard: the 2.5 GB model plus its 8k context, ~4 GB. High: the
+            // 18.6 GB model, mostly in the graphics card; ~12 GB of RAM.
+            let need = if quality == "high" { 12.0 } else { 4.0 };
+            let _heavy = crate::tasks::heavy(task, need, || report("Waiting for memory: another job is using it"))?;
             report("Starting the AI model");
             let dir = jobs::job_dir(app, &job.id)?;
             let port = free_port()?;
-            let _server = Server::start(task, &server, &model, port, &dir.join(LOG_FILE))?;
+            let _server = Server::start(task, &server, &model, port, &dir.join(LOG_FILE), quality == "high")?;
             wait_ready(task, port, &dir.join(LOG_FILE))?;
             report(&format!("Reading {} moments", candidates.len()));
             let base = format!("http://127.0.0.1:{port}/v1");
@@ -362,15 +365,21 @@ struct Server<'a> {
 }
 
 impl<'a> Server<'a> {
-    fn start(task: &'a Task, bin: &Path, model: &Path, port: u16, log: &Path) -> Result<Self, StepError> {
+    /// `fit`: let llama.cpp split a big model between the graphics card and
+    /// RAM by itself, instead of putting every layer on the GPU.
+    fn start(task: &'a Task, bin: &Path, model: &Path, port: u16, log: &Path, fit: bool) -> Result<Self, StepError> {
         let log_file = File::create(log).map_err(|e| e.to_string())?;
         let err_file = log_file.try_clone().map_err(|e| e.to_string())?;
-        let child = tools::heavy_command(bin)
-            .arg("-m")
+        let mut cmd = tools::heavy_command(bin);
+        cmd.arg("-m")
             .arg(model)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-            .args(["-c", &CONTEXT.to_string(), "-np", "1", "-ngl", "99", "--no-webui"])
-            .args(["-t", &tools::heavy_threads().to_string()])
+            .args(["-c", &CONTEXT.to_string(), "-np", "1", "--no-webui"])
+            .args(["-t", &tools::heavy_threads().to_string()]);
+        if !fit {
+            cmd.args(["-ngl", "99"]);
+        }
+        let child = cmd
             .stdin(Stdio::null())
             .stdout(log_file)
             .stderr(err_file)
@@ -498,7 +507,7 @@ mod live {
         let model = dirs_model();
         let port = free_port().unwrap();
         let t0 = Instant::now();
-        let _s = Server::start(&task, &tools::find_binary("llama-server").unwrap(), &model, port, &std::env::temp_dir().join("llama-test.log")).unwrap();
+        let _s = Server::start(&task, &tools::find_binary("llama-server").unwrap(), &model, port, &std::env::temp_dir().join("llama-test.log"), false).unwrap();
         wait_ready(&task, port, &std::env::temp_dir().join("llama-test.log")).unwrap();
         println!("loaded in {:?}", t0.elapsed());
         let schema = json!({"type":"object","properties":{"picks":{"type":"array","minItems":1,"maxItems":wanted,"items":{"type":"object","properties":{"id":{"type":"integer"},"title":{"type":"string"},"why":{"type":"string"}},"required":["id","title","why"],"additionalProperties":false}}},"required":["picks"],"additionalProperties":false});
@@ -527,7 +536,7 @@ mod live {
         let task = Task::default();
         let port = free_port().unwrap();
         let log = std::env::temp_dir().join("llama-cloud-test.log");
-        let _s = Server::start(&task, &tools::find_binary("llama-server").unwrap(), &dirs_model(), port, &log).unwrap();
+        let _s = Server::start(&task, &tools::find_binary("llama-server").unwrap(), &dirs_model(), port, &log, false).unwrap();
         wait_ready(&task, port, &log).unwrap();
         let cloud = Cloud { provider: "openai".into(), api_key: None, model: "local".into(), base_url: format!("http://127.0.0.1:{port}/v1") };
         let t0 = Instant::now();

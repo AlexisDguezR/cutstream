@@ -187,10 +187,10 @@ mod heavy_tests {
         // Fits the budget, but other apps already took the memory.
         assert!(!admit(&[(1, 2.0)], 2.0, 8.0, 2.5));
         // Light mode: one at a time, however much memory there is.
-        crate::tools::set_light(true);
+        crate::tools::set_performance("light");
         assert!(!admit(&[(1, 2.0)], 1.0, 64.0, 60.0));
         assert!(admit(&[], 1.0, 64.0, 60.0));
-        crate::tools::set_light(false);
+        crate::tools::set_performance("balanced");
         // 32 GB: plenty of room for all three.
         assert!(admit(&[(1, 2.0), (2, 4.0)], 1.0, 32.0, 20.0));
     }

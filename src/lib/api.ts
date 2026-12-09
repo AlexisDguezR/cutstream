@@ -53,10 +53,27 @@ export interface ChannelFeed {
 export interface SystemInfo {
   memoryGb: number;
   cores: number;
+  cpu: string;
   appleSilicon: boolean;
+  gpu: { name: string; vendor: string; memoryGb: number | null } | null;
+  /** Hardware encoders that passed a test encode, best first. */
+  encoders: string[];
   /** "ok", "tight" (keep big apps closed during heavy steps) or "low". */
   level: "ok" | "tight" | "low";
+  /** What "auto" settings become on this computer. */
+  recommended: { performance: Performance; encoder: string; localAi: "standard" | "high"; whisperModel: string };
 }
+
+export type Performance = "light" | "balanced" | "max";
+
+/** Friendly names for ffmpeg's H.264 encoders. */
+export const ENCODER_NAMES: Record<string, string> = {
+  h264_videotoolbox: "Apple VideoToolbox",
+  h264_nvenc: "NVIDIA NVENC",
+  h264_qsv: "Intel Quick Sync",
+  h264_amf: "AMD AMF",
+  libx264: "Software (x264)",
+};
 
 export type CtaMode = "bar" | "start" | "end";
 
@@ -116,8 +133,12 @@ export interface Settings {
   subtitleLanguage: string;
   cropMode: CropMode;
   captionStyle: CaptionStyle;
-  /** "balanced" or "light" (keep the computer fast: fewer cores, one heavy step at a time). */
-  performance: "balanced" | "light";
+  /** "auto" (from the hardware), "light" (keep the computer fast), "balanced" or "max". */
+  performance: "auto" | Performance;
+  /** Video encoding: "auto", "hardware" or "software". */
+  encoder: "auto" | "hardware" | "software";
+  /** Local AI model: "auto", "standard" (4B) or "high" (30B). */
+  localAiQuality: "auto" | "standard" | "high";
   /** The first-run welcome was finished or skipped. */
   welcomed: boolean;
   /** My channels: canonical channel links. */
@@ -298,6 +319,8 @@ export const api = {
   testCloud: () => invoke<string>("test_cloud"),
   /** Loudness in dB for every 0.5 s of the stream. */
   systemInfo: () => invoke<SystemInfo>("system_info"),
+  /** Detect the hardware again (new graphics card or driver). */
+  redetectSystem: () => invoke<SystemInfo>("redetect_system"),
   getLoudness: (id: string) => invoke<number[]>("get_loudness", { id }),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */
@@ -340,6 +363,7 @@ export const WHISPER_MODELS = [
   { id: "small", label: "Small (~500 MB, fast)" },
   { id: "medium", label: "Medium (~1.5 GB)" },
   { id: "large-v3-turbo", label: "Large v3 Turbo (~1.6 GB, best balance)" },
+  { id: "large-v3", label: "Large v3 (~3.1 GB, most accurate; best with a strong GPU)" },
 ];
 
 export const LANGUAGES = [
