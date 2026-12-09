@@ -225,7 +225,8 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
               {stage === "download" || stage === "model"
                 ? current?.downloadedBytes != null
                   ? `${formatBytes(current.downloadedBytes)} of ${formatBytes(current.totalBytes)}` +
-                    (current.speed ? ` · ${formatBytes(current.speed)}/s` : "")
+                    (current.speed ? ` · ${formatBytes(current.speed)}/s` : "") +
+                    (current.detail ? ` · ${current.detail}` : "")
                   : "Connecting…"
                 : stage === "prepare"
                   ? "Converting the audio for transcription…"
