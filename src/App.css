@@ -371,7 +371,7 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .clip-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .clip-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
 .clip-row:hover { background: var(--panel-2); }
-.clip-row.selected { background: color-mix(in srgb, var(--accent) 13%, var(--panel-2)); box-shadow: inset 3px 0 0 var(--accent); }
+.clip-row.selected { background: color-mix(in srgb, var(--accent) 14%, var(--panel-2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
 .clip-row.dropped .clip-row-title { color: var(--muted); }
 .clip-row input[type="checkbox"] { margin-top: 3px; padding: 0; accent-color: var(--accent); flex: none; }
 .clip-row-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
