@@ -285,3 +285,11 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .pv-word-pop { display: inline-block; animation: word-pop 120ms linear both; }
 @keyframes word-pop { from { transform: scale(1.18); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .pv-word-pop { animation: none; } }
+
+/* Click a word to fix it */
+.clip-text .word { background: none; border: none; padding: 0 1px; margin: 0; font: inherit; color: inherit; border-radius: 4px; cursor: text; white-space: normal; }
+.clip-text .word:hover { background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
+.clip-text .word + .word, .clip-text .word + .word-input, .clip-text .word-input + .word { margin-left: 0.28em; }
+.word-input { font: inherit; padding: 0 4px; margin: 0 2px; border-radius: 4px; border-color: var(--accent); min-width: 4ch; }
+.word-fix-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: -4px; }
+.danger-text { color: var(--bad); }

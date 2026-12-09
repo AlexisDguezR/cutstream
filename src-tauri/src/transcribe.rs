@@ -165,8 +165,56 @@ pub fn load(app: &AppHandle, job_id: &str) -> Result<Transcript, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("No transcript yet: {e}"))?;
     let mut t: Transcript =
         serde_json::from_str(&text).map_err(|e| format!("transcript.json is invalid: {e}"))?;
+    apply_edits(&mut t.words, &load_edits(app, job_id));
     apply_fixes(&mut t.words, &settings::load(app).unwrap_or_default().word_fixes);
     Ok(t)
+}
+
+/// The user's fixes to single words of one job, made on the review screen.
+pub const EDITS_FILE: &str = "word_edits.json";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordEdit {
+    /// Start of the word (ms), which identifies it.
+    pub start: u64,
+    /// New text; empty removes the word.
+    pub text: String,
+}
+
+fn load_edits(app: &AppHandle, job_id: &str) -> Vec<WordEdit> {
+    jobs::job_dir(app, job_id)
+        .ok()
+        .and_then(|d| fs::read_to_string(d.join(EDITS_FILE)).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Save a fix for the word starting at `start` and return the transcript
+/// with it applied.
+pub fn edit_word(app: &AppHandle, job_id: &str, start: u64, text: &str) -> Result<Transcript, String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut edits = load_edits(app, job_id);
+    edits.retain(|e| e.start != start);
+    edits.push(WordEdit { start, text });
+    edits.sort_by_key(|e| e.start);
+    let dir = jobs::job_dir(app, job_id)?;
+    let tmp = dir.join(format!("{EDITS_FILE}.tmp"));
+    fs::write(&tmp, serde_json::to_string_pretty(&edits).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dir.join(EDITS_FILE)).map_err(|e| e.to_string())?;
+    load(app, job_id)
+}
+
+/// Replace (or, with empty text, remove) the words the user fixed.
+pub fn apply_edits(words: &mut Vec<Word>, edits: &[WordEdit]) {
+    if edits.is_empty() {
+        return;
+    }
+    for w in words.iter_mut() {
+        if let Some(e) = edits.iter().find(|e| e.start == w.start) {
+            w.text = e.text.clone();
+        }
+    }
+    words.retain(|w| !w.text.is_empty());
 }
 
 /// The vocabulary as one punctuated line ("Followsito, panda, Silksong.").
@@ -459,5 +507,22 @@ mod tests {
         let t = parse_whisper_json(&raw, 0);
         assert!(t.words[1].start >= t.words[0].start);
         assert!(t.words[1].end >= t.words[1].start);
+    }
+
+    #[test]
+    fn edits_replace_or_remove_words() {
+        let mut words = vec![
+            Word { start: 0, end: 100, text: "tata".into() },
+            Word { start: 100, end: 200, text: "eh".into() },
+            Word { start: 200, end: 300, text: "hola".into() },
+        ];
+        let edits = [
+            WordEdit { start: 0, text: "panda".into() },
+            WordEdit { start: 100, text: String::new() },
+            WordEdit { start: 999, text: "nadie".into() },
+        ];
+        apply_edits(&mut words, &edits);
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["panda", "hola"]);
     }
 }

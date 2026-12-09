@@ -603,6 +603,7 @@ fn remove_temp_files(dir: &Path, job: &Job) {
             || name == transcribe::TRANSCRIPT_FILE
             || name == scoring::CLIPS_FILE
             || name == scoring::LOUDNESS_FILE
+            || name == transcribe::EDITS_FILE
             || job.audio_path.as_deref().is_some_and(|a| Path::new(a) == path)
     };
     if let Ok(entries) = fs::read_dir(dir) {

@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, Clip, Job, Transcript } from "../lib/api";
+import { api, Clip, Job, Transcript, Word } from "../lib/api";
 import { formatTime } from "../lib/format";
 import LayoutEditor from "./LayoutEditor";
 
 interface Props {
   job: Job;
   transcript: Transcript | null;
+  onTranscript: (t: Transcript) => void;
   onError: (msg: string) => void;
 }
 
 const NUDGES = [-5, -1, 1, 5];
 
-export default function ReviewView({ job, transcript, onError }: Props) {
+export default function ReviewView({ job, transcript, onTranscript, onError }: Props) {
+  // The word being fixed: its start (which identifies it) and the draft.
+  const [fixing, setFixing] = useState<{ start: number; original: string; text: string } | null>(null);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -117,11 +120,35 @@ export default function ReviewView({ job, transcript, onError }: Props) {
     }
   }
 
-  const textOf = (clip: Clip) =>
-    transcript?.words
-      .filter((w) => w.start >= clip.start && w.start < clip.end)
-      .map((w) => w.text)
-      .join(" ") ?? "";
+  const wordsOf = (clip: Clip): Word[] =>
+    transcript?.words.filter((w) => w.start >= clip.start && w.start < clip.end) ?? [];
+
+  async function saveWord(text: string) {
+    if (!fixing) return;
+    try {
+      onTranscript(await api.editWord(job.id, fixing.start, text));
+      setLookVersion((v) => v + 1);
+    } catch (e) {
+      onError(String(e));
+    }
+    setFixing(null);
+  }
+
+  /** Also fix this word in every stream from now on (Settings → word fixes). */
+  async function fixEverywhere() {
+    if (!fixing || !fixing.text.trim()) return;
+    const from = fixing.original.replace(/[.,!?¡¿…]/g, "").trim();
+    const to = fixing.text.replace(/[.,!?¡¿…]/g, "").trim();
+    try {
+      const s = await api.getSettings();
+      if (from && to && !s.wordFixes.some((f) => f.from.toLowerCase() === from.toLowerCase())) {
+        await api.saveSettings({ ...s, wordFixes: [...s.wordFixes, { from, to }] });
+      }
+      await saveWord(fixing.text);
+    } catch (e) {
+      onError(String(e));
+    }
+  }
 
   if (!clips) return <p className="muted">Loading moments…</p>;
 
@@ -220,7 +247,53 @@ export default function ReviewView({ job, transcript, onError }: Props) {
               ))}
             </div>
 
-            <p className="clip-text">{textOf(clip) || "…"}</p>
+            <p className="clip-text">
+              {wordsOf(clip).length === 0 && "…"}
+              {wordsOf(clip).map((w) =>
+                fixing?.start === w.start ? (
+                  <input
+                    key={w.start}
+                    className="word-input"
+                    autoFocus
+                    value={fixing.text}
+                    style={{ width: `${Math.max(4, fixing.text.length + 1)}ch` }}
+                    onChange={(e) => setFixing({ ...fixing, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") saveWord(fixing.text);
+                      if (e.key === "Escape") setFixing(null);
+                    }}
+                    aria-label={`Fix "${w.text}"`}
+                  />
+                ) : (
+                  <button
+                    key={w.start}
+                    className="word"
+                    title="Click to fix this word"
+                    onClick={() => setFixing({ start: w.start, original: w.text, text: w.text })}
+                  >
+                    {w.text}
+                  </button>
+                ),
+              )}
+            </p>
+            {fixing && wordsOf(clip).some((w) => w.start === fixing.start) && (
+              <div className="word-fix-bar">
+                <span className="hint">Enter to fix · Esc to cancel</span>
+                <button className="small-btn" onClick={() => saveWord(fixing.text)}>
+                  Fix
+                </button>
+                <button
+                  className="small-btn"
+                  onClick={fixEverywhere}
+                  title={`Also fix "${fixing.original}" in every stream (Settings → word fixes)`}
+                >
+                  Fix in every stream
+                </button>
+                <button className="small-btn danger-text" onClick={() => saveWord("")}>
+                  Remove word
+                </button>
+              </div>
+            )}
 
             {clip.output && (
               <div className="rendered">

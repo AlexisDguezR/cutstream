@@ -32,7 +32,10 @@ fn get_settings(app: tauri::AppHandle) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
+fn save_settings(app: tauri::AppHandle, mut settings: Settings) -> Result<(), String> {
+    // Channel layouts are saved from the layout editor, not the Settings
+    // page; keep the ones on disk so an older copy can't erase them.
+    settings.layouts = settings::load(&app).unwrap_or_default().layouts;
     settings::save(&app, &settings)
 }
 
@@ -158,6 +161,15 @@ async fn outdated_clips(app: tauri::AppHandle, id: String, clips: Vec<Clip>) -> 
         .map_err(|e| e.to_string())?
 }
 
+/// Fix one word of a job's transcript (by its start time); empty text
+/// removes it. Returns the updated transcript.
+#[tauri::command]
+async fn edit_word(app: tauri::AppHandle, id: String, start: u64, text: String) -> Result<Transcript, String> {
+    tauri::async_runtime::spawn_blocking(move || transcribe::edit_word(&app, &id, start, &text))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The layout this job's clips are rendered with.
 #[tauri::command]
 fn get_layout(app: tauri::AppHandle, id: String) -> Result<layout::Layout, String> {
@@ -222,6 +234,7 @@ pub fn run() {
             save_layout,
             layout_frame,
             outdated_clips,
+            edit_word,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

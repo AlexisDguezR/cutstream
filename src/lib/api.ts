@@ -254,6 +254,8 @@ export const api = {
   renderClips: (id: string, only?: string[]) => invoke<Job>("render_clips", { id, only: only ?? null }),
   /** Ids of kept clips a render would (re)make: new, edited, or the look changed. */
   outdatedClips: (id: string, clips: Clip[]) => invoke<string[]>("outdated_clips", { id, clips }),
+  /** Fix one word (by start ms); empty text removes it. */
+  editWord: (id: string, start: number, text: string) => invoke<Transcript>("edit_word", { id, start, text }),
   getLayout: (id: string) => invoke<Layout>("get_layout", { id }),
   /** `remember` also makes it the default for the job's channel. */
   saveLayout: (id: string, layout: Layout, remember: boolean) =>

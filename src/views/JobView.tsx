@@ -311,7 +311,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
 
       {job.status === "review" && job.error && <div className="banner warn">{job.error}</div>}
 
-      {job.status === "review" && <ReviewView job={job} transcript={transcript} onError={setError} />}
+      {job.status === "review" && <ReviewView job={job} transcript={transcript} onTranscript={setTranscript} onError={setError} />}
 
       {done && (
         <details className="card">

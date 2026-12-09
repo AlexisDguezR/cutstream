@@ -23,6 +23,8 @@ const STATUS_LABELS: Record<Job["status"], string> = {
 export default function App() {
   const [view, setView] = useState<View>("new");
   const [settings, setSettings] = useState<Settings | null>(null);
+  // Bumped each time Settings opens, so it starts from fresh values.
+  const [settingsOpened, setSettingsOpened] = useState(0);
   const [hasKey, setHasKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
@@ -86,7 +88,20 @@ export default function App() {
             New clips
           </button>
 
-          <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}>
+          <button
+            className={view === "settings" ? "active" : ""}
+            onClick={() => {
+              // Other screens save settings too (word fixes); start from the latest.
+              api
+                .getSettings()
+                .then(setSettings)
+                .catch(() => {})
+                .finally(() => {
+                  setSettingsOpened((n) => n + 1);
+                  setView("settings");
+                });
+            }}
+          >
             Settings
             {needsKey && <span className="dot" title="API key missing" />}
           </button>
@@ -146,6 +161,7 @@ export default function App() {
           />
         ) : (
           <SettingsView
+            key={settingsOpened}
             settings={settings}
             onSaved={setSettings}
             onKeyChange={() => api.hasApiKey(settings.cloudProvider).then(setHasKey)}
