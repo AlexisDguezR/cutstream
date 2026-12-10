@@ -114,6 +114,11 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         // "¡Suscríbete al canal!" ×271.
         .args(["-vt", "0.2"])
         .args(["-ml", "1", "-sow"])
+        // Word times from DTW (aligning each token with the audio) instead of
+        // whisper's own token times, which put the first words after a
+        // pause seconds early: 10% of word starts landed on silence, 1% with
+        // DTW. DTW needs flash attention off (~7% slower).
+        .args(["-nfa", "-dtw", &dtw_preset(&model_name)])
         .args(["-ojf", "-pp"])
         .args(["-t", &threads.to_string()])
         .arg("-of").arg(&out_base);
@@ -135,8 +140,11 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
             let _ = app.emit(jobs::EVENT_LIVE_WORDS, LiveWords { job_id: job_id.clone(), words: std::mem::take(words) });
         }
     };
+    let mut chunks: Vec<SpeechChunk> = Vec::new();
     tasks::run(task, cmd, "whisper.cpp", |line| {
-        if let Some(word) = parse_live_word(line) {
+        if let Some(c) = parse_speech_chunk(line) {
+            chunks.push(c);
+        } else if let Some(word) = parse_live_word(line) {
             live.push(word);
             if last_live.elapsed() >= Duration::from_millis(300) {
                 send_live(&mut live);
@@ -169,7 +177,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     let raw = fs::read(&json_path).map_err(|e| format!("whisper.cpp wrote no output: {e}"))?;
     let raw: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&raw))
         .map_err(|e| format!("Could not read whisper.cpp output: {e}"))?;
-    let transcript = parse_whisper_json(&raw, duration_ms);
+    let transcript = parse_whisper_json(&raw, duration_ms, &chunks);
     let text = serde_json::to_string(&transcript).map_err(|e| e.to_string())?;
     fs::write(dir.join(TRANSCRIPT_FILE), text).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(&wav);
@@ -321,7 +329,61 @@ fn parse_whisper_progress(line: &str) -> Option<f64> {
     rest.trim().trim_end_matches('%').trim().parse().ok()
 }
 
-fn parse_whisper_json(raw: &serde_json::Value, duration_ms: u64) -> Transcript {
+/// One stretch of speech found by the VAD, in ms on the source's clock
+/// (`orig`) and on the speech-only clock whisper works on (`vad`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SpeechChunk {
+    orig_start: u64,
+    orig_end: u64,
+    vad_start: u64,
+    vad_end: u64,
+}
+
+/// whisper.cpp logs each chunk: "vad_segment_info: orig_start: 87.39,
+/// orig_end: 89.50, vad_start: 13.21, vad_end: 15.32" (seconds).
+fn parse_speech_chunk(line: &str) -> Option<SpeechChunk> {
+    let rest = line.split("vad_segment_info:").nth(1)?;
+    let value = |key: &str| -> Option<u64> {
+        let v = rest.split(key).nth(1)?.trim_start_matches(':').split(',').next()?.trim();
+        v.parse::<f64>().ok().map(|s| (s * 1000.0).round() as u64)
+    };
+    Some(SpeechChunk {
+        orig_start: value("orig_start")?,
+        orig_end: value("orig_end")?,
+        vad_start: value("vad_start")?,
+        vad_end: value("vad_end")?,
+    })
+}
+
+/// A time on the speech-only clock → the source's clock. Between two chunks
+/// (the bit of silence whisper puts between them) it belongs to the next
+/// chunk: a word starting there begins the speech after the pause.
+/// (whisper.cpp snaps to the nearer chunk, which puts it before the pause.)
+fn to_source_time(t: u64, chunks: &[SpeechChunk]) -> u64 {
+    let Some(first) = chunks.first() else { return t };
+    if t <= first.vad_start {
+        return first.orig_start;
+    }
+    for (i, c) in chunks.iter().enumerate() {
+        if t <= c.vad_end {
+            return c.orig_start + (t - c.vad_start).min(c.orig_end - c.orig_start);
+        }
+        if let Some(next) = chunks.get(i + 1) {
+            if t < next.vad_start {
+                return next.orig_start;
+            }
+        }
+    }
+    chunks.last().map_or(t, |c| c.orig_end)
+}
+
+/// whisper.cpp's DTW preset for a model file name ("large-v3-turbo" →
+/// "large.v3.turbo").
+fn dtw_preset(model: &str) -> String {
+    model.replace('-', ".")
+}
+
+fn parse_whisper_json(raw: &serde_json::Value, duration_ms: u64, chunks: &[SpeechChunk]) -> Transcript {
     let language = raw["result"]["language"].as_str().map(str::to_string);
     let mut words: Vec<Word> = Vec::new();
 
@@ -345,7 +407,13 @@ fn parse_whisper_json(raw: &serde_json::Value, duration_ms: u64) -> Transcript {
                 .as_u64()
                 .unwrap_or(0)
                 .saturating_sub(first["offsets"]["from"].as_u64().unwrap_or(0));
-            if end > start + spoken + 1000 {
+            // The DTW time of the word's first token (centiseconds on the
+            // speech clock; -1 when DTW didn't run).
+            let dtw = first["t_dtw"].as_i64().filter(|&t| t >= 0);
+            if let (Some(t), false) = (dtw, chunks.is_empty()) {
+                start = to_source_time(t as u64 * 10, chunks);
+                end = start + spoken.max(100);
+            } else if end > start + spoken + 1000 {
                 end = start + spoken.max(100);
             }
         }
@@ -433,6 +501,48 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn reads_speech_chunks_and_maps_times() {
+        let line = "whisper_vad_segments_from_samples: vad_segment_info: orig_start: 87.39, orig_end: 89.50, vad_start: 13.21, vad_end: 15.32";
+        let c = parse_speech_chunk(line).unwrap();
+        assert_eq!(c, SpeechChunk { orig_start: 87_390, orig_end: 89_500, vad_start: 13_210, vad_end: 15_320 });
+        assert_eq!(parse_speech_chunk("whisper_init: loading model"), None);
+
+        let next = SpeechChunk { orig_start: 94_590, orig_end: 96_410, vad_start: 15_520, vad_end: 17_340 };
+        let chunks = [c, next];
+        // Inside a chunk: same offset from its start.
+        assert_eq!(to_source_time(14_000, &chunks), 88_180);
+        // In the silence between chunks: the start of the next one, not
+        // the end of the one before the pause.
+        assert_eq!(to_source_time(15_330, &chunks), 94_590);
+        assert_eq!(to_source_time(15_510, &chunks), 94_590);
+        assert_eq!(to_source_time(16_000, &chunks), 95_070);
+        // Outside every chunk: the nearest end.
+        assert_eq!(to_source_time(0, &chunks), 87_390);
+        assert_eq!(to_source_time(99_000, &chunks), 96_410);
+        assert_eq!(dtw_preset("large-v3-turbo"), "large.v3.turbo");
+    }
+
+    #[test]
+    fn uses_dtw_times_when_there_are_any() {
+        let tok = |text: &str, from: u64, to: u64, dtw: i64| json!({"text": text, "offsets": {"from": from, "to": to}, "t_dtw": dtw});
+        let raw = json!({"transcription": [
+            {"offsets": {"from": 89_290, "to": 89_390}, "text": " A", "tokens": [tok(" A", 15_220, 15_300, 1_533)]},
+            {"offsets": {"from": 89_330, "to": 89_470}, "text": " esa", "tokens": [tok(" esa", 15_300, 15_370, 1_540)]},
+        ]});
+        let chunks = [
+            SpeechChunk { orig_start: 87_390, orig_end: 89_500, vad_start: 13_210, vad_end: 15_320 },
+            SpeechChunk { orig_start: 94_590, orig_end: 96_410, vad_start: 15_520, vad_end: 17_340 },
+        ];
+        let t = parse_whisper_json(&raw, 0, &chunks);
+        // Both start after the pause (whisper's own times put them before it).
+        assert_eq!(t.words[0].start, 94_590);
+        assert_eq!(t.words[1].start, 94_590);
+        // Without chunk times, whisper's own times are kept.
+        let t = parse_whisper_json(&raw, 0, &[]);
+        assert_eq!(t.words[0].start, 89_290);
+    }
+
     fn seg(from: u64, to: u64, text: &str, tokens: &[(u64, u64)]) -> serde_json::Value {
         json!({
             "offsets": {"from": from, "to": to},
@@ -488,7 +598,7 @@ mod tests {
                 seg(39330, 102240, " P*ta", &[(12270, 12320), (12400, 12530)]),
             ]
         });
-        let t = parse_whisper_json(&raw, 22_074_081);
+        let t = parse_whisper_json(&raw, 22_074_081, &[]);
         assert_eq!(t.language.as_deref(), Some("es"));
         assert_eq!(t.words[1], Word { start: 39330, end: 39590, text: "P*ta".into() });
     }
@@ -503,7 +613,7 @@ mod tests {
                 seg(1750, 1800, " !", &[(400, 450)]),
             ]
         });
-        let t = parse_whisper_json(&raw, 0);
+        let t = parse_whisper_json(&raw, 0, &[]);
         assert_eq!(t.words, vec![Word { start: 1380, end: 1800, text: "Hola!".into() }]);
     }
 
@@ -560,7 +670,7 @@ mod tests {
                 seg(4900, 5600, " two", &[(400, 1100)]),
             ]
         });
-        let t = parse_whisper_json(&raw, 0);
+        let t = parse_whisper_json(&raw, 0, &[]);
         assert!(t.words[1].start >= t.words[0].start);
         assert!(t.words[1].end >= t.words[1].start);
     }
