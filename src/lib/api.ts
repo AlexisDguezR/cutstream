@@ -138,6 +138,14 @@ export interface Cta {
   color: string;
   style: CtaStyle;
   animation: CtaAnimation;
+  /** Other platforms, as pills under the first (at most 2, cta.rs `MAX_MORE`). */
+  more: CtaLink[];
+}
+
+/** Another platform for the call to action. */
+export interface CtaLink {
+  platform: PlatformId;
+  handle: string;
 }
 
 /** How the call to action looks (cta.rs `Look`). */

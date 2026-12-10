@@ -270,7 +270,11 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .swatch.picker { position: relative; overflow: hidden; cursor: pointer; background: conic-gradient(#ff4d4d, #ffd84d, #4dff88, #4dd2ff, #9146ff, #ff4dd2, #ff4d4d); }
 .swatch.picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; border: none; }
 
-.cta-pill-pos { position: absolute; }
+.cta-pill-pos { position: absolute; display: flex; flex-direction: column; align-items: center; }
+.cta-more { display: flex; gap: 8px; align-items: center; }
+.cta-more select { flex: none; width: 120px; }
+.cta-more input { flex: 1; min-width: 0; }
+.cta-add { align-self: flex-start; font-size: 12px; }
 .cta-pill-pos.movable { cursor: grab; touch-action: none; }
 .cta-pill-pos.movable:active { cursor: grabbing; }
 .cta-pill { display: flex; align-items: center; box-sizing: border-box; }

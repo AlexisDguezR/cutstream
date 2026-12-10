@@ -46,7 +46,19 @@ pub struct Cta {
     pub style: String,
     /// How it comes in: "pop" | "slide" (up from below) | "fade".
     pub animation: String,
+    /// Other platforms, shown as pills under the first (at most `MAX_MORE`).
+    pub more: Vec<CtaLink>,
 }
+
+/// Another platform for the call to action.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CtaLink {
+    pub platform: String,
+    pub handle: String,
+}
+
+pub const MAX_MORE: usize = 2;
 
 impl Default for Cta {
     fn default() -> Self {
@@ -63,6 +75,7 @@ impl Default for Cta {
             color: String::new(),
             style: "solid".into(),
             animation: "pop".into(),
+            more: Vec::new(),
         }
     }
 }
@@ -92,6 +105,13 @@ impl Cta {
         }
         if !ANIMATIONS.contains(&self.animation.as_str()) {
             self.animation = "pop".into();
+        }
+        self.more.truncate(MAX_MORE);
+        for l in &mut self.more {
+            if !platforms::PLATFORMS.iter().any(|p| p.id == l.platform) {
+                l.platform = "tiktok".into();
+            }
+            l.handle = l.handle.trim().chars().take(40).collect();
         }
         self.handle = self.handle.trim().chars().take(40).collect();
         self.text = self.text.trim().chars().take(40).collect();
@@ -184,59 +204,110 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     if !cta.enabled || cta.handle.is_empty() || duration_ms < 1000 {
         return String::new();
     }
-    let platform = platforms::find(&cta.platform);
-    let color = if cta.color.is_empty() { platform.color } else { cta.color.as_str() };
-    let (r, g, b) = parse_hex(color).unwrap_or((145, 70, 255));
-    let accent = ass_color(r, g, b);
-    let look = Look::of(&cta.style, (r, g, b), platform.color);
     let geo = if cta.style == "badge" { &BADGE } else { &PILL };
-    let label = if cta.text.is_empty() { follow_text(language, platform.name) } else { cta.text.clone() }.to_uppercase();
-    let handle = escape(&cta.handle);
-    let label = escape(&label);
+    // The pills: the main platform, then the others with a handle. Each says
+    // "Follow me on <its platform>"; a custom text is for the first one.
+    let pills: Vec<Pill> = std::iter::once((cta.platform.as_str(), cta.handle.as_str(), cta.text.as_str()))
+        .chain(cta.more.iter().filter(|l| !l.handle.is_empty()).map(|l| (l.platform.as_str(), l.handle.as_str(), "")))
+        .map(|(platform, handle, text)| Pill::new(cta, geo, platforms::find(platform), handle, text, language))
+        .collect();
 
-    // Pill: logo in a white circle, then the two lines of text. The end card
-    // pops in on the held last frame.
+    // One under the other, the stack centered on (x, y) and kept inside the frame.
+    let stack_h = pills.len() as f64 * geo.h + (pills.len() - 1) as f64 * STACK_GAP;
+    let top = (cta.y * 1920.0 - stack_h / 2.0).clamp(0.0, 1920.0 - stack_h).round();
+    // The end card comes in on the held last frame; each pill a beat after the one above.
     let (from, to) = match hold_ms(cta) {
         0 => (400, duration_ms),
         hold => (duration_ms, duration_ms + hold),
     };
-    let text_x = geo.pad + geo.icon_d + geo.gap;
-    let room = PILL_MAX_W - text_x - geo.right;
-    let label_fs = if geo.label_fs > 0.0 { fit(&label, geo.label_fs, room) } else { 0.0 };
-    let handle_fs = fit(&cta.handle, geo.handle_fs, room);
-    let label_w = if geo.label_fs > 0.0 { text_width(&label, label_fs) } else { 0.0 };
-    let handle_w = text_width(&cta.handle, handle_fs);
-    let w = (text_x + label_w.max(handle_w) + geo.right).round();
-    let x = (cta.x * 1080.0 - w / 2.0).clamp(0.0, 1080.0 - w).round();
-    let y = (cta.y * 1920.0 - geo.h / 2.0).clamp(0.0, 1920.0 - geo.h).round();
-    let pill = rect(w, geo.h, geo.h / 2.0);
-    let draw = icon(platform.path, geo.icon);
-    let (pcx, pcy) = (x + w / 2.0, y + geo.h / 2.0);
-    let icx = x + geo.pad + geo.icon_d / 2.0;
-    let fg = look.fg;
-    let mut els = Vec::new();
-    if cta.style == "neon" {
-        // The glow: the pill's edge, wide and blurred, in the color.
-        els.push(El { layer: 10, cx: pcx, cy: pcy, tags: format!("\\bord10\\blur10\\shad0\\3c{accent}\\3a&H40&\\1a&HFF&\\p1"), content: pill.clone() });
-    } else {
-        els.push(El { layer: 10, cx: pcx, cy: pcy + 8.0, tags: "\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1".into(), content: pill.clone() });
-    }
-    els.push(El { layer: 11, cx: pcx, cy: pcy, tags: format!("{}\\shad0\\1c{}\\1a{}\\p1", look.edge, look.body, look.body_alpha), content: pill });
-    els.push(El { layer: 12, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p1", look.circle), content: rect(geo.icon_d, geo.icon_d, geo.icon_d / 2.0) });
-    els.push(El { layer: 13, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p3", look.logo), content: draw });
-    if geo.label_fs > 0.0 {
-        els.push(El { layer: 13, cx: x + text_x + label_w / 2.0, cy: y + geo.label_y, tags: format!("\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&"), content: label });
-    }
-    els.push(El { layer: 13, cx: x + text_x + handle_w / 2.0, cy: y + geo.handle_y, tags: format!("\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad0\\1c{fg}"), content: handle });
     let mut out = String::new();
-    for e in &els {
-        out += &match cta.animation.as_str() {
-            "slide" => slide(e, from, to),
-            "fade" => fade(e, from, to),
-            _ => pop(e, (pcx, pcy), from, to),
-        };
+    for (i, pill) in pills.iter().enumerate() {
+        let x = (cta.x * 1080.0 - pill.w / 2.0).clamp(0.0, 1080.0 - pill.w).round();
+        let y = top + i as f64 * (geo.h + STACK_GAP);
+        let start = (from + i as u64 * STAGGER_MS).min(to);
+        out += &pill.events(cta, geo, x, y, start, to);
     }
     out
+}
+
+/// Space between stacked pills, and how much later each comes in.
+const STACK_GAP: f64 = 24.0;
+const STAGGER_MS: u64 = 120;
+
+/// One pill of the call to action, measured.
+struct Pill {
+    platform: &'static platforms::Platform,
+    rgb: (u8, u8, u8),
+    label: String,
+    handle: String,
+    label_fs: f64,
+    handle_fs: f64,
+    label_w: f64,
+    handle_w: f64,
+    w: f64,
+}
+
+impl Pill {
+    fn new(cta: &Cta, geo: &Geo, platform: &'static platforms::Platform, handle: &str, text: &str, language: Option<&str>) -> Self {
+        let color = if cta.color.is_empty() { platform.color } else { cta.color.as_str() };
+        let rgb = parse_hex(color).unwrap_or((145, 70, 255));
+        let label = escape(&if text.is_empty() { follow_text(language, platform.name) } else { text.to_string() }.to_uppercase());
+        let text_x = geo.pad + geo.icon_d + geo.gap;
+        let room = PILL_MAX_W - text_x - geo.right;
+        let label_fs = if geo.label_fs > 0.0 { fit(&label, geo.label_fs, room) } else { 0.0 };
+        let handle_fs = fit(handle, geo.handle_fs, room);
+        let label_w = if geo.label_fs > 0.0 { text_width(&label, label_fs) } else { 0.0 };
+        let handle_w = text_width(handle, handle_fs);
+        let w = (text_x + label_w.max(handle_w) + geo.right).round();
+        Self { platform, rgb, label, handle: escape(handle), label_fs, handle_fs, label_w, handle_w, w }
+    }
+
+    /// The pill with its top-left at (`x`, `y`), coming in at `from`: logo
+    /// in a circle, then the two lines of text (one for the badge).
+    fn events(&self, cta: &Cta, geo: &Geo, x: f64, y: f64, from: u64, to: u64) -> String {
+        let look = Look::of(&cta.style, self.rgb, self.platform.color);
+        let accent = ass_color(self.rgb.0, self.rgb.1, self.rgb.2);
+        let text_x = geo.pad + geo.icon_d + geo.gap;
+        let pill = rect(self.w, geo.h, geo.h / 2.0);
+        let (pcx, pcy) = (x + self.w / 2.0, y + geo.h / 2.0);
+        let icx = x + geo.pad + geo.icon_d / 2.0;
+        let fg = look.fg;
+        let mut els = Vec::new();
+        if cta.style == "neon" {
+            // The glow: the pill's edge, wide and blurred, in the color.
+            els.push(El { layer: 10, cx: pcx, cy: pcy, tags: format!("\\bord10\\blur10\\shad0\\3c{accent}\\3a&H40&\\1a&HFF&\\p1"), content: pill.clone() });
+        } else {
+            els.push(El { layer: 10, cx: pcx, cy: pcy + 8.0, tags: "\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1".into(), content: pill.clone() });
+        }
+        els.push(El { layer: 11, cx: pcx, cy: pcy, tags: format!("{}\\shad0\\1c{}\\1a{}\\p1", look.edge, look.body, look.body_alpha), content: pill });
+        els.push(El { layer: 12, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p1", look.circle), content: rect(geo.icon_d, geo.icon_d, geo.icon_d / 2.0) });
+        els.push(El { layer: 13, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p3", look.logo), content: icon(self.platform.path, geo.icon) });
+        if geo.label_fs > 0.0 {
+            els.push(El {
+                layer: 13,
+                cx: x + text_x + self.label_w / 2.0,
+                cy: y + geo.label_y,
+                tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&", self.label_fs),
+                content: self.label.clone(),
+            });
+        }
+        els.push(El {
+            layer: 13,
+            cx: x + text_x + self.handle_w / 2.0,
+            cy: y + geo.handle_y,
+            tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}", self.handle_fs),
+            content: self.handle.clone(),
+        });
+        let mut out = String::new();
+        for e in &els {
+            out += &match cta.animation.as_str() {
+                "slide" => slide(e, from, to),
+                "fade" => fade(e, from, to),
+                _ => pop(e, (pcx, pcy), from, to),
+            };
+        }
+        out
+    }
 }
 
 /// A style's colors (ASS), from the chosen color and the platform's own.
@@ -822,5 +893,25 @@ mod tests {
         // Unknown values fall back.
         let c = Cta { style: "wavy".into(), animation: "spin".into(), ..on("bar") }.sanitized();
         assert_eq!((c.style.as_str(), c.animation.as_str()), ("solid", "pop"));
+    }
+
+    #[test]
+    fn several_platforms_stack() {
+        let more = vec![
+            CtaLink { platform: "tiktok".into(), handle: "@t1m".into() },
+            CtaLink { platform: "youtube".into(), handle: String::new() },
+        ];
+        let ev = events(&Cta { more, animation: "fade".into(), ..on("end") }, 30_000, Some("es"));
+        // Two pills (the empty handle is skipped), six pieces each.
+        assert_eq!(ev.lines().count(), 12, "{ev}");
+        assert!(ev.contains("SÍGUEME EN TWITCH") && ev.contains("SÍGUEME EN TIKTOK") && !ev.contains("YOUTUBE"));
+        // The second comes in 120 ms later, under the first.
+        let handles: Vec<&str> = ev.lines().filter(|l| l.ends_with("@t1mk1ll3r4ll") || l.ends_with("@t1m")).collect();
+        assert!(handles[0].contains(",0:00:30.00,") && handles[1].contains(",0:00:30.12,"), "{handles:?}");
+        let y = |l: &str| -> f64 { l.split("\\pos(").nth(1).unwrap().split([',', ')']).nth(1).unwrap().parse().unwrap() };
+        assert!((y(handles[1]) - y(handles[0]) - (PILL_H + STACK_GAP)).abs() < 1.0);
+        // At most two more, kept on save.
+        let many = Cta { more: vec![CtaLink::default(); 5], ..on("bar") }.sanitized();
+        assert_eq!(many.more.len(), MAX_MORE);
     }
 }

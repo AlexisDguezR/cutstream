@@ -1,5 +1,5 @@
 import { PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Cta, CtaAnimation, CtaMode, CtaStyle } from "../lib/api";
+import { Cta, CtaAnimation, CtaLink, CtaMode, CtaStyle } from "../lib/api";
 import { Platform, PLATFORMS } from "../lib/platforms";
 import { useT } from "../i18n";
 
@@ -9,6 +9,10 @@ const BADGE = { h: 104, pad: 14, iconD: 76, icon: 44, gap: 18, right: 36, labelF
 const geoOf = (cta: Cta) => (cta.style === "badge" ? BADGE : PILL);
 /** The slide-in starts this far below (cta.rs `SLIDE_FROM`). */
 const SLIDE_FROM = 90;
+/** Stacked pills: the space between them and how much later each comes in (cta.rs). */
+const STACK_GAP = 24;
+const STAGGER_MS = 120;
+const MAX_MORE = 2;
 /** libass sizes fonts by ascent + descent; Arial Black's em is 0.709 of that. */
 export const ASS_EM = 2048 / 2888;
 
@@ -61,7 +65,11 @@ export function platformOf(cta: Cta): Platform {
 
 /** The line above the handle when the user leaves it empty. */
 export function defaultLabel(cta: Cta, language: string | null) {
-  return `${LEADS[language ?? ""] ?? "Follow me on"} ${platformOf(cta).name}`;
+  return followLabel(platformOf(cta).name, language);
+}
+
+function followLabel(platform: string, language: string | null) {
+  return `${LEADS[language ?? ""] ?? "Follow me on"} ${platform}`;
 }
 
 function luminance(hex: string) {
@@ -138,6 +146,47 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
               />
             </label>
           </div>
+          {cta.more.map((link, i) => {
+            const set = (patch: Partial<CtaLink>) =>
+              onChange({ more: cta.more.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
+            return (
+              <div key={i} className="cta-more">
+                <select
+                  value={link.platform}
+                  aria-label={c.platform}
+                  onChange={(e) => set({ platform: e.target.value as CtaLink["platform"] })}
+                >
+                  {PLATFORMS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={link.handle}
+                  placeholder={c.handlePlaceholder}
+                  aria-label={c.handle}
+                  onChange={(e) => set({ handle: e.target.value })}
+                />
+                <button className="small-btn" onClick={() => onChange({ more: cta.more.filter((_, j) => j !== i) })}>
+                  {c.removePlatform}
+                </button>
+              </div>
+            );
+          })}
+          {cta.more.length < MAX_MORE && (
+            <button
+              className="link-btn cta-add"
+              onClick={() => {
+                // Start from a platform not used yet.
+                const used = new Set([cta.platform, ...cta.more.map((l) => l.platform)]);
+                const next = PLATFORMS.find((p) => !used.has(p.id)) ?? PLATFORMS[0];
+                onChange({ more: [...cta.more, { platform: next.id, handle: cta.handle }] });
+              }}
+            >
+              {c.addPlatform}
+            </button>
+          )}
           <div className="field">
             <span>{c.when}</span>
             <div className="segmented">
@@ -244,8 +293,7 @@ export function ColorPicker({
 }
 
 /** Clip pixels from the center of the pill to the frame's edges (cta.rs). */
-function pillBox(cta: Cta, w: number) {
-  const h = geoOf(cta).h;
+function pillBox(cta: Cta, w: number, h: number) {
   const left = Math.min(Math.max(cta.x * 1080 - w / 2, 0), 1080 - w);
   const top = Math.min(Math.max(cta.y * 1920 - h / 2, 0), 1920 - h);
   return { left, top };
@@ -276,13 +324,17 @@ export function CtaOverlay({
     if (pill.current) setW(pill.current.offsetWidth / k);
   });
   if (!cta.enabled || !cta.handle.trim()) return null;
-  const platform = platformOf(cta);
   const g = geoOf(cta);
-  const PILL_H = g.h;
-  const colors = look(cta, platform, k);
-  const label = (cta.text.trim() || defaultLabel(cta, language)).toUpperCase();
+  // The pills, one under the other (cta.rs `events`).
+  const pills = [
+    { platform: platformOf(cta), handle: cta.handle, label: cta.text.trim() },
+    ...cta.more
+      .filter((l) => l.handle.trim())
+      .map((l) => ({ platform: PLATFORMS.find((p) => p.id === l.platform) ?? PLATFORMS[0], handle: l.handle, label: "" })),
+  ];
+  const PILL_H = pills.length * g.h + (pills.length - 1) * STACK_GAP;
   const font = (fs: number) => fs * ASS_EM * k;
-  const { left, top } = pillBox(cta, w);
+  const { left, top } = pillBox(cta, w, PILL_H);
 
   function down(e: PointerEvent<HTMLDivElement>) {
     if (!onMove) return;
@@ -306,37 +358,46 @@ export function CtaOverlay({
   return (
     <div
       className={`cta-pill-pos ${onMove ? "movable" : ""}`}
-      style={{ left: left * k, top: top * k }}
+      // Pills are centered on the same x, like the render (cta.rs).
+      style={{ left: left * k, top: top * k, gap: STACK_GAP * k }}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
       title={onMove ? dragTitle : undefined}
+      ref={pill}
     >
-      <div
-        ref={pill}
-        className={`cta-pill cta-${cta.animation}`}
-        style={
-          {
-            height: g.h * k,
-            borderRadius: (g.h / 2) * k,
-            padding: `0 ${g.right * k}px 0 ${g.pad * k}px`,
-            gap: g.gap * k,
-            background: colors.background,
-            color: colors.fg,
-            boxShadow: colors.shadow,
-            "--cta-slide": `${SLIDE_FROM * k}px`,
-          } as React.CSSProperties
-        }
-      >
-        <div className="cta-pill-icon" style={{ width: g.iconD * k, height: g.iconD * k, background: colors.circle }}>
-          <Logo platform={platform} size={g.icon * k} color={colors.logo} />
-        </div>
-        <div className="cta-pill-text">
-          {g.labelFs > 0 && <span style={{ fontSize: font(g.labelFs), opacity: 0.81 }}>{label}</span>}
-          <span style={{ fontSize: font(g.handleFs) }}>{cta.handle}</span>
-        </div>
-      </div>
+      {pills.map((p, i) => {
+        const colors = look(cta, p.platform, k);
+        const label = (p.label || followLabel(p.platform.name, language)).toUpperCase();
+        return (
+          <div
+            key={i}
+            className={`cta-pill cta-${cta.animation}`}
+            style={
+              {
+                height: g.h * k,
+                borderRadius: (g.h / 2) * k,
+                padding: `0 ${g.right * k}px 0 ${g.pad * k}px`,
+                gap: g.gap * k,
+                background: colors.background,
+                color: colors.fg,
+                boxShadow: colors.shadow,
+                "--cta-slide": `${SLIDE_FROM * k}px`,
+                animationDelay: `${i * STAGGER_MS}ms`,
+              } as React.CSSProperties
+            }
+          >
+            <div className="cta-pill-icon" style={{ width: g.iconD * k, height: g.iconD * k, background: colors.circle }}>
+              <Logo platform={p.platform} size={g.icon * k} color={colors.logo} />
+            </div>
+            <div className="cta-pill-text">
+              {g.labelFs > 0 && <span style={{ fontSize: font(g.labelFs), opacity: 0.81 }}>{label}</span>}
+              <span style={{ fontSize: font(g.handleFs) }}>{p.handle}</span>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

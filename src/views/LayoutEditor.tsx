@@ -622,7 +622,7 @@ function Preview({
       )}
       {/* A new key replays the pop (not on every keystroke in the handle). */}
       <CtaOverlay
-        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.style}:${layout.cta.animation}`}
+        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.style}:${layout.cta.animation}:${layout.cta.more.length}`}
         cta={layout.cta}
         language={language}
         k={K}

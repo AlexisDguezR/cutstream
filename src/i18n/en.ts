@@ -638,6 +638,8 @@ export const en = {
     styles: { solid: "Solid", glass: "Glass", neon: "Neon", badge: "Badge" },
     animation: "Entrance",
     animations: { pop: "Pop", slide: "Slide up", fade: "Fade" },
+    addPlatform: "+ Add another platform",
+    removePlatform: "Remove",
   },
 
   fonts: {

@@ -636,6 +636,8 @@ export const es: Dict = {
     styles: { solid: "Sólido", glass: "Cristal", neon: "Neón", badge: "Insignia" },
     animation: "Entrada",
     animations: { pop: "Salto", slide: "Deslizar", fade: "Aparecer" },
+    addPlatform: "+ Agregar otra plataforma",
+    removePlatform: "Quitar",
   },
 
   fonts: {
