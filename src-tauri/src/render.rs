@@ -29,6 +29,8 @@ use crate::{captions, cta, settings, tools, transcribe, translate};
 /// Extra video downloaded on each side of a clip (sections start on a
 /// keyframe, and the user may want to nudge edges later).
 const MARGIN_MS: u64 = 5_000;
+/// Share of a clip's progress bar for downloading its video, when needed.
+const DOWNLOAD_SHARE: f64 = 0.3;
 
 /// Render every kept clip (or just the ones in `only`); updates
 /// `clips.json` with each output as it's done. Returns a note for the
@@ -130,15 +132,22 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let overlays = layout::prepare(&layout, &work)?;
 
         // 1. The video for this clip, and where the clip starts inside it.
+        // When the video is downloaded, that takes the first part of the
+        // clip's progress and encoding the rest.
+        let mut encode_from = 0.0;
         let (input, offset_ms) = match (&job.source, &job.video_path) {
             (_, Some(video)) => (PathBuf::from(video), clip.start),
             (Source::Url { url }, None) => match cached_section(&sections, clip.start, clip.end) {
                 Some((path, from)) => (path, clip.start - from),
                 None => {
-                    report(0.0, "downloading video");
+                    // yt-dlp first asks the site for the video's address
+                    // (several seconds), then the piece arrives.
+                    report(0.0, "finding the video");
                     let from = clip.start.saturating_sub(MARGIN_MS);
                     let to = clip.end + MARGIN_MS;
-                    let path = keep_section(download_section(task, url, from, to, &work)?, &sections, from, to)?;
+                    let progress = |f: f64| report(f * DOWNLOAD_SHARE, &format!("downloading video · {}%", (f * 100.0).round()));
+                    let path = keep_section(download_section(task, url, from, to, &work, &progress)?, &sections, from, to)?;
+                    encode_from = DOWNLOAD_SHARE;
                     (path, clip.start - from)
                 }
             },
@@ -146,8 +155,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         };
 
         // 2. Vertical video with captions, one heavy step at a time.
-        let _heavy = tasks::heavy(task, 1.0, || report(0.05, "waiting for memory: another job is using it"))?;
-        report(0.05, "rendering");
+        let _heavy = tasks::heavy(task, 1.0, || report(encode_from, "waiting for memory: another job is using it"))?;
+        report(encode_from, "rendering");
         let name = format!("{:02} - {}.mp4", number(&clip.id), safe_name(&clip.title, 70));
         let output = out_dir.join(&name);
         let tmp = work.join("output.mp4");
@@ -179,7 +188,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             let mut last_error = None;
             result = tasks::run(task, cmd, "ffmpeg", |line| {
                 if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<u64>().ok()) {
-                    report(0.05 + 0.95 * (us as f64 / 1000.0 / duration_ms as f64).min(1.0), "rendering");
+                    report(encode_from + (1.0 - encode_from) * (us as f64 / 1000.0 / duration_ms as f64).min(1.0), "rendering");
                 } else if !line.contains('=') {
                     last_error = Some(line.to_string());
                 }
@@ -289,7 +298,7 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
         }
         (Source::Url { url }, None) => {
             fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-            let got = download_section(&Task::default(), url, at_ms, at_ms + 3_000, &work);
+            let got = download_section(&Task::default(), url, at_ms, at_ms + 3_000, &work, &|_| {});
             match got {
                 Ok(p) => (p, 500),
                 Err(e) => {
@@ -325,14 +334,30 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
 
 /// Download just `from..to` (ms) of the VOD's video, up to 1080p.
 /// Tried again once if it fails and a newer yt-dlp is installed meanwhile.
-fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path) -> Result<PathBuf, StepError> {
-    match download_section_once(task, url, from, to, work) {
-        Err(StepError::Failed(_)) if crate::ytdlp::update_after_failure() => download_section_once(task, url, from, to, work),
+/// `progress` gets how much of the piece has arrived (0 to 1).
+fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path, progress: &(dyn Fn(f64) + Sync)) -> Result<PathBuf, StepError> {
+    match download_section_once(task, url, from, to, work, progress) {
+        Err(StepError::Failed(_)) if crate::ytdlp::update_after_failure() => {
+            download_section_once(task, url, from, to, work, progress)
+        }
         other => other,
     }
 }
 
-fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path) -> Result<PathBuf, StepError> {
+/// The `time=` of an ffmpeg progress line, in ms. yt-dlp has ffmpeg fetch
+/// a section, and it starts at the keyframe before it: negative times are
+/// that lead-in, counted as 0.
+fn ffmpeg_time_ms(line: &str) -> Option<u64> {
+    let t = line.split("time=").nth(1)?.split_whitespace().next()?;
+    if t.starts_with('-') {
+        return Some(0);
+    }
+    let mut parts = t.split(':');
+    let (h, m, s) = (parts.next()?.parse::<f64>().ok()?, parts.next()?.parse::<f64>().ok()?, parts.next()?.parse::<f64>().ok()?);
+    Some(((h * 3600.0 + m * 60.0 + s) * 1000.0) as u64)
+}
+
+fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path, progress: &(dyn Fn(f64) + Sync)) -> Result<PathBuf, StepError> {
     let ytdlp = tools::find_binary("yt-dlp").ok_or_else(|| tools::missing("yt-dlp"))?;
     let mut cmd = tools::command(&ytdlp);
     cmd.args(["--no-playlist", "--no-part", "--concurrent-fragments", "8"])
@@ -348,6 +373,9 @@ fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path
     cmd.arg("--").arg(url).env("PYTHONUTF8", "1");
     let mut last_error = None;
     tasks::run(task, cmd, "yt-dlp", |line| {
+        if let Some(t) = ffmpeg_time_ms(line) {
+            progress((t as f64 / (to - from).max(1) as f64).min(1.0));
+        }
         if let Some(e) = line.strip_prefix("ERROR:") {
             last_error = Some(e.trim().to_string());
         }
@@ -399,6 +427,15 @@ fn secs(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_ffmpeg_section_progress() {
+        let line = "frame=  418 fps= 69 q=-1.0 size=    3584KiB time=00:00:02.19 bitrate=13382.2kbits/s speed=0.363x";
+        assert_eq!(ffmpeg_time_ms(line), Some(2190));
+        assert_eq!(ffmpeg_time_ms("frame=    1 fps=0.0 size=       0KiB time=-00:00:04.86 bitrate=N/A"), Some(0));
+        assert_eq!(ffmpeg_time_ms("frame= 893 Lsize= 7161KiB time=01:02:03.50 bitrate=5858.5kbits/s"), Some(3_723_500));
+        assert_eq!(ffmpeg_time_ms("[download] Destination: source.mp4"), None);
+    }
 
     #[test]
     fn makes_safe_file_names() {
