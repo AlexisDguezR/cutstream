@@ -198,6 +198,19 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
           (((now - firstWord.current.at) / 1000) * (100 - wordsPercent)) / (wordsPercent - firstWord.current.percent),
         )
       : null;
+  // Smoothly count down the backend's ETA every second between 5% progress
+  // jumps so "left" ticks alongside "elapsed" instead of looking frozen.
+  const rawBackendEta = reportedStage === stage ? (current?.eta ?? null) : null;
+  const etaAnchor = useRef<{ stage: Stage | null; eta: number; at: number } | null>(null);
+  if (rawBackendEta == null) {
+    etaAnchor.current = null;
+  } else if (!etaAnchor.current || etaAnchor.current.stage !== stage || etaAnchor.current.eta !== rawBackendEta) {
+    etaAnchor.current = { stage, eta: rawBackendEta, at: Date.now() };
+  }
+  const liveBackendEta = etaAnchor.current
+    ? Math.max(1, etaAnchor.current.eta - Math.max(0, Math.floor((now - etaAnchor.current.at) / 1000)))
+    : null;
+  const displayEta = liveBackendEta ?? renderEta ?? wordsEta;
   const meta = [job.channel, formatDate(job.uploadDate), job.durationMs != null ? formatTime(job.durationMs) : null].filter(
     Boolean,
   );
@@ -330,7 +343,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                   ? `usually about ${formatDuration(speechEstimate * 1000)}`
                   : stage === "ai"
                     ? "usually about a minute"
-                    : formatEta((reportedStage === stage ? current?.eta : null) ?? renderEta ?? wordsEta),
+                    : formatEta(displayEta),
               ]
                 .filter(Boolean)
                 .join(" · ")}
