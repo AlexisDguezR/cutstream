@@ -188,6 +188,24 @@ export interface Layout {
   borderColor: string;
   shadow: boolean;
   cta: Cta;
+  /** The clip's title over its first seconds (hook.rs). */
+  hook: Hook;
+}
+
+export type HookStyle = "box" | "outline";
+
+/** The clip's title over its first seconds (hook.rs). */
+export interface Hook {
+  enabled: boolean;
+  seconds: number;
+  style: HookStyle;
+  /** "#rrggbb": the box's color, or the text's with "outline". */
+  color: string;
+  size: number;
+  uppercase: boolean;
+  /** Vertical center, as a share of the height. */
+  y: number;
+  animation: CtaAnimation;
 }
 
 export type PickMode = "free" | "cloud";

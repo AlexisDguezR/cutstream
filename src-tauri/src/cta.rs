@@ -402,12 +402,12 @@ fn slide(e: &El, from: u64, to: u64) -> String {
 }
 
 /// How long the exit takes.
-const EXIT_MS: u64 = 250;
+pub(crate) const EXIT_MS: u64 = 250;
 
 /// The event that takes `e` away over `from..to`, the entrance in reverse:
 /// shrinking toward the group's `center` (pop), dropping (slide) or just
 /// fading, always fading out.
-fn exit(e: &El, center: (f64, f64), animation: &str, from: u64, to: u64) -> String {
+pub(crate) fn exit(e: &El, center: (f64, f64), animation: &str, from: u64, to: u64) -> String {
     let d = to - from;
     let motion = match animation {
         "slide" => format!("\\move({:.1},{:.1},{:.1},{:.1},0,{d})", e.cx, e.cy, e.cx, e.cy + SLIDE_FROM / 2.0),
@@ -442,14 +442,25 @@ fn fade(e: &El, from: u64, to: u64) -> String {
     )
 }
 
-/// One piece of the call to action, centered on (`cx`, `cy`).
-struct El {
-    layer: u32,
-    cx: f64,
-    cy: f64,
+/// One piece of the call to action (or the hook, `hook.rs`), centered on
+/// (`cx`, `cy`).
+pub(crate) struct El {
+    pub layer: u32,
+    pub cx: f64,
+    pub cy: f64,
     /// Override tags, without position or scale.
-    tags: String,
-    content: String,
+    pub tags: String,
+    pub content: String,
+}
+
+/// The events that bring `e` in over `from..to` with `animation` ("pop"
+/// scales around the group's `center`).
+pub(crate) fn enter(e: &El, center: (f64, f64), animation: &str, from: u64, to: u64) -> String {
+    match animation {
+        "slide" => slide(e, from, to),
+        "fade" => fade(e, from, to),
+        _ => pop(e, center, from, to),
+    }
 }
 
 /// Pop-in timing: grow to `POP_PEAK` in `POP_GROW` ms, settle in `POP_SETTLE` ms.
@@ -762,11 +773,11 @@ pub fn text_width(text: &str, fs: f64) -> f64 {
     crate::fonts::text_width("Arial Black", false, text, fs)
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('\\', "\u{29F5}").replace('{', "(").replace('}', ")").replace('\n', " ")
 }
 
-fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
+pub(crate) fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
     let h = s.strip_prefix('#')?;
     if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
@@ -775,11 +786,11 @@ fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
     Some((n(0)?, n(2)?, n(4)?))
 }
 
-fn ass_color(r: u8, g: u8, b: u8) -> String {
+pub(crate) fn ass_color(r: u8, g: u8, b: u8) -> String {
     format!("&H{b:02X}{g:02X}{r:02X}&")
 }
 
-fn luminance(r: u8, g: u8, b: u8) -> f64 {
+pub(crate) fn luminance(r: u8, g: u8, b: u8) -> f64 {
     (0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64) / 255.0
 }
 

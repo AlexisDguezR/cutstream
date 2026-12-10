@@ -8,6 +8,7 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 - **Live transcript on Windows is hidden, not fixed:** it now stays hidden on Windows because whisper-cli's piped stdout arrives in bursts. Showing it again would need a pseudo-console (ConPTY) for whisper-cli, or a whisper.cpp build that flushes stdout after each segment.
 
 ## 2. Feature ideas
+- **Hook title in the caption language:** when captions are translated, the hook still shows the clip's title as written. Translate it with the captions (`translate.rs`).
 
 ---
 

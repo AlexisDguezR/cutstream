@@ -573,7 +573,7 @@ export const es: Dict = {
     jobGone: "El stream de este clip ya no está en la lista.",
   },
   layout: {
-    sections: { layout: "Diseño", captions: "Subtítulos", cta: "Llamado a la acción" },
+    sections: { layout: "Diseño", captions: "Subtítulos", cta: "Llamado a la acción", hook: "Gancho" },
     whatToChange: "Qué cambiar",
     kinds: {
       blur: { label: "Difuminado", hint: "Toda la imagen sobre una copia difuminada. No se recorta nada." },
@@ -621,6 +621,7 @@ export const es: Dict = {
     saving: "Guardando…",
     saved: "Guardado ✓",
     replayExit: "Ver salida",
+    hookCovered: (app: string) => `El gancho choca con la barra superior o el texto inferior de ${app}. Arrástralo en la vista previa.`,
   },
 
   captions: {
@@ -676,6 +677,17 @@ export const es: Dict = {
     exitHint: "en el último cuarto de segundo, la entrada al revés",
   },
 
+  hook: {
+    enable: "Mostrar el título del clip al inicio",
+    enableHint: "la frase que hace que se queden; es el título que pones en Revisión",
+    styles: { box: "Recuadro", outline: "Contorno" },
+    size: (n: number) => `Tamaño · ${n}`,
+    seconds: (s: number) => `En pantalla · ${s} s`,
+    boxColor: "Color del recuadro",
+    textColor: "Color del texto",
+    uppercase: "MAYÚSCULAS",
+    hint: "Con la fuente de los subtítulos. Los títulos largos ocupan hasta tres líneas. Arrástralo arriba o abajo en la vista previa.",
+  },
   fonts: {
     font: "Fuente",
     downloading: (name: string) => ` · descargando ${name}…`,

@@ -272,6 +272,7 @@ fn clip_ass(
     let words = translate::caption_words(job, translations, clip, words);
     captions::build(&words, clip.start, clip.end, style)
         + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref())
+        + &crate::hook::events(&layout.hook, &clip.title, style, clip.end - clip.start)
 }
 
 /// Freeze the last frame for `hold_ms` before the captions are drawn, so the

@@ -275,6 +275,11 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .swatch.picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; border: none; }
 
 .cta-pill-pos { position: absolute; display: flex; flex-direction: column; align-items: center; }
+/* The hook (HookEditor.tsx): lines centered across, each on its own box. */
+.hook-pos { position: absolute; left: 0; right: 0; }
+.hook-pos.movable { cursor: grab; touch-action: none; }
+.hook-pos.movable:active { cursor: grabbing; }
+.hook-line { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; paint-order: stroke fill; }
 .cta-more { display: flex; gap: 8px; align-items: center; }
 .cta-more select { flex: none; width: 120px; }
 .cta-more input { flex: 1; min-width: 0; }

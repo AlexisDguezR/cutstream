@@ -4,6 +4,7 @@ import { api, CamRect, CaptionStyle, Cta, Job, Layout, LayoutKind } from "../lib
 import CaptionPreview, { chunkWords } from "./CaptionPreview";
 import CaptionControls from "./CaptionControls";
 import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
+import { HookControls, HookOverlay } from "./HookEditor";
 import { t, useT } from "../i18n";
 import { overlaps, SafeArea, SAFE_AREAS, SafeAreaId, savedSafeArea, saveSafeArea } from "../lib/safeAreas";
 
@@ -26,8 +27,8 @@ interface Props {
   onError: (msg: string) => void;
 }
 
-type Section = "layout" | "captions" | "cta";
-const SECTIONS: Section[] = ["layout", "captions", "cta"];
+type Section = "layout" | "captions" | "cta" | "hook";
+const SECTIONS: Section[] = ["layout", "captions", "cta", "hook"];
 
 const KINDS: LayoutKind[] = ["blur", "center", "stacked", "circle", "rounded"];
 const COLORS = ["#ffffff", "#ffd700", "#ff4d6d", "#9146ff", "#3ccf8e", "#111111"];
@@ -125,11 +126,17 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   // (its width depends on the text), to check it against the safe area.
   const previewCol = useRef<HTMLDivElement>(null);
   const [ctaBox, setCtaBox] = useState<Box | null>(null);
+  const [hookBox, setHookBox] = useState<Box | null>(null);
   useEffect(() => {
     const id = requestAnimationFrame(() => {
-      const el = previewCol.current?.querySelector<HTMLElement>(".cta-pill-pos");
-      const box = el ? { x: el.offsetLeft / K, y: el.offsetTop / K, w: el.offsetWidth / K, h: el.offsetHeight / K } : null;
-      setCtaBox((prev) => (sameBox(prev, box) ? prev : box));
+      const measure = (selector: string): Box | null => {
+        const el = previewCol.current?.querySelector<HTMLElement>(selector);
+        return el ? { x: el.offsetLeft / K, y: el.offsetTop / K, w: el.offsetWidth / K, h: el.offsetHeight / K } : null;
+      };
+      const cta = measure(".cta-pill-pos");
+      const hook = measure(".hook-pos");
+      setCtaBox((prev) => (sameBox(prev, cta) ? prev : cta));
+      setHookBox((prev) => (sameBox(prev, hook) ? prev : hook));
     });
     return () => cancelAnimationFrame(id);
   });
@@ -255,7 +262,9 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   }, [frame?.w, frame?.h, layout?.kind]);
 
   if (!layout) return null;
-  const covered = safe ? safeWarnings(safe, captionStyle, layout.cta.enabled ? ctaBox : null, lt) : [];
+  const covered = safe
+    ? safeWarnings(safe, captionStyle, layout.cta.enabled ? ctaBox : null, layout.hook.enabled ? hookBox : null, lt)
+    : [];
   const kind = lt.kinds[layout.kind] ?? lt.kinds.blur;
   const channel = target.kind === "job" ? target.job.channel : target.channel || null;
   const language = job?.language ?? null;
@@ -451,6 +460,10 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
             />
           )}
 
+          {section === "hook" && (
+            <HookControls hook={layout.hook} onChange={(patch) => change({ hook: { ...layout.hook, ...patch } })} />
+          )}
+
           {target.kind === "job" && section !== "captions" && (
             <label className="check">
               <input
@@ -478,8 +491,9 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
             leaving={leaving}
             onMove={(camX, camY) => change({ camX, camY })}
             onMoveCta={(x, y) => change({ cta: { ...layout.cta, x, y } })}
+            onMoveHook={(y) => change({ hook: { ...layout.hook, y } })}
           />
-          {layout.cta.enabled && (
+          {(layout.cta.enabled || layout.hook.enabled) && (
             <div className="row">
               <button className="link-btn" onClick={() => setReplay((n) => n + 1)}>
                 {lt.replay}
@@ -532,7 +546,13 @@ const sameBox = (a: Box | null, b: Box | null) =>
  * bottom text (their lines' width changes word by word, so not the buttons);
  * the call to action against everything.
  */
-function safeWarnings(safe: SafeArea, style: CaptionStyle | null, cta: Box | null, lt: ReturnType<typeof useT>["layout"]) {
+function safeWarnings(
+  safe: SafeArea,
+  style: CaptionStyle | null,
+  cta: Box | null,
+  hook: Box | null,
+  lt: ReturnType<typeof useT>["layout"],
+) {
   const out: string[] = [];
   if (style) {
     // The last line's bottom sits at the caption position (captions.rs); one line above it.
@@ -541,6 +561,8 @@ function safeWarnings(safe: SafeArea, style: CaptionStyle | null, cta: Box | nul
     if (safe.zones.some((z) => z.kind !== "side" && overlaps(lines, z))) out.push(lt.captionsCovered(safe.name));
   }
   if (cta && safe.zones.some((z) => overlaps(cta, z))) out.push(lt.ctaCovered(safe.name));
+  // The hook is centered and narrower than the frame; like captions, not checked against the buttons.
+  if (hook && safe.zones.some((z) => z.kind !== "side" && overlaps(hook, z))) out.push(lt.hookCovered(safe.name));
   return out;
 }
 
@@ -612,6 +634,7 @@ function Preview({
   leaving,
   onMove,
   onMoveCta,
+  onMoveHook,
   safeArea,
 }: {
   safeArea: SafeArea | null;
@@ -624,6 +647,7 @@ function Preview({
   leaving: boolean;
   onMove: (camX: number, camY: number) => void;
   onMoveCta: (x: number, y: number) => void;
+  onMoveHook: (y: number) => void;
 }) {
   const lt = useT().layout;
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
@@ -648,6 +672,16 @@ function Preview({
         onMove={onMoveCta}
         leaving={leaving}
       />
+      {captionStyle && (
+        <HookOverlay
+          key={`hook:${replay}:${layout.hook.enabled}:${layout.hook.style}:${layout.hook.animation}`}
+          hook={layout.hook}
+          title={caption}
+          captionStyle={captionStyle}
+          k={K}
+          onMove={onMoveHook}
+        />
+      )}
       {/* On top, so what it covers shows; clicks go through to the CTA. */}
       {safeArea && (
         <div className="pv-safe" aria-hidden="true">

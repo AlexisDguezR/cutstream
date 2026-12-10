@@ -18,6 +18,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cta::Cta;
+use crate::hook::Hook;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ pub struct Layout {
     pub shadow: bool,
     /// "Follow me on…", drawn with the captions (`cta.rs`).
     pub cta: Cta,
+    /// The clip's title over its first seconds (`hook.rs`).
+    pub hook: Hook,
 }
 
 impl Default for Layout {
@@ -89,6 +92,7 @@ impl Default for Layout {
             border_color: "#ffffff".into(),
             shadow: true,
             cta: Cta::default(),
+            hook: Hook::default(),
         }
     }
 }
@@ -119,6 +123,7 @@ impl Layout {
         self.cam_y = self.cam_y.clamp(0.0, 1.0);
         self.border_width = self.border_width.clamp(2, 40);
         self.cta = self.cta.sanitized();
+        self.hook = self.hook.sanitized();
         if parse_hex(&self.border_color).is_none() {
             self.border_color = "#ffffff".into();
         }

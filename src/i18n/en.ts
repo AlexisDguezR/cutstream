@@ -576,7 +576,7 @@ export const en = {
     jobGone: "This clip's stream isn't in the list any more.",
   },
   layout: {
-    sections: { layout: "Layout", captions: "Captions", cta: "Call to action" },
+    sections: { layout: "Layout", captions: "Captions", cta: "Call to action", hook: "Hook" },
     whatToChange: "What to change",
     kinds: {
       blur: { label: "Blur", hint: "The whole frame over a blurred copy. Nothing is cut off." },
@@ -623,6 +623,7 @@ export const en = {
     saving: "Saving…",
     saved: "Saved ✓",
     replayExit: "Preview exit",
+    hookCovered: (app: string) => `The hook runs into ${app}'s top bar or bottom text. Drag it in the preview.`,
   },
 
   captions: {
@@ -678,6 +679,17 @@ export const en = {
     exitHint: "in the last quarter second, the entrance in reverse",
   },
 
+  hook: {
+    enable: "Show the clip's title at the start",
+    enableHint: "the line that makes people stay; it's the title you set in Review",
+    styles: { box: "Box", outline: "Outline" },
+    size: (n: number) => `Size · ${n}`,
+    seconds: (s: number) => `On screen · ${s} s`,
+    boxColor: "Box color",
+    textColor: "Text color",
+    uppercase: "UPPERCASE",
+    hint: "In the captions' font. Long titles wrap to three lines. Drag it up or down in the preview.",
+  },
   fonts: {
     font: "Font",
     downloading: (name: string) => ` · downloading ${name}…`,

@@ -8,6 +8,7 @@ mod cta;
 mod download;
 mod fonts;
 mod home;
+mod hook;
 mod jobs;
 mod layout;
 mod llm;

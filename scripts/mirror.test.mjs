@@ -20,6 +20,8 @@ const ctaTs = read("src/views/CtaEditor.tsx");
 const previewTs = read("src/views/CaptionPreview.tsx");
 const layoutTs = read("src/views/LayoutEditor.tsx");
 const platformsTs = read("src/lib/platforms.ts");
+const hookRs = read("src-tauri/src/hook.rs");
+const hookTs = read("src/views/HookEditor.tsx");
 const css = read("src/App.css");
 
 /** A number expression like `1080.0 - 2.0 * 60.0`, without Rust's type suffixes. */
@@ -145,6 +147,15 @@ test("caption box and pop-in match captions.rs", () => {
   const peak = frames.match(/(\d+)% \{ transform: scale\((1\.\d+)\)/);
   close(Number(peak[1]) / 100, c("REVEAL_GROW_MS") / c("REVEAL_SETTLE_MS"), "word-appear peak time");
   close(Number(peak[2]) * 100, c("REVEAL_OVERSHOOT"), "word-appear overshoot", 0.01);
+});
+
+test("hook preview matches hook.rs", () => {
+  for (const name of ["MAX_W", "MAX_LINES", "MIN_SIZE", "SHRINK_STEP", "PAD_X", "BOX_H", "RADIUS", "LINE_STEP", "OUTLINE"]) {
+    assert.equal(constant(hookTs, name, "HookEditor.tsx"), constant(hookRs, name, "hook.rs"), name);
+  }
+  assert.equal(constant(hookTs, "SLIDE_FROM", "HookEditor.tsx"), constant(ctaRs, "SLIDE_FROM", "cta.rs"), "SLIDE_FROM");
+  assert.deepEqual(strings(hookTs, "STYLES"), strings(hookRs, "STYLES"));
+  assert.deepEqual(strings(hookTs, "ANIMATIONS"), strings(ctaRs, "ANIMATIONS"));
 });
 
 test("layout preview matches layout.rs", () => {
