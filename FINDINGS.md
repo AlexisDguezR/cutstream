@@ -4,6 +4,12 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 
 ---
 
+## 0. FFmpeg error when editing/rendering a clip (`ffmpeg exited with code 3436169992`)
+- **What happened:** Editing/rendering a clip on Windows failed with `ffmpeg exited with code 3436169992` (`0xCCCF0B08` / `-858797304` signed 32-bit).
+- **What to check:**
+  - Inspect `src-tauri/src/render.rs`, `src-tauri/src/jobs.rs` (`clip_preview`), and `src-tauri/src/layout.rs` (frame extraction / NVENC encoder / ASS filter / Windows path escaping).
+  - Ensure FFmpeg's last `stderr` error line is always surfaced in the error message instead of only the raw Windows exit code so failures are immediately diagnosable.
+
 ## 1. "Render this clip" UX issues
 - **Shows all selected clips on the render screen:** Clicking **"Render this clip"** (e.g., on clip 6) shows `Clip 1 of 1` on the progress bar, but the grid below says `Clips · 1 of 6 ready` and marks clips 2–5 as `Waiting` even though they aren't queued to render.
 - **Resets selection to clip 1 after returning to Review:** After rendering a single clip (e.g., clip 6) finishes and returns to Review, it selects clip 1 instead of keeping the clip you just rendered selected.
