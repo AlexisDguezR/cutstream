@@ -424,6 +424,17 @@ interface DetailProps {
   onError: (msg: string) => void;
 }
 
+/** Why a frame couldn't be made, in a few words. */
+function frameReason(error: string): string {
+  if (!navigator.onLine) return "no internet connection.";
+  const msg = error.replace(/^Could not get a frame( of the video)?: /, "").trim();
+  if (/unable to download|getaddrinfo|nodename nor servname|timed out|connection/i.test(msg)) {
+    return "couldn't reach the video site. Check the internet connection.";
+  }
+  const short = msg.length > 140 ? `${msg.slice(0, 140)}…` : msg;
+  return short.endsWith(".") || short.endsWith("…") ? short : `${short}.`;
+}
+
 /** Everything about the selected clip. */
 function ClipDetail(p: DetailProps) {
   const { job, clip } = p;
@@ -435,7 +446,9 @@ function ClipDetail(p: DetailProps) {
     [p.transcript, range.start, range.end],
   );
   const [frame, setFrame] = useState<string | null>(null);
-  const [frameFailed, setFrameFailed] = useState(false);
+  // Why the frame couldn't be made, if it couldn't; `frameTry` retries.
+  const [frameError, setFrameError] = useState<string | null>(null);
+  const [frameTry, setFrameTry] = useState(0);
   // The clip's text being fixed by hand (the draft), or null.
   const [draft, setDraft] = useState<string | null>(null);
   const [savingText, setSavingText] = useState(false);
@@ -454,16 +467,25 @@ function ClipDetail(p: DetailProps) {
   }
 
   // A frame of the moment (cached; the same times the layout editor uses).
+  // A link job downloads a few seconds of video for it, so it can fail
+  // offline: say why, and try again on click or when the connection is back.
   useEffect(() => {
     let alive = true;
+    setFrameError(null);
     api
       .layoutFrame(job.id, Math.min(clip.start + 3000, clip.end))
       .then((path) => alive && setFrame(convertFileSrc(path)))
-      .catch(() => alive && setFrameFailed(true));
+      .catch((e) => alive && setFrameError(frameReason(String(e))));
     return () => {
       alive = false;
     };
-  }, [job.id, clip.id]);
+  }, [job.id, clip.id, frameTry]);
+  useEffect(() => {
+    if (!frameError) return;
+    const retry = () => setFrameTry((n) => n + 1);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [frameError]);
 
   // Another clip, another text.
   useEffect(() => setDraft(null), [clip.id]);
@@ -495,9 +517,17 @@ function ClipDetail(p: DetailProps) {
         {frame ? (
           <img src={frame} alt="" className="clip-frame" />
         ) : (
-          <div className={`clip-frame ${frameFailed ? "empty" : "skeleton-block"}`}>
-            {frameFailed && <span className="hint">No preview frame</span>}
-          </div>
+          frameError ? (
+            <button className="clip-frame empty" onClick={() => setFrameTry((n) => n + 1)} title="Try again">
+              <span className="hint">
+                No preview frame: {frameError}
+                <br />
+                Click to try again.
+              </span>
+            </button>
+          ) : (
+            <div className="clip-frame skeleton-block" />
+          )
         )}
         <button className="play-btn" onClick={p.onPlay} disabled={p.loadingAudio} aria-label={p.playing ? "Stop" : "Play"}>
           {p.loadingAudio ? "…" : p.playing ? "■" : "▶"}

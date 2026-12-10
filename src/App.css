@@ -399,6 +399,8 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
 .clip-media { position: relative; }
 .clip-frame { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: #000; }
 .clip-frame.empty { display: grid; place-items: center; border: 1px dashed var(--border); background: var(--panel-2); }
+button.clip-frame.empty { width: 100%; height: auto; padding: 16px; font: inherit; color: inherit; text-align: center; cursor: pointer; }
+button.clip-frame.empty:hover { border-color: var(--muted); }
 .play-btn {
   position: absolute; left: 12px; bottom: 12px; width: 44px; height: 44px; border-radius: 50%; padding: 0;
   display: grid; place-items: center; font-size: 15px; color: #fff; border: none;
