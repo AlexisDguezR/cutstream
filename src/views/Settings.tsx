@@ -45,8 +45,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
   }, [draft.cloudProvider]);
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
 
-  const refreshTools = () => {
-    setTools(null);
+  /** `quiet` keeps the current list on screen while checking. */
+  const refreshTools = (quiet = false) => {
+    if (!quiet) setTools(null);
     api.checkTools().then(setTools).catch((e) => toast.error(String(e)));
   };
   const [updatingYtdlp, setUpdatingYtdlp] = useState(false);
@@ -56,12 +57,12 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       .updateYtdlp()
       .then((msg) => {
         toast.ok(msg);
-        refreshTools();
+        refreshTools(true);
       })
       .catch(toast.error)
       .finally(() => setUpdatingYtdlp(false));
   };
-  useEffect(refreshTools, []);
+  useEffect(() => refreshTools(), []);
 
   const [tab, setTab] = useState<TabId>("picking");
   const [system, setSystem] = useState<SystemInfo | null>(null);
@@ -602,7 +603,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       <section className="card">
         <div className="row spread">
           <h2>Tools</h2>
-          <button onClick={refreshTools}>Check again</button>
+          <button onClick={() => refreshTools()}>Check again</button>
         </div>
         {!tools ? (
           <p className="muted">Checking…</p>
@@ -639,7 +640,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             </span>
           </label>
           <button onClick={updateYtdlp} disabled={updatingYtdlp}>
-            {updatingYtdlp ? "Checking…" : "Update yt-dlp now"}
+            {updatingYtdlp ? "Looking for a new version…" : "Update yt-dlp now"}
           </button>
         </div>
       </section>

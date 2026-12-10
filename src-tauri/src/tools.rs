@@ -267,7 +267,32 @@ pub fn heavy_command(path: &Path) -> Command {
     }
 }
 
+/// Versions already read, by file and arguments. A file's size and
+/// modified time tell when it changed. yt-dlp's macOS build takes about 7 s
+/// to start (it unpacks itself each run), so each file is asked only once.
+type VersionKey = (PathBuf, String, u64, Option<std::time::SystemTime>);
+static VERSIONS: Mutex<Vec<(VersionKey, String)>> = Mutex::new(Vec::new());
+
+/// `read`'s answer for this file, remembered while the file is unchanged.
+/// Failures aren't remembered.
+pub fn cached_version(path: &Path, args: &[&str], read: impl FnOnce() -> Option<String>) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let key = (path.to_path_buf(), args.join(" "), meta.len(), meta.modified().ok());
+    if let Some((_, v)) = VERSIONS.lock().unwrap().iter().find(|(k, _)| *k == key) {
+        return Some(v.clone());
+    }
+    let v = read()?;
+    let mut cache = VERSIONS.lock().unwrap();
+    cache.retain(|(k, _)| k.0 != key.0 || k.1 != key.1);
+    cache.push((key, v.clone()));
+    Some(v)
+}
+
 fn read_version(path: &Path, args: &[&str]) -> Option<String> {
+    cached_version(path, args, || read_version_now(path, args))
+}
+
+fn read_version_now(path: &Path, args: &[&str]) -> Option<String> {
     let out = command(path).args(args).output().ok()?;
     let text = if out.stdout.is_empty() { out.stderr } else { out.stdout };
     String::from_utf8_lossy(&text)
@@ -277,23 +302,25 @@ fn read_version(path: &Path, args: &[&str]) -> Option<String> {
         .map(|l| l.chars().take(80).collect())
 }
 
+/// Every tool's status, checked side by side (yt-dlp is slow to start).
 pub fn check_all() -> Vec<ToolStatus> {
-    TOOLS
-        .iter()
-        .map(|spec| {
-            let path = find_binary(spec.binary);
-            let version = path.as_ref().and_then(|p| read_version(p, spec.version_args));
-            let warning = (spec.id == "ffmpeg" && path.is_some() && find_ffmpeg_with_captions().is_none())
-                .then(no_captions);
-            ToolStatus {
-                id: spec.id,
-                name: spec.name,
-                purpose: spec.purpose,
-                path: path.map(|p| p.display().to_string()),
-                version,
-                install_hint: fix_hint(spec.install_hint),
-                warning,
-            }
-        })
-        .collect()
+    std::thread::scope(|scope| {
+        let checks: Vec<_> = TOOLS.iter().map(|spec| scope.spawn(move || check_one(spec))).collect();
+        checks.into_iter().filter_map(|c| c.join().ok()).collect()
+    })
+}
+
+fn check_one(spec: &ToolSpec) -> ToolStatus {
+    let path = find_binary(spec.binary);
+    let version = path.as_ref().and_then(|p| read_version(p, spec.version_args));
+    let warning = (spec.id == "ffmpeg" && path.is_some() && find_ffmpeg_with_captions().is_none()).then(no_captions);
+    ToolStatus {
+        id: spec.id,
+        name: spec.name,
+        purpose: spec.purpose,
+        path: path.map(|p| p.display().to_string()),
+        version,
+        install_hint: fix_hint(spec.install_hint),
+        warning,
+    }
 }

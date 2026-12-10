@@ -97,6 +97,10 @@ fn parse_version(v: &str) -> Vec<u64> {
 }
 
 fn version_of(path: &Path) -> Option<String> {
+    tools::cached_version(path, &["--version"], || version_now(path))
+}
+
+fn version_now(path: &Path) -> Option<String> {
     let out = tools::command(path).arg("--version").output().ok()?;
     let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !v.is_empty()).then_some(v)
@@ -267,7 +271,8 @@ pub fn update_after_failure() -> bool {
 }
 
 /// At startup, in the background: drop a downloaded copy that's no newer
-/// than the bundled one (the app was updated since), then the daily check.
+/// than the bundled one (the app was updated since), the daily check, then
+/// every tool's version for Settings → Tools.
 pub fn startup(auto_update: bool) {
     std::thread::spawn(move || {
         if let Some(dir) = DIR.get() {
@@ -299,6 +304,8 @@ pub fn startup(auto_update: bool) {
                 eprintln!("{e}");
             }
         }
+        // Read every tool's version now, so Settings → Tools opens at once.
+        tools::check_all();
     });
 }
 
