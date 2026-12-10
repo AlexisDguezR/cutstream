@@ -138,6 +138,8 @@ export interface Cta {
   color: string;
   style: CtaStyle;
   animation: CtaAnimation;
+  /** "bar" only: leave at the clip's end, the entrance in reverse (cta.rs `exit`). */
+  exit: boolean;
   /** Other platforms, as pills under the first (at most 2, cta.rs `MAX_MORE`). */
   more: CtaLink[];
 }

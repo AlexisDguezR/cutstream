@@ -105,6 +105,15 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   const [loadingFrame, setLoadingFrame] = useState(false);
   const [remember, setRemember] = useState(true);
   const [replay, setReplay] = useState(0);
+  // Showing the exit: the pill leaves, then comes back in.
+  const [leaving, setLeaving] = useState(false);
+  const previewExit = () => {
+    setLeaving(true);
+    window.setTimeout(() => {
+      setLeaving(false);
+      setReplay((n) => n + 1);
+    }, 700);
+  };
   // The platform whose buttons and text the preview shades, if any.
   const [safeId, setSafeId] = useState<SafeAreaId | null>(savedSafeArea);
   const safe = SAFE_AREAS.find((a) => a.id === safeId) ?? null;
@@ -466,13 +475,21 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
             language={language}
             captionStyle={captionStyle}
             replay={replay}
+            leaving={leaving}
             onMove={(camX, camY) => change({ camX, camY })}
             onMoveCta={(x, y) => change({ cta: { ...layout.cta, x, y } })}
           />
           {layout.cta.enabled && (
-            <button className="link-btn" onClick={() => setReplay((n) => n + 1)}>
-              {lt.replay}
-            </button>
+            <div className="row">
+              <button className="link-btn" onClick={() => setReplay((n) => n + 1)}>
+                {lt.replay}
+              </button>
+              {layout.cta.mode === "bar" && layout.cta.exit && (
+                <button className="link-btn" onClick={previewExit} disabled={leaving}>
+                  {lt.replayExit}
+                </button>
+              )}
+            </div>
           )}
           <div className="safe-area">
             <span className="hint">{lt.safeArea}</span>
@@ -592,6 +609,7 @@ function Preview({
   language,
   captionStyle,
   replay,
+  leaving,
   onMove,
   onMoveCta,
   safeArea,
@@ -603,6 +621,7 @@ function Preview({
   language: string | null;
   captionStyle: CaptionStyle | null;
   replay: number;
+  leaving: boolean;
   onMove: (camX: number, camY: number) => void;
   onMoveCta: (x: number, y: number) => void;
 }) {
@@ -627,6 +646,7 @@ function Preview({
         language={language}
         k={K}
         onMove={onMoveCta}
+        leaving={leaving}
       />
       {/* On top, so what it covers shows; clicks go through to the CTA. */}
       {safeArea && (

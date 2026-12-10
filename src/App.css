@@ -306,10 +306,17 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
   55% { transform: translateY(calc(var(--cta-slide) * 0.15)); opacity: 1; }
   100% { transform: translateY(0); opacity: 1; }
 }
+/* cta.rs `exit`: 250 ms, the entrance in reverse; the pill stays gone. */
+.cta-pop-out { animation: cta-pop-out 250ms linear both; }
+@keyframes cta-pop-out { to { transform: scale(0.4); opacity: 0; } }
+.cta-slide-out { animation: cta-slide-out 250ms linear both; }
+@keyframes cta-slide-out { to { transform: translateY(calc(var(--cta-slide) * 0.5)); opacity: 0; } }
+.cta-fade-out { animation: cta-fade-out 250ms linear both; }
+@keyframes cta-fade-out { to { opacity: 0; } }
 /* cta.rs `fade`: 320 ms. */
 .cta-fade { animation: cta-fade 320ms linear both; }
 @keyframes cta-fade { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .cta-pop, .cta-slide, .cta-fade { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cta-pop, .cta-slide, .cta-fade, .cta-pop-out, .cta-slide-out, .cta-fade-out { animation: none; } }
 
 /* Render button stays in view while scrolling the review. */
 .render-bar {

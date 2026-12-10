@@ -293,6 +293,14 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
               ))}
             </div>
           </div>
+          {cta.mode === "bar" && (
+            <label className="check">
+              <input type="checkbox" checked={cta.exit} onChange={(e) => onChange({ exit: e.target.checked })} />
+              <span>
+                {c.exit} <span className="hint">· {c.exitHint}</span>
+              </span>
+            </label>
+          )}
           <div className="layout-toggles">
             {cta.mode === "end" && (
               <label className="border-width">
@@ -384,11 +392,14 @@ export function CtaOverlay({
   language,
   k,
   onMove,
+  leaving = false,
 }: {
   cta: Cta;
   language: string | null;
   k: number;
   onMove?: (x: number, y: number) => void;
+  /** Play the exit (cta.rs `exit`). */
+  leaving?: boolean;
 }) {
   // Pops in like the render (cta.rs): grows past full size, then settles.
   const pill = useRef<HTMLDivElement>(null);
@@ -449,7 +460,7 @@ export function CtaOverlay({
         return (
           <div
             key={i}
-            className={`cta-pill cta-${cta.animation}`}
+            className={`cta-pill cta-${cta.animation}${leaving ? "-out" : ""}`}
             style={
               {
                 height: g.h * k,
@@ -460,7 +471,7 @@ export function CtaOverlay({
                 color: colors.fg,
                 boxShadow: colors.shadow,
                 "--cta-slide": `${SLIDE_FROM * k}px`,
-                animationDelay: `${i * STAGGER_MS}ms`,
+                animationDelay: leaving ? "0ms" : `${i * STAGGER_MS}ms`,
               } as React.CSSProperties
             }
           >

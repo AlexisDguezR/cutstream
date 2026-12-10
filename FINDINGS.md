@@ -9,7 +9,6 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 
 ## 2. Feature ideas
 - **"My Clips" tab:** A dedicated **"My Clips"** tab in the sidebar showing all already-rendered clips (across jobs), with the ability to preview/open them, edit (trim, captions, layout), and re-render without hunting through individual jobs.
-- **Call to action, still open:** an exit animation for "whole clip". Done: styles (solid, glass, neon, badge), entrances (pop, slide, fade), brand-colored logos, up to three platforms stacked, presets, and the "Saved ✓" indicator.
 - **Developer / Debug mode (in Settings):** the log file now records every helper's command, exit status and last output lines (Settings → About → Show log file). Still open: a toggle that shows those details in the error banners, and a "Copy debug info" action.
 
 ---

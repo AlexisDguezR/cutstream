@@ -46,6 +46,9 @@ pub struct Cta {
     pub style: String,
     /// How it comes in: "pop" | "slide" (up from below) | "fade".
     pub animation: String,
+    /// "bar" only: leave in the clip's last `EXIT_MS`, the entrance in
+    /// reverse. Off by default, so saved layouts render as before.
+    pub exit: bool,
     /// Other platforms, shown as pills under the first (at most `MAX_MORE`).
     pub more: Vec<CtaLink>,
 }
@@ -75,6 +78,7 @@ impl Default for Cta {
             color: String::new(),
             style: "solid".into(),
             animation: "pop".into(),
+            exit: false,
             more: Vec::new(),
         }
     }
@@ -298,13 +302,19 @@ impl Pill {
             tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}", self.handle_fs),
             content: self.handle.clone(),
         });
+        // Whole clip with an exit: stay until `EXIT_MS` before the end, then leave.
+        let leave = cta.exit && cta.mode == "bar" && to >= from + EXIT_MS + 600;
+        let stay = if leave { to - EXIT_MS } else { to };
         let mut out = String::new();
         for e in &els {
             out += &match cta.animation.as_str() {
-                "slide" => slide(e, from, to),
-                "fade" => fade(e, from, to),
-                _ => pop(e, (pcx, pcy), from, to),
+                "slide" => slide(e, from, stay),
+                "fade" => fade(e, from, stay),
+                _ => pop(e, (pcx, pcy), from, stay),
             };
+            if leave {
+                out += &exit(e, (pcx, pcy), &cta.animation, stay, to);
+            }
         }
         out
     }
@@ -389,6 +399,33 @@ fn slide(e: &El, from: u64, to: u64) -> String {
         out += &line(mid, to, format!("\\move({:.1},{y_mid:.1},{:.1},{:.1},0,{SLIDE_EASE})", e.cx, e.cx, e.cy));
     }
     out
+}
+
+/// How long the exit takes.
+const EXIT_MS: u64 = 250;
+
+/// The event that takes `e` away over `from..to`, the entrance in reverse:
+/// shrinking toward the group's `center` (pop), dropping (slide) or just
+/// fading, always fading out.
+fn exit(e: &El, center: (f64, f64), animation: &str, from: u64, to: u64) -> String {
+    let d = to - from;
+    let motion = match animation {
+        "slide" => format!("\\move({:.1},{:.1},{:.1},{:.1},0,{d})", e.cx, e.cy, e.cx, e.cy + SLIDE_FROM / 2.0),
+        "fade" => format!("\\pos({:.1},{:.1})", e.cx, e.cy),
+        _ => {
+            let (x, y) = (center.0 + (e.cx - center.0) * POP_FROM, center.1 + (e.cy - center.1) * POP_FROM);
+            let s = POP_FROM * 100.0;
+            format!("\\move({:.1},{:.1},{x:.1},{y:.1},0,{d})\\t(0,{d},\\fscx{s:.0}\\fscy{s:.0})", e.cx, e.cy)
+        }
+    };
+    format!(
+        "Dialogue: {},{},{},Caption,,0,0,0,,{{\\an5{motion}\\fad(0,{d}){}}}{}\n",
+        e.layer,
+        timestamp(from),
+        timestamp(to),
+        e.tags,
+        e.content
+    )
 }
 
 /// One event that fades `e` in where it is.
@@ -913,5 +950,18 @@ mod tests {
         // At most two more, kept on save.
         let many = Cta { more: vec![CtaLink::default(); 5], ..on("bar") }.sanitized();
         assert_eq!(many.more.len(), MAX_MORE);
+    }
+
+    #[test]
+    fn whole_clip_can_leave_at_the_end() {
+        let ev = events(&Cta { exit: true, ..on("bar") }, 30_000, None);
+        // Grow, settle, leave: three events per piece; the last 250 ms is the exit.
+        assert_eq!(ev.lines().count(), 18, "{ev}");
+        let leaving: Vec<&str> = ev.lines().filter(|l| l.contains(",0:00:29.75,0:00:30.00,")).collect();
+        assert_eq!(leaving.len(), 6);
+        assert!(leaving.iter().all(|l| l.contains("\\fad(0,250)") && l.contains("\\fscx40")));
+        // Off, or on the end card: no exit.
+        assert!(!events(&on("bar"), 30_000, None).contains("\\fad(0,"));
+        assert!(!events(&Cta { exit: true, ..on("end") }, 30_000, None).contains("\\fad(0,"));
     }
 }

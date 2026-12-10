@@ -598,6 +598,7 @@ export const en = {
     ctaCovered: (app: string) => `The call to action is under ${app}'s buttons or text. Drag it in the preview.`,
     saving: "Saving…",
     saved: "Saved ✓",
+    replayExit: "Preview exit",
   },
 
   captions: {
@@ -649,6 +650,8 @@ export const en = {
     presetDeleteTitle: "Delete preset",
     presetDeleteAsk: (name: string) => `Delete the preset “${name}”? Calls to action already using it stay as they are.`,
     presetDelete: "Delete",
+    exit: "Leave at the end",
+    exitHint: "in the last quarter second, the entrance in reverse",
   },
 
   fonts: {

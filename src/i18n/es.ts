@@ -596,6 +596,7 @@ export const es: Dict = {
     ctaCovered: (app: string) => `El llamado a la acción queda bajo los botones o textos de ${app}. Arrástralo en la vista previa.`,
     saving: "Guardando…",
     saved: "Guardado ✓",
+    replayExit: "Ver salida",
   },
 
   captions: {
@@ -647,6 +648,8 @@ export const es: Dict = {
     presetDeleteTitle: "Borrar preset",
     presetDeleteAsk: (name: string) => `¿Borrar el preset “${name}”? Los llamados a la acción que ya lo usan se quedan como están.`,
     presetDelete: "Borrar",
+    exit: "Salir al final",
+    exitHint: "en el último cuarto de segundo, la entrada al revés",
   },
 
   fonts: {
