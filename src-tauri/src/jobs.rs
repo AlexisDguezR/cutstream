@@ -676,7 +676,7 @@ fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job, only: Option<&[S
     let result = render::run(app, task, job, only);
     job.status = JobStatus::Review;
     job.error = match result {
-        Ok(()) => None,
+        Ok(note) => note,
         Err(StepError::Cancelled) => Some("Rendering was cancelled. Finished clips were kept.".into()),
         Err(StepError::Failed(msg)) => Some(msg),
     };

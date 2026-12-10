@@ -31,8 +31,10 @@ use crate::{captions, cta, settings, tools, transcribe, translate};
 const MARGIN_MS: u64 = 5_000;
 
 /// Render every kept clip (or just the ones in `only`); updates
-/// `clips.json` with each output as it's done.
-pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> Result<(), StepError> {
+/// `clips.json` with each output as it's done. Returns a note for the
+/// review screen when something was done differently than asked (the
+/// caption font couldn't be downloaded).
+pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> Result<Option<String>, StepError> {
     let mut clips = scoring::load_clips(app, &job.id)?;
     let kept: Vec<usize> = (0..clips.len())
         .filter(|&i| clips[i].keep && only.is_none_or(|ids| ids.contains(&clips[i].id)))
@@ -53,13 +55,22 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let style = settings.caption_style.clone().sanitized();
     let encoder = crate::system::effective(&settings).encoder;
     // A Google font downloads on first use. Offline, captions are drawn in
-    // the fallback font rather than failing the render.
+    // the fallback font rather than failing the render, and the review
+    // screen says so.
+    let mut note = None;
     if !crate::fonts::is_system(&style.font) {
         if let Err(e) = crate::fonts::get(&style.font, style.bold) {
             eprintln!("caption font {}: {e}", style.font);
         }
     }
     let font_file = crate::fonts::render_file(&style.font, style.bold);
+    if !crate::fonts::is_system(&style.font) && font_file.is_none() {
+        note = Some(format!(
+            "{} couldn't be downloaded, so these captions use {}. Check the internet connection and render again.",
+            style.font,
+            crate::fonts::FALLBACK
+        ));
+    }
 
     // Captions in another language: translate the clips about to render
     // (those not translated yet, or whose words changed).
@@ -192,7 +203,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         scoring::save_clips(app, &job.id, &clips)?;
     }
     let _ = fs::remove_dir_all(&work_root);
-    Ok(())
+    Ok(note)
 }
 
 /// Downloaded pieces of a VOD's video, kept so re-rendering (a new layout,
