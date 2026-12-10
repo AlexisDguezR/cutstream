@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
-import { BUILT_IN, DOWNLOADED, Notice, SHIPPED } from "../lib/licenses";
+import { BUILT_IN, DOWNLOADED, local, Notice, SHIPPED } from "../lib/licenses";
 import { toast } from "../lib/toast";
 import { useT } from "../i18n";
 
@@ -20,32 +20,34 @@ function Link({ url, children }: { url: string; children: React.ReactNode }) {
   );
 }
 
-/** The note, with `noteLink`'s words as a link. */
-function noteText(n: Notice) {
-  const at = n.noteLink ? n.note!.indexOf(n.noteLink.text) : -1;
-  if (!n.noteLink || at < 0) return n.note;
-  const end = at + n.noteLink.text.length;
+/** The note in `lang`, with `noteLink`'s words as a link. */
+function noteText(n: Notice, lang: "en" | "es") {
+  const note = local(n.note ?? "", lang);
+  const link = n.noteLink && local(n.noteLink.text, lang);
+  const at = link ? note.indexOf(link) : -1;
+  if (!n.noteLink || !link || at < 0) return note;
   return (
     <>
-      {n.note!.slice(0, at)}
-      <Link url={n.noteLink.url}>{n.noteLink.text}</Link>
-      {n.note!.slice(end)}
+      {note.slice(0, at)}
+      <Link url={n.noteLink.url}>{link}</Link>
+      {note.slice(at + link.length)}
     </>
   );
 }
 
 function List({ title, items }: { title: string; items: Notice[] }) {
   const text = useT();
+  const lang = text.locale.startsWith("es") ? "es" : "en";
   return (
     <>
       <h3>{title}</h3>
       <ul className="notices">
         {items.map((n) => (
-          <li key={n.name}>
+          <li key={n.url}>
             <div>
-              <Link url={n.url}>{n.name}</Link> <span className="pill">{n.license}</span>
+              <Link url={n.url}>{local(n.name, lang)}</Link> <span className="pill">{local(n.license, lang)}</span>
             </div>
-            {n.note && <div className="muted small">{noteText(n)}</div>}
+            {n.note && <div className="muted small">{noteText(n, lang)}</div>}
             {n.source && (
               <div className="small">
                 <Link url={n.source}>{text.about.sourceCode}</Link>

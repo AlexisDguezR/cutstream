@@ -21,7 +21,5 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 
 ## 3. Roadmap: Multilingual Support (English + Español)
 
-**Phases 1–3 are done** (`src/i18n/`, see CLAUDE.md): the `uiLanguage` setting (Auto / English / Español, in the Settings header and on the Welcome screen) and every screen: sidebar, Welcome, Home, New clips, My channels, Settings (About included), the update banner, dialogs, the job screen, review, rendered clips and the Look editor, and the messages from Rust (`tr!`, `i18n.rs`). The Windows installer is in both languages too.
+**Done** (`src/i18n/`, see CLAUDE.md): the `uiLanguage` setting (Auto / English / Español, in the Settings header and on the Welcome screen) and every screen: sidebar, Welcome, Home, New clips, My channels, Settings (About included), the update banner, dialogs, the job screen, review, rendered clips and the Look editor, and the messages from Rust (`tr!`, `i18n.rs`). The Windows installer and the third-party notes in Settings → About are in both languages too.
 
-### Still to do
-1. **Third-party notes** in `src/lib/licenses.ts` (Settings → About) are English.
