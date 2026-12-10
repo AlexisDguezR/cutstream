@@ -136,7 +136,14 @@ export interface Cta {
   y: number;
   /** "#rrggbb"; empty = the platform's color. */
   color: string;
+  style: CtaStyle;
+  animation: CtaAnimation;
 }
+
+/** How the call to action looks (cta.rs `Look`). */
+export type CtaStyle = "solid" | "glass" | "neon" | "badge";
+/** How it comes in. */
+export type CtaAnimation = "pop" | "slide" | "fade";
 
 /** How a 16:9 frame becomes a 1080×1920 clip (see layout.rs). */
 export interface Layout {

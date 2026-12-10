@@ -130,7 +130,10 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     api.getSettings().then((s) => setCaptionStyle(s.captionStyle)).catch(() => {});
   }, []);
   // Saves waiting for a pause in the changes, by what they save.
-  const pending = useRef<{ timer?: number; saves: Map<string, () => Promise<void>> }>({ saves: new Map() });
+  const pending = useRef<{ timer?: number; saves: Map<string, () => Promise<boolean>> }>({ saves: new Map() });
+  // "Saving…" while changes wait to be saved, then "Saved" for a moment
+  // (`saves` counts them, to restart its fade).
+  const [saveState, setSaveState] = useState<{ state: "idle" | "saving" | "saved"; saves: number }>({ state: "idle", saves: 0 });
 
   useEffect(() => {
     setLayout(null);
@@ -169,7 +172,11 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     window.clearTimeout(pending.current.timer);
     const saves = [...pending.current.saves.values()];
     pending.current.saves.clear();
-    await Promise.all(saves.map((save) => save()));
+    if (saves.length === 0) return;
+    const ok = (await Promise.all(saves.map((save) => save()))).every(Boolean);
+    // Still waiting on newer changes: keep saying "Saving…".
+    if (pending.current.saves.size > 0) return;
+    setSaveState((s) => ({ state: ok ? "saved" : "idle", saves: s.saves + 1 }));
   }
   const flushNow = useRef(flush);
   flushNow.current = flush;
@@ -181,8 +188,9 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     };
   }, [flushRef, targetKey]);
 
-  function queue(what: string, save: () => Promise<void>) {
+  function queue(what: string, save: () => Promise<boolean>) {
     pending.current.saves.set(what, save);
+    setSaveState((s) => ({ ...s, state: "saving" }));
     window.clearTimeout(pending.current.timer);
     pending.current.timer = window.setTimeout(() => flushNow.current(), 400);
   }
@@ -194,8 +202,14 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     queue("captions", () =>
       api
         .saveCaptionStyle(next)
-        .then(() => onSaved?.())
-        .catch((e) => onError(String(e))),
+        .then(() => {
+          onSaved?.();
+          return true;
+        })
+        .catch((e) => {
+          onError(String(e));
+          return false;
+        }),
     );
   }
 
@@ -208,7 +222,17 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
       target.kind === "job"
         ? api.saveLayout(target.job.id, next, keepRemember).then(() => {})
         : api.saveChannelLayout(target.channel, next);
-    queue("layout", () => save().then(() => onSaved?.()).catch((e) => onError(String(e))));
+    queue("layout", () =>
+      save()
+        .then(() => {
+          onSaved?.();
+          return true;
+        })
+        .catch((e) => {
+          onError(String(e));
+          return false;
+        }),
+    );
   }
 
   // Fit the box to the layout's shape once the frame size is known.
@@ -251,6 +275,15 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
           ))}
         </div>
         <span className="hint">{hint}</span>
+        {saveState.state !== "idle" && (
+          <span
+            key={`${saveState.state}:${saveState.saves}`}
+            className={`save-state ${saveState.state}`}
+            role="status"
+          >
+            {saveState.state === "saving" ? lt.saving : lt.saved}
+          </span>
+        )}
       </div>
 
       <div className="layout-body">
@@ -589,7 +622,7 @@ function Preview({
       )}
       {/* A new key replays the pop (not on every keystroke in the handle). */}
       <CtaOverlay
-        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}`}
+        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.style}:${layout.cta.animation}`}
         cta={layout.cta}
         language={language}
         k={K}

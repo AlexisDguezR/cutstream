@@ -288,7 +288,17 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
   60% { transform: scale(1.08); }
   100% { transform: scale(1); opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) { .cta-pop { animation: none; } }
+/* cta.rs `slide`: up from 90 px below (--cta-slide, scaled), 85% of the way in 200 ms, the rest in 160 ms. */
+.cta-slide { animation: cta-slide 360ms linear both; }
+@keyframes cta-slide {
+  0% { transform: translateY(var(--cta-slide)); opacity: 0; }
+  55% { transform: translateY(calc(var(--cta-slide) * 0.15)); opacity: 1; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+/* cta.rs `fade`: 320 ms. */
+.cta-fade { animation: cta-fade 320ms linear both; }
+@keyframes cta-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cta-pop, .cta-slide, .cta-fade { animation: none; } }
 
 /* Render button stays in view while scrolling the review. */
 .render-bar {
@@ -615,6 +625,11 @@ button.nudge-btn:hover:not(:disabled) { color: var(--text); }
 .look-channel { min-width: 220px; }
 .look-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .look-head .hint { flex: 1; min-width: 200px; }
+/* "Saving…" / "Saved ✓" in the Look editor's header; "Saved" fades away. */
+.save-state { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.save-state.saved { color: var(--ok); animation: save-fade 2.6s linear both; }
+@keyframes save-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .save-state.saved { animation: none; } }
 .layout-source > .cta-controls { border-top: none; padding-top: 0; }
 .layout-preview.pv-empty { background: linear-gradient(160deg, #23252e, #0d0e12); }
 .layout-preview-col { position: sticky; top: 16px; }

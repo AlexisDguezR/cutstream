@@ -40,6 +40,12 @@ pub struct Cta {
     pub position: String,
     /// "#rrggbb"; empty = the platform's color.
     pub color: String,
+    /// How it looks: "solid" (a pill in the color) | "glass" (dark,
+    /// see-through) | "neon" (dark with a glowing edge in the color) |
+    /// "badge" (compact, the handle only).
+    pub style: String,
+    /// How it comes in: "pop" | "slide" (up from below) | "fade".
+    pub animation: String,
 }
 
 impl Default for Cta {
@@ -55,6 +61,8 @@ impl Default for Cta {
             y: DEFAULT_Y,
             position: String::new(),
             color: String::new(),
+            style: "solid".into(),
+            animation: "pop".into(),
         }
     }
 }
@@ -78,6 +86,12 @@ impl Cta {
         self.seconds = self.seconds.clamp(1, 10);
         if !self.color.is_empty() && parse_hex(&self.color).is_none() {
             self.color.clear();
+        }
+        if !STYLES.contains(&self.style.as_str()) {
+            self.style = "solid".into();
+        }
+        if !ANIMATIONS.contains(&self.animation.as_str()) {
+            self.animation = "pop".into();
         }
         self.handle = self.handle.trim().chars().take(40).collect();
         self.text = self.text.trim().chars().take(40).collect();
@@ -107,18 +121,51 @@ fn follow_text(language: Option<&str>, platform: &str) -> String {
     format!("{lead} {platform}")
 }
 
-// Geometry in clip pixels (1080×1920). Keep in sync with LayoutEditor.tsx.
-const PILL_H: f64 = 144.0;
-const PILL_PAD: f64 = 18.0;
-const PILL_ICON_D: f64 = 108.0;
-const PILL_ICON: f64 = 60.0;
-const PILL_GAP: f64 = 22.0;
-const PILL_RIGHT: f64 = 44.0;
-const PILL_LABEL_FS: f64 = 40.0;
-/// Vertical centers of the two lines, from the pill's top.
-const PILL_LABEL_Y: f64 = 50.0;
-const PILL_HANDLE_Y: f64 = 96.0;
-const PILL_HANDLE_FS: f64 = 64.0;
+pub const STYLES: [&str; 4] = ["solid", "glass", "neon", "badge"];
+pub const ANIMATIONS: [&str; 3] = ["pop", "slide", "fade"];
+
+/// A pill's geometry in clip pixels (1080×1920). Keep in sync with
+/// CtaEditor.tsx.
+struct Geo {
+    h: f64,
+    pad: f64,
+    icon_d: f64,
+    icon: f64,
+    gap: f64,
+    right: f64,
+    /// The "Follow me on" line (0: none, the handle only).
+    label_fs: f64,
+    /// Vertical centers of the two lines, from the pill's top.
+    label_y: f64,
+    handle_y: f64,
+    handle_fs: f64,
+}
+
+const PILL: Geo = Geo {
+    h: 144.0,
+    pad: 18.0,
+    icon_d: 108.0,
+    icon: 60.0,
+    gap: 22.0,
+    right: 44.0,
+    label_fs: 40.0,
+    label_y: 50.0,
+    handle_y: 96.0,
+    handle_fs: 64.0,
+};
+const BADGE: Geo = Geo {
+    h: 104.0,
+    pad: 14.0,
+    icon_d: 76.0,
+    icon: 44.0,
+    gap: 18.0,
+    right: 36.0,
+    label_fs: 0.0,
+    label_y: 0.0,
+    handle_y: 52.0,
+    handle_fs: 52.0,
+};
+const PILL_H: f64 = PILL.h;
 const PILL_MAX_W: f64 = 1000.0;
 /// Where a new pill sits: its top at 1100, just above the default captions
 /// (their top near 1300) and clear of the apps' bottom text and tab bar
@@ -140,8 +187,9 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     let platform = platforms::find(&cta.platform);
     let color = if cta.color.is_empty() { platform.color } else { cta.color.as_str() };
     let (r, g, b) = parse_hex(color).unwrap_or((145, 70, 255));
-    let bg = ass_color(r, g, b);
-    let fg = if luminance(r, g, b) > 0.6 { "&H000000&" } else { "&HFFFFFF&" };
+    let accent = ass_color(r, g, b);
+    let look = Look::of(&cta.style, (r, g, b), platform.color);
+    let geo = if cta.style == "badge" { &BADGE } else { &PILL };
     let label = if cta.text.is_empty() { follow_text(language, platform.name) } else { cta.text.clone() }.to_uppercase();
     let handle = escape(&cta.handle);
     let label = escape(&label);
@@ -152,35 +200,138 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
         0 => (400, duration_ms),
         hold => (duration_ms, duration_ms + hold),
     };
-    let text_x = PILL_PAD + PILL_ICON_D + PILL_GAP;
-    let room = PILL_MAX_W - text_x - PILL_RIGHT;
-    let label_fs = fit(&label, PILL_LABEL_FS, room);
-    let handle_fs = fit(&cta.handle, PILL_HANDLE_FS, room);
-    let label_w = text_width(&label, label_fs);
+    let text_x = geo.pad + geo.icon_d + geo.gap;
+    let room = PILL_MAX_W - text_x - geo.right;
+    let label_fs = if geo.label_fs > 0.0 { fit(&label, geo.label_fs, room) } else { 0.0 };
+    let handle_fs = fit(&cta.handle, geo.handle_fs, room);
+    let label_w = if geo.label_fs > 0.0 { text_width(&label, label_fs) } else { 0.0 };
     let handle_w = text_width(&cta.handle, handle_fs);
-    let w = (text_x + label_w.max(handle_w) + PILL_RIGHT).round();
+    let w = (text_x + label_w.max(handle_w) + geo.right).round();
     let x = (cta.x * 1080.0 - w / 2.0).clamp(0.0, 1080.0 - w).round();
-    let y = (cta.y * 1920.0 - PILL_H / 2.0).clamp(0.0, 1920.0 - PILL_H).round();
-    let pill = rect(w, PILL_H, PILL_H / 2.0);
-    // A dark pill gets a light outline so it shows on dark games.
-    let edge = if luminance(r, g, b) < 0.15 { "\\bord3\\3c&HFFFFFF&\\3a&H90&" } else { "\\bord0" };
-    let icon_color = if luminance(r, g, b) > 0.85 { "&H000000&".to_string() } else { bg.clone() };
-    let draw = icon(platform.path, PILL_ICON);
-    let (pcx, pcy) = (x + w / 2.0, y + PILL_H / 2.0);
-    let icx = x + PILL_PAD + PILL_ICON_D / 2.0;
-    let els = [
-        El { layer: 10, cx: pcx, cy: pcy + 8.0, tags: "\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1".into(), content: pill.clone() },
-        El { layer: 11, cx: pcx, cy: pcy, tags: format!("{edge}\\shad0\\1c{bg}\\p1"), content: pill },
-        El { layer: 12, cx: icx, cy: pcy, tags: "\\bord0\\shad0\\1c&HFFFFFF&\\p1".into(), content: rect(PILL_ICON_D, PILL_ICON_D, PILL_ICON_D / 2.0) },
-        El { layer: 13, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{icon_color}\\p3"), content: draw },
-        El { layer: 13, cx: x + text_x + label_w / 2.0, cy: y + PILL_LABEL_Y, tags: format!("\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&"), content: label },
-        El { layer: 13, cx: x + text_x + handle_w / 2.0, cy: y + PILL_HANDLE_Y, tags: format!("\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad0\\1c{fg}"), content: handle },
-    ];
+    let y = (cta.y * 1920.0 - geo.h / 2.0).clamp(0.0, 1920.0 - geo.h).round();
+    let pill = rect(w, geo.h, geo.h / 2.0);
+    let draw = icon(platform.path, geo.icon);
+    let (pcx, pcy) = (x + w / 2.0, y + geo.h / 2.0);
+    let icx = x + geo.pad + geo.icon_d / 2.0;
+    let fg = look.fg;
+    let mut els = Vec::new();
+    if cta.style == "neon" {
+        // The glow: the pill's edge, wide and blurred, in the color.
+        els.push(El { layer: 10, cx: pcx, cy: pcy, tags: format!("\\bord10\\blur10\\shad0\\3c{accent}\\3a&H40&\\1a&HFF&\\p1"), content: pill.clone() });
+    } else {
+        els.push(El { layer: 10, cx: pcx, cy: pcy + 8.0, tags: "\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1".into(), content: pill.clone() });
+    }
+    els.push(El { layer: 11, cx: pcx, cy: pcy, tags: format!("{}\\shad0\\1c{}\\1a{}\\p1", look.edge, look.body, look.body_alpha), content: pill });
+    els.push(El { layer: 12, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p1", look.circle), content: rect(geo.icon_d, geo.icon_d, geo.icon_d / 2.0) });
+    els.push(El { layer: 13, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p3", look.logo), content: draw });
+    if geo.label_fs > 0.0 {
+        els.push(El { layer: 13, cx: x + text_x + label_w / 2.0, cy: y + geo.label_y, tags: format!("\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&"), content: label });
+    }
+    els.push(El { layer: 13, cx: x + text_x + handle_w / 2.0, cy: y + geo.handle_y, tags: format!("\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad0\\1c{fg}"), content: handle });
     let mut out = String::new();
     for e in &els {
-        out += &pop(e, (pcx, pcy), from, to);
+        out += &match cta.animation.as_str() {
+            "slide" => slide(e, from, to),
+            "fade" => fade(e, from, to),
+            _ => pop(e, (pcx, pcy), from, to),
+        };
     }
     out
+}
+
+/// A style's colors (ASS), from the chosen color and the platform's own.
+/// Mirrored by `look` in CtaEditor.tsx.
+struct Look {
+    body: String,
+    body_alpha: &'static str,
+    /// Override tags for the pill's edge.
+    edge: String,
+    fg: &'static str,
+    /// The circle behind the logo, and the logo.
+    circle: String,
+    logo: String,
+}
+
+impl Look {
+    fn of(style: &str, (r, g, b): (u8, u8, u8), brand: &str) -> Self {
+        let accent = ass_color(r, g, b);
+        let lum = luminance(r, g, b);
+        // On a white circle the logo keeps its brand color, unless it's too
+        // light to see there.
+        let (br, bg, bb) = parse_hex(brand).unwrap_or((r, g, b));
+        let brand_logo = if luminance(br, bg, bb) > 0.85 { "&H000000&".to_string() } else { ass_color(br, bg, bb) };
+        // On a circle of the color: white, or black on a light color.
+        let on_accent = if lum > 0.6 { "&H000000&" } else { "&HFFFFFF&" }.to_string();
+        match style {
+            "glass" => Self {
+                body: "&H000000&".into(),
+                body_alpha: "&H60&",
+                edge: "\\bord2\\3c&HFFFFFF&\\3a&HA0&".into(),
+                fg: "&HFFFFFF&",
+                circle: accent,
+                logo: on_accent,
+            },
+            "neon" => Self {
+                body: "&H120A0A&".into(),
+                body_alpha: "&H20&",
+                edge: format!("\\bord4\\3c{accent}"),
+                fg: "&HFFFFFF&",
+                circle: accent,
+                logo: on_accent,
+            },
+            // "solid", "badge": a pill of the color.
+            _ => Self {
+                body: accent,
+                body_alpha: "&H00&",
+                // A dark pill gets a light outline so it shows on dark games.
+                edge: if lum < 0.15 { "\\bord3\\3c&HFFFFFF&\\3a&H90&".into() } else { "\\bord0".into() },
+                fg: if lum > 0.6 { "&H000000&" } else { "&HFFFFFF&" },
+                circle: "&HFFFFFF&".into(),
+                logo: brand_logo,
+            },
+        }
+    }
+}
+
+/// Slide-in: up from `SLIDE_FROM` px below, fading in, quick then easing.
+const SLIDE_FROM: f64 = 90.0;
+const SLIDE_FAST: u64 = 200;
+const SLIDE_EASE: u64 = 160;
+/// How much of the way the fast phase covers.
+const SLIDE_SHARE: f64 = 0.85;
+const FADE_MS: u64 = 320;
+
+/// Events that slide `e` up into place: two linear phases, the second
+/// shorter and slower, so it eases in.
+fn slide(e: &El, from: u64, to: u64) -> String {
+    let mid = (from + SLIDE_FAST).min(to);
+    let y_mid = e.cy + SLIDE_FROM * (1.0 - SLIDE_SHARE);
+    let line = |a: u64, b: u64, tags: String| {
+        format!("Dialogue: {},{},{},Caption,,0,0,0,,{{\\an5{tags}{}}}{}\n", e.layer, timestamp(a), timestamp(b), e.tags, e.content)
+    };
+    let mut out = line(
+        from,
+        mid,
+        format!("\\move({:.1},{:.1},{:.1},{y_mid:.1},0,{SLIDE_FAST})\\fad({SLIDE_FAST},0)", e.cx, e.cy + SLIDE_FROM, e.cx),
+    );
+    if to > mid {
+        out += &line(mid, to, format!("\\move({:.1},{y_mid:.1},{:.1},{:.1},0,{SLIDE_EASE})", e.cx, e.cx, e.cy));
+    }
+    out
+}
+
+/// One event that fades `e` in where it is.
+fn fade(e: &El, from: u64, to: u64) -> String {
+    format!(
+        "Dialogue: {},{},{},Caption,,0,0,0,,{{\\an5\\pos({:.1},{:.1})\\fad({FADE_MS},0){}}}{}\n",
+        e.layer,
+        timestamp(from),
+        timestamp(to),
+        e.cx,
+        e.cy,
+        e.tags,
+        e.content
+    )
 }
 
 /// One piece of the call to action, centered on (`cx`, `cy`).
@@ -649,5 +800,27 @@ mod tests {
         let fs = fit(&text, 54.0, 800.0);
         assert!(fs < 54.0);
         assert!(text_width(&text, fs) <= 800.5);
+    }
+
+    #[test]
+    fn styles_and_animations() {
+        // The logo keeps its brand color on a pill of another color.
+        let pink = events(&Cta { color: "#ff2a85".into(), ..on("bar") }, 30_000, None);
+        assert!(pink.contains("\\1c&HFF4691&\\p3"), "{pink}");
+        // Badge: the handle only, no "Follow me on".
+        let badge = events(&Cta { style: "badge".into(), ..on("end") }, 30_000, None);
+        assert!(!badge.contains("FOLLOW ME") && badge.contains("@t1mk1ll3r4ll"));
+        assert_eq!(badge.lines().filter(|l| l.contains(",0:00:33.00,")).count(), 5);
+        // Neon: a glowing edge in the color instead of the drop shadow.
+        let neon = events(&Cta { style: "neon".into(), ..on("end") }, 30_000, None);
+        assert!(neon.contains("\\bord10\\blur10") && !neon.contains("\\blur12"));
+        // Fade: one event per piece; slide: two, starting below.
+        let fade = events(&Cta { animation: "fade".into(), ..on("bar") }, 30_000, None);
+        assert!(fade.lines().count() == 6 && fade.contains("\\fad(320,0)"));
+        let slide = events(&Cta { animation: "slide".into(), ..on("bar") }, 30_000, None);
+        assert_eq!(slide.lines().count(), 12);
+        // Unknown values fall back.
+        let c = Cta { style: "wavy".into(), animation: "spin".into(), ..on("bar") }.sanitized();
+        assert_eq!((c.style.as_str(), c.animation.as_str()), ("solid", "pop"));
     }
 }

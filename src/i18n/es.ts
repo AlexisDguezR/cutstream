@@ -594,6 +594,8 @@ export const es: Dict = {
     captionsCovered: (app: string) =>
       `Los subtítulos chocan con la barra superior o el texto inferior de ${app}. Muévelos en Subtítulos → Altura.`,
     ctaCovered: (app: string) => `El llamado a la acción queda bajo los botones o textos de ${app}. Arrástralo en la vista previa.`,
+    saving: "Guardando…",
+    saved: "Guardado ✓",
   },
 
   captions: {
@@ -630,6 +632,10 @@ export const es: Dict = {
     pickAny: "Elegir cualquier color",
     hex: "Color hexadecimal",
     dragToMove: "Arrastra para mover",
+    style: "Estilo",
+    styles: { solid: "Sólido", glass: "Cristal", neon: "Neón", badge: "Insignia" },
+    animation: "Entrada",
+    animations: { pop: "Salto", slide: "Deslizar", fade: "Aparecer" },
   },
 
   fonts: {

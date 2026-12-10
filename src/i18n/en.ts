@@ -596,6 +596,8 @@ export const en = {
       `Shaded: where ${app}'s buttons and text cover the clip. Approximate; it varies a little by phone and app version.`,
     captionsCovered: (app: string) => `Captions run into ${app}'s top bar or bottom text. Move them in Captions → Height.`,
     ctaCovered: (app: string) => `The call to action is under ${app}'s buttons or text. Drag it in the preview.`,
+    saving: "Saving…",
+    saved: "Saved ✓",
   },
 
   captions: {
@@ -632,6 +634,10 @@ export const en = {
     pickAny: "Pick any color",
     hex: "Hex color",
     dragToMove: "Drag to move",
+    style: "Style",
+    styles: { solid: "Solid", glass: "Glass", neon: "Neon", badge: "Badge" },
+    animation: "Entrance",
+    animations: { pop: "Pop", slide: "Slide up", fade: "Fade" },
   },
 
   fonts: {
