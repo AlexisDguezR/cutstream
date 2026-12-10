@@ -13,23 +13,15 @@ import Toaster from "./components/Toaster";
 import UpdateBanner from "./components/UpdateBanner";
 import { checkForUpdate } from "./lib/updates";
 import { warn as logWarn } from "@tauri-apps/plugin-log";
+import { setUiLanguage, useT } from "./i18n";
 import logo from "./assets/logo.png";
 import "./App.css";
 
 type View = "home" | "new" | "channels" | "look" | "job" | "settings";
 
-const STATUS_LABELS: Record<Job["status"], string> = {
-  downloading: "Downloading",
-  transcribing: "Transcribing",
-  transcribed: "Transcribed",
-  picking: "Finding moments",
-  review: "Ready to review",
-  rendering: "Rendering",
-  failed: "Failed",
-  cancelled: "Cancelled",
-};
-
 export default function App() {
+  const text = useT();
+  const STATUS_LABELS = text.status;
   const [view, setView] = useState<View>("home");
   const [settings, setSettings] = useState<Settings | null>(null);
   // Bumped each time Settings opens, so it starts from fresh values.
@@ -62,6 +54,9 @@ export default function App() {
       .catch((e) => setError(String(e)));
   }, []);
 
+  // The UI language follows the setting ("auto": the system's).
+  useEffect(() => setUiLanguage(settings?.uiLanguage), [settings?.uiLanguage]);
+
   // A new version of CutStream, looked for once at startup (Settings → Tools
   // turns it off). Offline or not published yet: just logged.
   const autoUpdate = settings?.appAutoUpdate;
@@ -89,10 +84,12 @@ export default function App() {
     try {
       const ids = stale.map((j) => j.id);
       const size = await api.jobsDiskUsage(ids);
-      const ok = await ask(
-        `Delete ${ids.length} failed or cancelled job${ids.length === 1 ? "" : "s"}? This frees ${formatBytes(size)}.`,
-        { title: "Clear jobs", kind: "warning", okLabel: "Delete" },
-      );
+      const ok = await ask(text.nav.clearAsk(ids.length, formatBytes(size)), {
+        title: text.nav.clearTitle,
+        kind: "warning",
+        okLabel: text.nav.delete,
+        cancelLabel: text.common.notNow,
+      });
       if (!ok) return;
       for (const id of ids) await api.deleteJob(id);
       if (job && ids.includes(job.id)) {
@@ -116,7 +113,7 @@ export default function App() {
         </div>
         <nav>
           <button className={view === "home" ? "active" : ""} onClick={() => setView("home")}>
-            Home
+            {text.nav.home}
           </button>
           <button
             className={view === "new" ? "active" : ""}
@@ -125,7 +122,7 @@ export default function App() {
               setView("new");
             }}
           >
-            New clips
+            {text.common.newClips}
           </button>
           <button
             className={view === "channels" ? "active" : ""}
@@ -134,7 +131,7 @@ export default function App() {
               setView("channels");
             }}
           >
-            My channels
+            {text.nav.channels}
           </button>
           <button
             className={view === "look" ? "active" : ""}
@@ -150,7 +147,7 @@ export default function App() {
                 });
             }}
           >
-            Look
+            {text.nav.look}
           </button>
 
           <button
@@ -167,17 +164,17 @@ export default function App() {
                 });
             }}
           >
-            Settings
-            {needsKey && <span className="dot" title="API key missing" />}
+            {text.nav.settings}
+            {needsKey && <span className="dot" title={text.nav.apiKeyMissing} />}
           </button>
         </nav>
         {recent.length > 0 && (
           <div className="recent">
             <div className="recent-head">
-              <span className="recent-label">Recent</span>
+              <span className="recent-label">{text.nav.recent}</span>
               {stale.length > 0 && (
-                <button className="link-btn" onClick={clearStale} title="Delete failed and cancelled jobs">
-                  Clear failed
+                <button className="link-btn" onClick={clearStale} title={text.nav.clearFailedTitle}>
+                  {text.nav.clearFailed}
                 </button>
               )}
             </div>
@@ -191,7 +188,7 @@ export default function App() {
                   setView("job");
                 }}
               >
-                <span className="recent-title">{j.title ?? "Untitled"}</span>
+                <span className="recent-title">{j.title ?? text.common.untitled}</span>
                 <span className={`recent-status ${j.status}`}>{STATUS_LABELS[j.status]}</span>
               </button>
             ))}
@@ -203,7 +200,7 @@ export default function App() {
         <UpdateBanner />
         {error && <div className="banner error">{error}</div>}
         {!settings ? (
-          !error && <p className="muted">Loading…</p>
+          !error && <p className="muted">{text.common.loading}</p>
         ) : !settings.welcomed ? (
           <Welcome
             onDone={(fresh, next) => {

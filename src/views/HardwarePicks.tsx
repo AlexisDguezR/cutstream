@@ -1,75 +1,64 @@
-import { ENCODER_NAMES, Settings, SystemInfo, WHISPER_MODELS } from "../lib/api";
+import { ENCODER_NAMES, Settings, SystemInfo } from "../lib/api";
+import { Dict, useT } from "../i18n";
 
-const PERF = {
-  light: "Keep my computer fast",
-  balanced: "Balanced",
-  max: "Max speed",
-} as const;
+type PickId = "performance" | "encoding" | "localAi" | "speech";
 
 /** Why "auto" chose what it did, in plain words. */
-function reasons(s: SystemInfo) {
+function reasons(s: SystemInfo, text: Dict) {
+  const h = text.hardware;
   const gb = Math.round(s.memoryGb);
   const vram = s.gpu?.memoryGb ? Math.round(s.gpu.memoryGb) : null;
   const r = s.recommended;
-  return [
+  const picks: { id: PickId; pick: string; why: string }[] = [
     {
-      what: "Performance",
-      pick: PERF[r.performance],
+      id: "performance",
+      pick: text.settings.perf[r.performance],
       why:
         r.performance === "light"
-          ? `${gb} GB of memory and ${s.cores} cores: heavy steps go one at a time so the computer stays usable.`
+          ? h.perfLight(gb, s.cores)
           : r.performance === "max"
-            ? `${gb} GB of memory and ${s.cores} cores${vram ? ` plus a ${vram} GB graphics card` : ""}: room to use everything.`
-            : `${gb} GB of memory and ${s.cores} cores: fast, while leaving room for your other apps.`,
+            ? h.perfMax(gb, s.cores, vram)
+            : h.perfBalanced(gb, s.cores),
     },
     {
-      what: "Video encoding",
+      id: "encoding",
       pick: ENCODER_NAMES[r.encoder] ?? r.encoder,
-      why:
-        r.encoder === "libx264"
-          ? "No working hardware encoder found, so clips are encoded by the processor."
-          : "The graphics hardware encodes clips: same quality, and the processor stays free.",
+      why: r.encoder === "libx264" ? h.encoderSoftware : h.encoderHardware,
     },
     {
-      what: "Local AI",
-      pick: r.localAi === "high" ? "High (30B model)" : "Standard (4B model)",
-      why:
-        r.localAi === "high"
-          ? "Enough graphics and system memory for the bigger model: better picks and titles."
-          : "The 2.5 GB model fits this computer. High needs a 10 GB+ graphics card and 24 GB of memory.",
+      id: "localAi",
+      pick: r.localAi === "high" ? h.localHigh : h.localStandard,
+      why: r.localAi === "high" ? h.localHighWhy : h.localStandardWhy,
     },
     {
-      what: "Speech model",
-      pick: WHISPER_MODELS.find((m) => m.id === r.whisperModel)?.label.split(" (")[0] ?? r.whisperModel,
-      why:
-        r.whisperModel === "large-v3"
-          ? "A strong graphics card makes the most accurate model fast."
-          : r.whisperModel === "small"
-            ? "Low memory: the small model keeps transcription possible."
-            : "The best balance of accuracy and speed here.",
+      id: "speech",
+      pick: text.settings.whisperModels[r.whisperModel]?.split(" (")[0] ?? r.whisperModel,
+      why: r.whisperModel === "large-v3" ? h.speechLarge : r.whisperModel === "small" ? h.speechSmall : h.speechBalanced,
     },
   ];
+  return picks;
 }
 
 /** "Picked for this computer": each auto decision and why. When
  * `settings` is given, a setting changed by hand shows as overridden. */
 export default function HardwarePicks({ system, settings }: { system: SystemInfo; settings?: Settings }) {
-  const overridden: Record<string, boolean> = settings
+  const text = useT();
+  const overridden: Partial<Record<PickId, boolean>> = settings
     ? {
-        Performance: settings.performance !== "auto",
-        "Video encoding": settings.encoder !== "auto",
-        "Local AI": settings.localAiQuality !== "auto",
-        "Speech model": settings.whisperModel !== "auto",
+        performance: settings.performance !== "auto",
+        encoding: settings.encoder !== "auto",
+        localAi: settings.localAiQuality !== "auto",
+        speech: settings.whisperModel !== "auto",
       }
     : {};
   return (
     <ul className="picks">
-      {reasons(system).map((p) => (
-        <li key={p.what}>
-          <span className="pick-what">{p.what}</span>
+      {reasons(system, text).map((p) => (
+        <li key={p.id}>
+          <span className="pick-what">{text.hardware[p.id]}</span>
           <span className="pick-choice">
             {p.pick}
-            {overridden[p.what] && <span className="pick-override">You changed this</span>}
+            {overridden[p.id] && <span className="pick-override">{text.hardware.changed}</span>}
           </span>
           <span className="hint">{p.why}</span>
         </li>

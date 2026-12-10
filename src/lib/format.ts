@@ -1,5 +1,7 @@
 // Small display helpers shared by the views.
 
+import { t } from "../i18n";
+
 export function formatBytes(n: number | null): string {
   if (n == null) return "?";
   const units = ["B", "KB", "MB", "GB"];
@@ -31,9 +33,11 @@ export function formatTime(ms: number): string {
 }
 
 export function languageName(code: string | null): string {
-  if (!code) return "Unknown language";
+  if (!code) return t().common.unknownLanguage;
   try {
-    return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
+    // In the UI's language; Spanish names are lowercase ("español").
+    const name = new Intl.DisplayNames([t().locale], { type: "language" }).of(code) ?? code;
+    return name.charAt(0).toUpperCase() + name.slice(1);
   } catch {
     return code;
   }

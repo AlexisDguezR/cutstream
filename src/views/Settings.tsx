@@ -5,18 +5,10 @@ import { toast } from "../lib/toast";
 import { checkForUpdate, useUpdate } from "../lib/updates";
 import About from "./About";
 import HardwarePicks from "./HardwarePicks";
-
-const PERF_NAMES = { light: "Keep my computer fast", balanced: "Balanced", max: "Max speed" } as const;
+import { LANGUAGE_NAMES, setUiLanguage, systemLanguage, useT } from "../i18n";
 
 type TabId = "picking" | "transcription" | "performance" | "defaults" | "tools" | "about";
-const TABS: { id: TabId; label: string }[] = [
-  { id: "picking", label: "Clip picking" },
-  { id: "transcription", label: "Transcription" },
-  { id: "performance", label: "Performance" },
-  { id: "defaults", label: "Defaults" },
-  { id: "tools", label: "Tools" },
-  { id: "about", label: "About" },
-];
+const TABS: TabId[] = ["picking", "transcription", "performance", "defaults", "tools", "about"];
 
 interface Props {
   settings: Settings;
@@ -26,6 +18,9 @@ interface Props {
 }
 
 export default function SettingsView({ settings, onSaved, onKeyChange }: Props) {
+  const text = useT();
+  const st = text.settings;
+  const PERF_NAMES = st.perf;
   const [draft, setDraft] = useState(settings);
   const [keyInput, setKeyInput] = useState("");
   const [hasKey, setHasKey] = useState(false);
@@ -49,10 +44,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
   async function checkApp() {
     try {
       const found = await checkForUpdate();
-      if (found) toast.info(`CutStream ${found.version} is available: install it from the banner at the top.`);
-      else toast.ok("CutStream is up to date.");
+      if (found) toast.info(st.updateFound(found.version));
+      else toast.ok(st.upToDate);
     } catch (e) {
-      toast.error(`Couldn't check for updates: ${e}`);
+      toast.error(st.updateCheckFailed(String(e)));
     }
   }
 
@@ -82,13 +77,32 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
 
   const update = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...draft, [k]: v });
 
+  /** The language applies and is saved at once, leaving other unsaved changes as they are. */
+  async function changeLanguage(uiLanguage: Settings["uiLanguage"]) {
+    setUiLanguage(uiLanguage);
+    setDraft((d) => ({ ...d, uiLanguage }));
+    try {
+      const current = await api.getSettings();
+      const next = { ...current, uiLanguage };
+      await api.saveSettings(next);
+      setSaved((prev) => {
+        const parsed = JSON.parse(prev);
+        parsed[0].uiLanguage = uiLanguage;
+        return JSON.stringify(parsed);
+      });
+      onSaved(next);
+    } catch (e) {
+      toast.error(e);
+    }
+  }
+
   async function saveKey() {
     try {
       await api.setApiKey(draft.cloudProvider, keyInput);
       setKeyInput("");
       setHasKey(true);
       onKeyChange();
-      toast.ok("API key saved to the system keychain.");
+      toast.ok(st.keySavedToast);
     } catch (e) {
       toast.error(String(e));
     }
@@ -99,7 +113,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       await api.clearApiKey(draft.cloudProvider);
       setHasKey(false);
       onKeyChange();
-      toast.ok("API key removed.");
+      toast.ok(st.keyRemovedToast);
     } catch (e) {
       toast.error(String(e));
     }
@@ -148,7 +162,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       setDraft(next);
       setSaved(JSON.stringify([next, wordsText, vocabText, fixesText]));
       onSaved(next);
-      toast.ok("Settings saved.");
+      toast.ok(st.saved);
       return true;
     } catch (e) {
       toast.error(String(e));
@@ -158,67 +172,64 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
 
   return (
     <div className="page">
-      <header>
-        <h1>Settings</h1>
+      <header className="row spread">
+        <h1>{text.nav.settings}</h1>
+        <label className="language-pick">
+          {st.language}
+          <select value={draft.uiLanguage ?? "auto"} onChange={(e) => changeLanguage(e.target.value as Settings["uiLanguage"])}>
+            <option value="auto">{st.languageAuto(LANGUAGE_NAMES[systemLanguage()])}</option>
+            <option value="en">{LANGUAGE_NAMES.en}</option>
+            <option value="es">{LANGUAGE_NAMES.es}</option>
+          </select>
+        </label>
       </header>
 
 
       <div className="segmented settings-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
-            {t.label}
-            {t.id === "tools" && tools?.some((x) => !x.path || x.warning) && <span className="dot" title="Something needs attention" />}
+        {TABS.map((id) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+            {st.tabs[id]}
+            {id === "tools" && tools?.some((x) => !x.path || x.warning) && <span className="dot" title={st.attention} />}
           </button>
         ))}
       </div>
 
       {tab === "picking" && (
       <section className="card">
-        <h2>Clip picking</h2>
+        <h2>{st.tabs.picking}</h2>
         <div className="segmented">
           <button className={draft.pickMode === "free" ? "active" : ""} onClick={() => update("pickMode", "free")}>
-            Free
+            {st.free}
           </button>
           <button className={draft.pickMode === "cloud" ? "active" : ""} onClick={() => update("pickMode", "cloud")}>
-            Cloud AI
+            {st.cloud}
           </button>
         </div>
         {draft.pickMode === "free" ? (
           <>
-            <p className="muted">
-              Finds moments from loud reactions, bursts of speech and the reaction words below. Runs on this
-              computer, no account or key needed.
-            </p>
+            <p className="muted">{st.freeText}</p>
             <label className="check">
               <input type="checkbox" checked={draft.localAi} onChange={(e) => update("localAi", e.target.checked)} />
               <span>
-                Also use a local AI model to pick and title clips
-                <span className="hint">
-                  {" "}
-                  · free, nothing leaves your computer. Downloads a 2.5 GB model once; about a minute per stream
-                  on a Mac with 8 GB.
-                </span>
+                {st.localAi}
+                <span className="hint">{st.localAiHint}</span>
               </span>
             </label>
           </>
         ) : (
           <>
-            <p className="muted">
-              Free scoring finds the candidate moments, then an AI service picks and titles the best ones with
-              your own key. Only the text of those moments is sent, about 3,000 words per stream; usually a
-              few cents. If anything goes wrong, you keep the free picks.
-            </p>
+            <p className="muted">{st.cloudText}</p>
             <label>
-              Provider
+              {st.provider}
               <select value={draft.cloudProvider} onChange={(e) => update("cloudProvider", e.target.value as Settings["cloudProvider"])}>
-                {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{st.providers[p.id]}</option>)}
               </select>
             </label>
             {draft.cloudProvider === "anthropic" ? (
               <label>
-                Model
+                {st.model}
                 <select value={draft.claudeModel} onChange={(e) => update("claudeModel", e.target.value)}>
-                  {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                  {CLAUDE_MODELS.map((m) => <option key={m.id} value={m.id}>{st.claudeModels[m.id] ?? m.label}</option>)}
                 </select>
               </label>
             ) : (
@@ -236,94 +247,88 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
               </div>
               <div className="grid2">
                 <label>
-                  API address
+                  {st.apiAddress}
                   <input value={draft.openaiBaseUrl} onChange={(e) => update("openaiBaseUrl", e.target.value)} />
                 </label>
                 <label>
-                  Model
-                  <input placeholder="Model name from your provider" value={draft.openaiModel} onChange={(e) => update("openaiModel", e.target.value)} />
+                  {st.model}
+                  <input placeholder={st.modelPlaceholder} value={draft.openaiModel} onChange={(e) => update("openaiModel", e.target.value)} />
                 </label>
               </div>
               </>
             )}
             <label>
-              API key
+              {st.apiKey}
               {hasKey ? (
                 <div className="row">
-                  <span className="pill ok">Key saved</span>
-                  <span className="muted small">Stored in your system keychain.</span>
-                  <button onClick={removeKey}>Remove</button>
+                  <span className="pill ok">{st.keySaved}</span>
+                  <span className="muted small">{st.keyStored}</span>
+                  <button onClick={removeKey}>{text.common.remove}</button>
                 </div>
               ) : (
                 <div className="row">
                   <input
                     type="password"
-                    placeholder={provider.keyHint}
+                    placeholder={provider.id === "anthropic" ? provider.keyHint : st.keyPlaceholder}
                     value={keyInput}
                     onChange={(e) => setKeyInput(e.target.value)}
                   />
-                  <button disabled={!keyInput.trim()} onClick={saveKey}>Save key</button>
+                  <button disabled={!keyInput.trim()} onClick={saveKey}>{st.saveKey}</button>
                 </div>
               )}
               <span className="hint">
-                {draft.cloudProvider === "anthropic"
-                  ? "Create one at console.anthropic.com → API keys. API use is billed separately from a Claude.ai plan. "
-                  : "From your provider's dashboard. Local servers like Ollama don't need one. "}
-                Stored in your system keychain and only sent to the provider you picked.
+                {draft.cloudProvider === "anthropic" ? st.keyHintAnthropic : st.keyHintOther}
+                {st.keyHintStored}
               </span>
             </label>
             <div className="row">
               <button onClick={testConnection} disabled={testing}>
-                {testing ? "Testing…" : "Test connection"}
+                {testing ? st.testing : st.test}
               </button>
-              <span className="hint">Saves your settings and sends a tiny request (a fraction of a cent).</span>
+              <span className="hint">{st.testHint}</span>
             </div>
           </>
         )}
         <label>
-          Reaction words
+          {st.reactionWords}
           <textarea rows={2} value={wordsText} onChange={(e) => setWordsText(e.target.value)} />
-          <span className="hint">Comma-separated. Moments where these are said score higher.</span>
+          <span className="hint">{st.reactionHint}</span>
         </label>
       </section>
       )}
 
       {tab === "transcription" && (
       <section className="card">
-        <h2>Transcription</h2>
+        <h2>{st.tabs.transcription}</h2>
         <label>
-          Speech model
+          {st.speechModel}
           <select value={draft.whisperModel} onChange={(e) => update("whisperModel", e.target.value)}>
             <option value="auto">
-              Auto{system ? ` (${WHISPER_MODELS.find((m) => m.id === system.recommended.whisperModel)?.label ?? system.recommended.whisperModel})` : ""}
+              {st.auto}{system ? ` (${st.whisperModels[system.recommended.whisperModel] ?? system.recommended.whisperModel})` : ""}
             </option>
-            {WHISPER_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            {WHISPER_MODELS.map((m) => <option key={m.id} value={m.id}>{st.whisperModels[m.id] ?? m.label}</option>)}
           </select>
-          <span className="hint">Downloaded the first time it's used.</span>
+          <span className="hint">{st.downloadedOnce}</span>
         </label>
         <label>
-          Words to recognize
+          {st.vocab}
           <textarea
             rows={2}
             placeholder="followsito, Silksong, Hornet, Team Cherry"
             value={vocabText}
             onChange={(e) => setVocabText(e.target.value)}
           />
-          <span className="hint">
-            Comma-separated names, slang and game titles you say often. Helps the next transcriptions get them right.
-          </span>
+          <span className="hint">{st.vocabHint}</span>
         </label>
         <label>
-          Word fixes
+          {st.fixes}
           <textarea
             rows={3}
             placeholder={"poloncito = followsito\nStillson = Silksong"}
             value={fixesText}
             onChange={(e) => setFixesText(e.target.value)}
           />
-          <span className="hint">
-            One per line: misheard = correct. Applied to every transcript and caption, including existing ones.
-          </span>
+          <span className="hint">{st.fixesHint}</span>
         </label>
       </section>
       )}
@@ -332,7 +337,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       <>
       <section className="card">
         <div className="row spread">
-          <h2>This computer</h2>
+          <h2>{st.computer}</h2>
           <button
             className="small-btn"
             disabled={detecting}
@@ -340,7 +345,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
               setDetecting(true);
               try {
                 setSystem(await api.redetectSystem());
-                toast.ok("Hardware detected again.");
+                toast.ok(st.redetected);
               } catch (e) {
                 toast.error(e);
               } finally {
@@ -348,33 +353,33 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
               }
             }}
           >
-            {detecting ? "Detecting…" : "Re-detect"}
+            {detecting ? st.detecting : st.redetect}
           </button>
         </div>
         {system ? (
           <ul className="hw-list">
-            <li><span>Processor</span>{system.cpu} · {system.cores} cores</li>
-            <li><span>Memory</span>{Math.round(system.memoryGb)} GB</li>
+            <li><span>{st.processor}</span>{system.cpu} · {st.cores(system.cores)}</li>
+            <li><span>{st.memory}</span>{Math.round(system.memoryGb)} GB</li>
             <li>
-              <span>Graphics</span>
+              <span>{st.graphics}</span>
               {system.gpu
-                ? `${system.gpu.name}${system.gpu.memoryGb ? ` · ${Math.round(system.gpu.memoryGb)} GB` : system.gpu.vendor === "apple" ? " · shares the system memory" : ""}`
-                : "No supported graphics card found"}
+                ? `${system.gpu.name}${system.gpu.memoryGb ? ` · ${Math.round(system.gpu.memoryGb)} GB` : system.gpu.vendor === "apple" ? ` · ${st.sharesMemory}` : ""}`
+                : st.noGpu}
             </li>
             <li>
-              <span>Video encoding</span>
-              {system.encoders.length ? system.encoders.map((e) => ENCODER_NAMES[e] ?? e).join(", ") : "Software only"}
+              <span>{st.videoEncoding}</span>
+              {system.encoders.length ? system.encoders.map((e) => ENCODER_NAMES[e] ?? e).join(", ") : st.softwareOnly}
             </li>
           </ul>
         ) : (
-          <p className="muted">Detecting…</p>
+          <p className="muted">{st.detecting}</p>
         )}
       </section>
 
       {system && (
         <section className="card">
           <div className="row spread">
-            <h2>Picked for this computer</h2>
+            <h2>{st.picked}</h2>
             {(draft.performance !== "auto" || draft.encoder !== "auto" || draft.localAiQuality !== "auto" || draft.whisperModel !== "auto") && (
               <button
                 className="small-btn"
@@ -382,24 +387,24 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                   setDraft({ ...draft, performance: "auto", encoder: "auto", localAiQuality: "auto", whisperModel: "auto" })
                 }
               >
-                Use Auto for everything
+                {st.useAuto}
               </button>
             )}
           </div>
           <HardwarePicks system={system} settings={draft} />
-          <span className="hint">Settings left on Auto follow these picks. Change any of them below or in the Transcription tab.</span>
+          <span className="hint">{st.pickedHint}</span>
         </section>
       )}
 
       <section className="card">
-        <h2>While CutStream works</h2>
-        <div className="choice-grid four" role="radiogroup" aria-label="Performance">
+        <h2>{st.whileWorks}</h2>
+        <div className="choice-grid four" role="radiogroup" aria-label={st.perfAria}>
           {(
             [
-              ["auto", "Auto", system ? `${PERF_NAMES[system.recommended.performance]} on this computer.` : "Picks for this computer.", ""],
-              ["light", PERF_NAMES.light, "2 cores, one heavy step at a time, lowest priority.", "About 1.5–2× slower. Good while gaming or streaming."],
-              ["balanced", PERF_NAMES.balanced, "All cores but two, side by side when memory allows.", "Fast, and the computer stays usable."],
-              ["max", PERF_NAMES.max, "Every core, the graphics card, normal priority.", "Fastest. Best when you're away from the computer."],
+              ["auto", st.auto, system ? st.perfAutoOn(PERF_NAMES[system.recommended.performance]) : st.perfAutoPicks, ""],
+              ["light", PERF_NAMES.light, st.perfText.light, st.perfNote.light],
+              ["balanced", PERF_NAMES.balanced, st.perfText.balanced, st.perfNote.balanced],
+              ["max", PERF_NAMES.max, st.perfText.max, st.perfNote.max],
             ] as const
           ).map(([id, title, text, note]) => (
             <button
@@ -418,36 +423,36 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       </section>
 
       <section className="card">
-        <h2>Engines</h2>
+        <h2>{st.engines}</h2>
         <div className="grid2">
           <label>
-            Video encoding
+            {st.videoEncoding}
             <select value={draft.encoder ?? "auto"} onChange={(e) => update("encoder", e.target.value as Settings["encoder"])}>
-              <option value="auto">Auto{system ? ` (${ENCODER_NAMES[system.recommended.encoder] ?? system.recommended.encoder})` : ""}</option>
-              <option value="hardware" disabled={!!system && system.encoders.length === 0}>Graphics card / chip</option>
-              <option value="software">Software (x264)</option>
+              <option value="auto">{st.auto}{system ? ` (${ENCODER_NAMES[system.recommended.encoder] ?? system.recommended.encoder})` : ""}</option>
+              <option value="hardware" disabled={!!system && system.encoders.length === 0}>{st.encoderHardware}</option>
+              <option value="software">{st.encoderSoftware}</option>
             </select>
-            <span className="hint">Hardware encoding looks the same and frees the processor; a clip that fails is encoded in software.</span>
+            <span className="hint">{st.encoderHint}</span>
           </label>
           <label>
-            Local AI quality
+            {st.localAiQuality}
             <select
               value={draft.localAiQuality ?? "auto"}
               onChange={(e) => update("localAiQuality", e.target.value as Settings["localAiQuality"])}
             >
-              <option value="auto">Auto{system ? ` (${system.recommended.localAi === "high" ? "High" : "Standard"})` : ""}</option>
-              <option value="standard">Standard · 2.5 GB, any computer</option>
-              <option value="high">High · 18.6 GB, much better picks</option>
+              <option value="auto">{st.auto}{system ? ` (${system.recommended.localAi === "high" ? st.high : st.standard})` : ""}</option>
+              <option value="standard">{st.standardOption}</option>
+              <option value="high">{st.highOption}</option>
             </select>
             <span className="hint">
               {draft.localAiQuality === "high" && system?.recommended.localAi !== "high"
-                ? "High needs a 10 GB+ graphics card and 24 GB of memory (or a Mac with 36 GB+). Here it would be very slow."
-                : "High needs a 10 GB+ graphics card and 24 GB of memory, or a Mac with 36 GB+."}
+                ? st.highSlow
+                : st.highNeeds}
             </span>
           </label>
         </div>
         {system && system.level !== "ok" && (draft.whisperModel === "large-v3-turbo" || draft.whisperModel === "large-v3") && (
-          <p className="hint">Tip: the Small speech model (Transcription tab) uses about 0.5 GB instead of 1.6 GB, at some cost in accuracy.</p>
+          <p className="hint">{st.smallTip}</p>
         )}
       </section>
       </>
@@ -455,40 +460,40 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
 
       {tab === "defaults" && (
       <section className="card">
-        <h2>Defaults for new clips</h2>
+        <h2>{st.defaultsTitle}</h2>
         <div className="grid3">
           <label>
-            Clips per stream
+            {st.clipsPerStream}
             <input type="number" min={1} max={30} value={draft.clipCount} onChange={(e) => update("clipCount", +e.target.value)} />
           </label>
           <label>
-            Shortest clip (s)
+            {st.shortestClip}
             <input type="number" min={5} max={180} value={draft.minClipSeconds} onChange={(e) => update("minClipSeconds", +e.target.value)} />
           </label>
           <label>
-            Longest clip (s)
+            {st.longestClip}
             <input type="number" min={5} max={180} value={draft.maxClipSeconds} onChange={(e) => update("maxClipSeconds", +e.target.value)} />
           </label>
         </div>
         <label>
-          Caption language
+          {text.newJob.captionLanguage}
           <select value={draft.subtitleLanguage} onChange={(e) => update("subtitleLanguage", e.target.value)}>
             {LANGUAGES.map((l) => (
               <option key={l.id} value={l.id}>
-                {l.label}
+                {text.captionLanguages[l.id] ?? l.label}
               </option>
             ))}
           </select>
         </label>
         <label>
-          What to look for (sent to the AI)
+          {st.lookFor}
           <textarea rows={3} value={draft.defaultPrompt} onChange={(e) => update("defaultPrompt", e.target.value)} />
         </label>
         <label>
-          Output folder
+          {st.outputFolder}
           <div className="row">
-            <button onClick={pickOutputDir}>Choose…</button>
-            <span className="muted path">{draft.outputDir || "~/Movies/CutStream (default)"}</span>
+            <button onClick={pickOutputDir}>{text.common.choose}</button>
+            <span className="muted path">{draft.outputDir || st.defaultFolder}</span>
           </div>
         </label>
       </section>
@@ -499,16 +504,16 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       {tab === "tools" && (
       <section className="card">
         <div className="row spread">
-          <h2>Tools</h2>
-          <button onClick={() => refreshTools()}>Check again</button>
+          <h2>{st.tabs.tools}</h2>
+          <button onClick={() => refreshTools()}>{st.checkAgain}</button>
         </div>
         {!tools ? (
-          <p className="muted">Checking…</p>
+          <p className="muted">{text.common.checking}</p>
         ) : (
           <ul className="tools">
             {tools.map((t) => (
               <li key={t.id}>
-                <span className={`pill ${t.path ? "ok" : "bad"}`}>{t.path ? "Found" : "Missing"}</span>
+                <span className={`pill ${t.path ? "ok" : "bad"}`}>{t.path ? st.found : st.missing}</span>
                 <div>
                   <strong>{t.name}</strong> <span className="muted">· {t.purpose}</span>
                   <div className="muted small">
@@ -528,16 +533,12 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
               onChange={(e) => update("ytdlpAutoUpdate", e.target.checked)}
             />
             <span>
-              Keep yt-dlp up to date
-              <span className="hint">
-                {" "}
-                · Twitch, YouTube and Kick change often and break older versions. Checks once a day, and when a
-                download fails.
-              </span>
+              {st.ytdlpKeep}
+              <span className="hint">{st.ytdlpHint}</span>
             </span>
           </label>
           <button onClick={updateYtdlp} disabled={updatingYtdlp}>
-            {updatingYtdlp ? "Looking for a new version…" : "Update yt-dlp now"}
+            {updatingYtdlp ? st.ytdlpUpdating : st.ytdlpUpdate}
           </button>
         </div>
         <div className="ytdlp-update">
@@ -548,12 +549,12 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
               onChange={(e) => update("appAutoUpdate", e.target.checked)}
             />
             <span>
-              Look for CutStream updates
-              <span className="hint"> · When CutStream opens. Nothing installs until you choose to.</span>
+              {st.appKeep}
+              <span className="hint">{st.appHint}</span>
             </span>
           </label>
           <button onClick={checkApp} disabled={appUpdate.checking || appUpdate.installing}>
-            {appUpdate.checking ? "Checking…" : "Check for updates"}
+            {appUpdate.checking ? text.common.checking : st.checkUpdates}
           </button>
         </div>
       </section>
@@ -561,9 +562,9 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
 
       <div className={`render-bar save-bar ${dirty ? "dirty" : ""}`}>
         <button className="primary" disabled={!dirty} onClick={save}>
-          Save settings
+          {st.save}
         </button>
-        <span className="muted">{dirty ? "You have unsaved changes." : "All changes saved."}</span>
+        <span className="muted">{dirty ? st.unsaved : st.allSaved}</span>
       </div>
     </div>
   );

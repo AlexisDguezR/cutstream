@@ -4,6 +4,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
 import { BUILT_IN, DOWNLOADED, Notice, SHIPPED } from "../lib/licenses";
 import { toast } from "../lib/toast";
+import { useT } from "../i18n";
 
 function Link({ url, children }: { url: string; children: React.ReactNode }) {
   return (
@@ -34,6 +35,7 @@ function noteText(n: Notice) {
 }
 
 function List({ title, items }: { title: string; items: Notice[] }) {
+  const text = useT();
   return (
     <>
       <h3>{title}</h3>
@@ -46,7 +48,7 @@ function List({ title, items }: { title: string; items: Notice[] }) {
             {n.note && <div className="muted small">{noteText(n)}</div>}
             {n.source && (
               <div className="small">
-                <Link url={n.source}>Source code</Link>
+                <Link url={n.source}>{text.about.sourceCode}</Link>
               </div>
             )}
           </li>
@@ -58,6 +60,7 @@ function List({ title, items }: { title: string; items: Notice[] }) {
 
 /** Settings → About: the app's version and third-party licenses. */
 export default function About() {
+  const a = useT().about;
   const [version, setVersion] = useState("");
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
@@ -80,19 +83,16 @@ export default function About() {
       <div className="row spread">
         <h2>CutStream {version}</h2>
         <span className="row">
-          <button onClick={openLog} title="What CutStream did and what went wrong: attach it to a bug report">
-            Show log file
+          <button onClick={openLog} title={a.showLogTitle}>
+            {a.showLog}
           </button>
-          <button onClick={openTexts}>Show license texts</button>
+          <button onClick={openTexts}>{a.showLicenses}</button>
         </span>
       </div>
-      <p className="muted">
-        CutStream runs these as separate programs or uses them as content. Each keeps its own license; the full texts
-        ship with the app.
-      </p>
-      <List title="Shipped with the app" items={SHIPPED} />
-      <List title="Downloaded when first used" items={DOWNLOADED} />
-      <List title="Built in" items={BUILT_IN} />
+      <p className="muted">{a.intro}</p>
+      <List title={a.shipped} items={SHIPPED} />
+      <List title={a.downloaded} items={DOWNLOADED} />
+      <List title={a.builtIn} items={BUILT_IN} />
     </section>
   );
 }

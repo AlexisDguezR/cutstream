@@ -7,6 +7,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { api } from "./api";
+import { t } from "../i18n";
 
 export interface UpdateState {
   /** A newer version, once found. */
@@ -63,10 +64,13 @@ export async function installUpdate(): Promise<void> {
   const jobs = await api.listJobs().catch(() => []);
   const busy = jobs.filter((j) => ["downloading", "transcribing", "picking", "rendering"].includes(j.status));
   if (busy.length > 0) {
-    const ok = await ask(
-      `${busy.length === 1 ? "A job is" : `${busy.length} jobs are`} still working. Installing the update restarts CutStream and stops ${busy.length === 1 ? "it" : "them"}; you can continue with Retry afterwards.`,
-      { title: "Install the update now?", kind: "warning", okLabel: "Install and restart", cancelLabel: "Not now" },
-    );
+    const text = t().update;
+    const ok = await ask(text.busyText(busy.length), {
+      title: text.busyTitle,
+      kind: "warning",
+      okLabel: text.install,
+      cancelLabel: t().common.notNow,
+    });
     if (!ok) return;
   }
   set({ installing: true, percent: null });

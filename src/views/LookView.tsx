@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Job, Settings } from "../lib/api";
 import { toast } from "../lib/toast";
 import LayoutEditor from "./LayoutEditor";
+import { useT } from "../i18n";
 
 interface Props {
   settings: Settings;
@@ -20,6 +21,7 @@ const SAMPLE_CAPTION = "esto está brutal";
  * action new clips from each channel start with.
  */
 export default function LookView({ settings, jobs }: Props) {
+  const text = useT();
   // Channels with jobs (newest first), then ones with only a saved layout.
   const channels = useMemo(() => {
     const seen = new Map<string, string>();
@@ -65,15 +67,15 @@ export default function LookView({ settings, jobs }: Props) {
     <div className="page wide">
       <header className="look-page-head">
         <div>
-          <h1>Look</h1>
-          <p className="muted">How your clips look. Captions are the same for every clip; layout and call to action are saved per channel.</p>
+          <h1>{text.nav.look}</h1>
+          <p className="muted">{text.look.intro}</p>
         </div>
         <label className="look-channel">
-          Channel
+          {text.channels.channel}
           <select value={channel} onChange={(e) => setChannel(e.target.value)}>
             {channels.map((c) => (
               <option key={c.toLowerCase()} value={c}>
-                {c || "Local video files"}
+                {c || text.look.localFiles}
               </option>
             ))}
           </select>

@@ -1,6 +1,7 @@
 import { Job, JobStatus } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import { describe, Logo, sameUrl, useFeed } from "./ChannelsView";
+import { useT } from "../i18n";
 
 interface Props {
   channels: string[];
@@ -16,10 +17,11 @@ interface Props {
 
 /** The newest stream of each saved channel: one click starts it. */
 export default function LatestStreams({ channels, ...rest }: Props) {
+  const text = useT();
   if (channels.length === 0) return null;
   return (
     <section className="card latest-streams">
-      <h2>Your latest streams</h2>
+      <h2>{text.latest.title}</h2>
       <ul className="latest-list">
         {channels.map((c) => (
           <ChannelLatest key={c} channel={c} {...rest} />
@@ -30,6 +32,7 @@ export default function LatestStreams({ channels, ...rest }: Props) {
 }
 
 function ChannelLatest({ channel, jobs, statusLabels, starting, disabled, onPick, onOpenJob }: Omit<Props, "channels"> & { channel: string }) {
+  const text = useT();
   const { platform, name } = describe(channel);
   // Same cache as My channels: instant after visiting it.
   const { state } = useFeed(channel, "streams", 0, false);
@@ -57,7 +60,7 @@ function ChannelLatest({ channel, jobs, statusLabels, starting, disabled, onPick
         <span className="latest-logo" style={{ background: platform?.color }}>
           <Logo platform={platform} size={14} />
         </span>
-        Couldn't load {name}'s streams.
+        {text.latest.loadFailed(name)}
       </li>
     );
   }
@@ -74,7 +77,7 @@ function ChannelLatest({ channel, jobs, statusLabels, starting, disabled, onPick
               role={job ? undefined : "button"}
               tabIndex={job ? undefined : 0}
               aria-disabled={disabled || undefined}
-              title={job ? undefined : "Find clips in this stream"}
+              title={job ? undefined : text.latest.pickTitle}
               onClick={go}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go())}
             >
@@ -94,11 +97,11 @@ function ChannelLatest({ channel, jobs, statusLabels, starting, disabled, onPick
                 <span className="latest-action">
                   <span className={`recent-status ${job.status}`}>{statusLabels[job.status]}</span>
                   <button className="small-btn" onClick={() => onOpenJob(job)}>
-                    Open
+                    {text.common.open}
                   </button>
                 </span>
               ) : (
-                <span className="latest-action latest-go">{isStarting ? "Starting…" : "Find clips →"}</span>
+                <span className="latest-action latest-go">{isStarting ? text.common.starting : text.latest.go}</span>
               )}
             </div>
           </li>

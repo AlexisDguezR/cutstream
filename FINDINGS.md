@@ -21,23 +21,10 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 
 ## 3. Roadmap: Multilingual Support (English + Español)
 
-### Goal
-Support **English (`en`)** and **Spanish (`es`)** across the app (and installer), defaulting to the OS language on both macOS and Windows:
-- **Spanish (`es`)** when the OS locale starts with `es` (all Spanish-speaking LATAM locales like `es-MX`, `es-AR`, `es-CO`, `es-CL`, `es-PE`, `es-419`, plus `es-ES`).
-- **English (`en`)** for English locales, Brazil (`pt-BR`), and any other locale.
-- Manual override in **Settings** (`Auto` / `English` / `Español`) that updates the UI immediately without restarting.
+**Phase 1 is done** (`src/i18n/`, see CLAUDE.md): the `uiLanguage` setting (Auto / English / Español, in the Settings header and on the Welcome screen); the sidebar, Welcome, Home, New clips, My channels, the Look page header, all of Settings (About included), the update banner, and the busy and clear-jobs dialogs.
 
-### Implementation Steps
-1. **Setting & OS detection:**
-   - Add `uiLanguage` (`"auto" | "en" | "es"`, default `"auto"`) to `Settings` in `src-tauri/src/settings.rs` and `src/lib/api.ts`.
-   - Resolve `"auto"` via `navigator.languages` / `navigator.language` (works natively in both Windows WebView2 and macOS WKWebView): `lang.toLowerCase().startsWith("es") ? "es" : "en"`.
-   - Add a **Language** selector in Settings → General (`Auto (System)`, `English`, `Español`).
-2. **Typed i18n dictionary (lightweight, zero bloat):**
-   - Add `src/i18n/en.ts`, `src/i18n/es.ts`, and `src/i18n/index.tsx` (`I18nProvider` + `useI18n()` with `t(key, vars?)`).
-   - Type `es.ts` against `typeof en` so TypeScript catches any missing or mismatched translation keys at build time.
-3. **Migrate UI strings (phased):**
-   - **Phase 1:** Sidebar, Home, New Job, Settings, Look page, buttons, toasts, and confirmation dialogs.
-   - **Phase 2:** `JobView` stages/status text, `ReviewView`, `RenderGrid`, and `src/lib/format.ts` (`~5m left` / `~5m restantes`, dates, `Show in Explorer` / `Mostrar en el Explorador`).
-   - **Phase 3 (Backend messages):** Convert user-facing status/detail strings from Rust (`download.rs`, `transcribe.rs`, `models.rs`, `render.rs`, `tools.rs`) to structured keys (or pass the active locale) so progress details and error banners translate cleanly too.
-4. **Installer localization (Windows NSIS):**
-   - Enable `languages: ["English", "SpanishInternational"]` in `src-tauri/tauri.windows.conf.json` (NSIS auto-picks the user's Windows UI language). English already has friendlier messages in `src-tauri/windows/English.nsh`; add a `SpanishInternational.nsh` the same way (Tauri's own file plus our wording, under `customLanguageFiles`).
+### Still to do
+1. **Phase 2 (job screens):** `JobView` (stages, status, `~5m left` in `src/lib/format.ts`), `ReviewView`, `RenderGrid`, and the Look editor (`LayoutEditor`, `CaptionControls`, `CtaEditor`, `FontPicker`, `Timeline`). Dates and numbers there still use `"en"` explicitly; switch them to `t().locale`.
+2. **Phase 3 (messages from Rust):** errors, progress details and tool descriptions from `download.rs`, `transcribe.rs`, `models.rs`, `render.rs`, `tools.rs`, `ytdlp.rs` and `lib.rs` are English. Either send structured keys the frontend translates, or pass the UI language to the backend.
+3. **Third-party notes** in `src/lib/licenses.ts` (Settings → About) are English.
+4. **Installer (Windows NSIS):** add `languages: ["English", "SpanishInternational"]` in `src-tauri/tauri.windows.conf.json` (NSIS picks the Windows UI language) and a `src-tauri/windows/SpanishInternational.nsh` like `English.nsh`: Tauri's own Spanish strings plus our wording, listed under `customLanguageFiles`.

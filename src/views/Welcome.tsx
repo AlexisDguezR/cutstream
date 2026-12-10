@@ -3,6 +3,7 @@ import { api, Settings, SystemInfo } from "../lib/api";
 import { toast } from "../lib/toast";
 import CaptionPreview from "./CaptionPreview";
 import HardwarePicks from "./HardwarePicks";
+import { LANGUAGE_NAMES, Lang, setUiLanguage, useT } from "../i18n";
 
 interface Props {
   /** Finished or skipped: where to go next. */
@@ -11,31 +12,14 @@ interface Props {
 
 type Pick = "free" | "local" | "cloud";
 
-const PICKS: { id: Pick; title: string; text: string; note: string }[] = [
-  {
-    id: "free",
-    title: "Free",
-    text: "Finds moments from loud reactions, fast talk and reaction words.",
-    note: "No account, nothing to download.",
-  },
-  {
-    id: "local",
-    title: "Local AI",
-    text: "An AI on this computer picks the best moments and writes titles.",
-    note: "Free and private. Downloads 2.5 GB once.",
-  },
-  {
-    id: "cloud",
-    title: "Cloud AI",
-    text: "Claude, OpenAI, Gemini, Grok and others pick and title, with your own key.",
-    note: "Best picks. A few cents per stream.",
-  },
-];
+const PICKS: Pick[] = ["free", "local", "cloud"];
 
 const HIGHLIGHTS = ["#ffd700", "#ff4d6d", "#3ccf8e", "#4dd2ff", "#9146ff", "#ffffff"];
 
 /** First run: three short steps, all skippable. */
 export default function Welcome({ onDone }: Props) {
+  const text = useT();
+  const w = text.welcome;
   const [step, setStep] = useState(0);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [channel, setChannel] = useState("");
@@ -78,20 +62,34 @@ export default function Welcome({ onDone }: Props) {
       await api.saveSettings(next);
       const fresh = await api.getSettings();
       onDone(fresh, added ? "channels" : "new");
-      if (!skipped && pick === "cloud") toast.info("Add your API key in Settings → Clip picking.");
+      if (!skipped && pick === "cloud") toast.info(w.cloudKeyTip);
     } catch (e) {
       toast.error(e);
     }
   }
 
   const style = settings.captionStyle;
-  const steps = ["Your channel", "Picking", "Your computer", "Look"];
+  const steps = w.steps;
+  // Picked here, it's saved with the rest when setup ends (or is skipped).
+  const chooseLanguage = (l: Lang) => {
+    setSettings({ ...settings, uiLanguage: l });
+    setUiLanguage(l);
+  };
 
   return (
     <div className="page welcome">
-      <header>
-        <h1>Welcome to CutStream</h1>
-        <p className="muted">Three quick choices, and you're ready to turn your streams into clips. You can change everything later.</p>
+      <header className="row spread welcome-head">
+        <div>
+          <h1>{w.title}</h1>
+          <p className="muted">{w.intro}</p>
+        </div>
+        <div className="segmented" role="radiogroup" aria-label={w.language}>
+          {(Object.keys(LANGUAGE_NAMES) as Lang[]).map((l) => (
+            <button key={l} role="radio" aria-checked={text.locale === l} className={text.locale === l ? "active" : ""} onClick={() => chooseLanguage(l)}>
+              {LANGUAGE_NAMES[l]}
+            </button>
+          ))}
+        </div>
       </header>
 
       <ol className="welcome-steps">
@@ -105,24 +103,24 @@ export default function Welcome({ onDone }: Props) {
 
       {step === 0 && (
         <section className="card">
-          <h2>Add your channel</h2>
-          <p className="muted">Your latest streams show up in My channels, ready to clip. No login: CutStream reads the public video list.</p>
+          <h2>{w.channelTitle}</h2>
+          <p className="muted">{w.channelText}</p>
           <div className="row">
             <input
               autoFocus
               className="big-input"
-              placeholder="twitch.tv/yourname  ·  youtube.com/@yourname  ·  kick.com/yourname"
+              placeholder={text.common.channelPlaceholder}
               value={channel}
               onChange={(e) => setChannel(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && channel.trim() && !adding && addChannel()}
             />
             <button className="primary big-btn" disabled={!channel.trim() || adding} onClick={addChannel}>
-              {adding ? "Adding…" : "Add"}
+              {adding ? text.common.adding : text.common.add}
             </button>
           </div>
           <div className="welcome-nav">
             <button className="link-btn" onClick={() => setStep(1)}>
-              I'll do it later
+              {w.later}
             </button>
           </div>
         </section>
@@ -130,28 +128,28 @@ export default function Welcome({ onDone }: Props) {
 
       {step === 1 && (
         <section className="card">
-          <h2>How should clips be picked?</h2>
-          <div className="choice-grid" role="radiogroup" aria-label="Clip picking">
-            {PICKS.map((p) => (
+          <h2>{w.pickTitle}</h2>
+          <div className="choice-grid" role="radiogroup" aria-label={w.pickAria}>
+            {PICKS.map((id) => (
               <button
-                key={p.id}
+                key={id}
                 role="radio"
-                aria-checked={pick === p.id}
-                className={`choice ${pick === p.id ? "active" : ""}`}
-                onClick={() => setPick(p.id)}
+                aria-checked={pick === id}
+                className={`choice ${pick === id ? "active" : ""}`}
+                onClick={() => setPick(id)}
               >
-                <strong>{p.title}</strong>
-                <span>{p.text}</span>
-                <span className="hint">{p.note}</span>
+                <strong>{w.picks[id].title}</strong>
+                <span>{w.picks[id].text}</span>
+                <span className="hint">{w.picks[id].note}</span>
               </button>
             ))}
           </div>
           <div className="welcome-nav">
             <button className="link-btn" onClick={() => setStep(0)}>
-              Back
+              {text.common.back}
             </button>
             <button className="primary" onClick={() => setStep(2)}>
-              Next
+              {text.common.next}
             </button>
           </div>
         </section>
@@ -159,25 +157,25 @@ export default function Welcome({ onDone }: Props) {
 
       {step === 2 && (
         <section className="card">
-          <h2>Tuned for your computer</h2>
+          <h2>{w.computerTitle}</h2>
           {system ? (
             <>
               <p className="muted">
-                {system.cpu} · {Math.round(system.memoryGb)} GB of memory · {system.cores} cores
+                {w.computerSummary(system.cpu, Math.round(system.memoryGb), system.cores)}
                 {system.gpu ? ` · ${system.gpu.name}` : ""}
               </p>
               <HardwarePicks system={system} />
-              <span className="hint">You can change any of these later in Settings → Performance.</span>
+              <span className="hint">{w.computerLater}</span>
             </>
           ) : (
-            <p className="muted">Checking this computer…</p>
+            <p className="muted">{w.computerChecking}</p>
           )}
           <div className="welcome-nav">
             <button className="link-btn" onClick={() => setStep(1)}>
-              Back
+              {text.common.back}
             </button>
             <button className="primary" onClick={() => setStep(3)} disabled={!system}>
-              Next
+              {text.common.next}
             </button>
           </div>
         </section>
@@ -185,11 +183,11 @@ export default function Welcome({ onDone }: Props) {
 
       {step === 3 && (
         <section className="card">
-          <h2>Your clips' look</h2>
+          <h2>{w.lookTitle}</h2>
           <div className="welcome-look">
             <div className="welcome-look-controls">
               <div className="field">
-                <span>Color of the word being spoken</span>
+                <span>{w.highlight}</span>
                 <div className="swatches">
                   {HIGHLIGHTS.map((c) => (
                     <button
@@ -203,12 +201,12 @@ export default function Welcome({ onDone }: Props) {
                 </div>
               </div>
               <div className="field">
-                <span>Layout</span>
+                <span>{w.layout}</span>
                 <div className="segmented">
                   {(
                     [
-                      ["blur", "Whole frame, blurred around"],
-                      ["center", "Fill the screen"],
+                      ["blur", w.layoutBlur],
+                      ["center", w.layoutCenter],
                     ] as const
                   ).map(([id, label]) => (
                     <button key={id} className={settings.cropMode === id ? "active" : ""} onClick={() => setSettings({ ...settings, cropMode: id })}>
@@ -216,29 +214,26 @@ export default function Welcome({ onDone }: Props) {
                     </button>
                   ))}
                 </div>
-                <span className="hint">
-                  Captions, facecam layouts (cam on top, floating cam) and a "follow me" card are all on the Look
-                  page, per channel.
-                </span>
+                <span className="hint">{w.layoutHint}</span>
               </div>
             </div>
-            <div className="caption-sample" style={{ width: 150, height: 267 }} aria-label="Caption preview">
+            <div className="caption-sample" style={{ width: 150, height: 267 }} aria-label={w.captionPreview}>
               <CaptionPreview style={style} words={["esto", "está", "brutal"]} active={beat % 3} k={150 / 1080} />
             </div>
           </div>
           <div className="welcome-nav">
             <button className="link-btn" onClick={() => setStep(2)}>
-              Back
+              {text.common.back}
             </button>
             <button className="primary" onClick={() => finish(false)}>
-              {added ? "See my streams" : "Start clipping"}
+              {added ? w.seeStreams : w.startClipping}
             </button>
           </div>
         </section>
       )}
 
       <button className="link-btn welcome-skip" onClick={() => finish(true)}>
-        Skip setup
+        {w.skip}
       </button>
     </div>
   );

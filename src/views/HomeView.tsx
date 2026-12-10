@@ -7,6 +7,7 @@ import { formatDuration, formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { fileManagerName } from "../lib/platform";
 import LatestStreams from "./LatestStreams";
+import { t, useT } from "../i18n";
 
 interface Props {
   settings: Settings;
@@ -22,10 +23,12 @@ const RUNNING: JobStatus[] = ["downloading", "transcribing", "picking", "renderi
 function shortDate(d: string | null, createdAt: number) {
   const date =
     d && d.length === 8 ? new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) : new Date(createdAt);
-  return date.toLocaleDateString("en", { month: "short", day: "numeric" });
+  return date.toLocaleDateString(t().locale, { month: "short", day: "numeric" });
 }
 
 export default function HomeView({ settings, jobs, statusLabels, onNewClips, onOpenJob }: Props) {
+  const text = useT();
+  const h = text.home;
   const [home, setHome] = useState<Home | null>(null);
   const [percent, setPercent] = useState<Record<string, number>>({});
   const [starting, setStarting] = useState<string | null>(null);
@@ -48,7 +51,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
   }, []);
 
   async function start(url: string) {
-    if (starting || !(await confirmIfBusy("a new job"))) return;
+    if (starting || !(await confirmIfBusy("newJob"))) return;
     setStarting(url);
     try {
       const job = await api.createJob(
@@ -76,15 +79,13 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
     <div className="page home">
       <header className="home-head">
         <div>
-          <h1>{projects.length ? "Welcome back" : "Welcome to CutStream"}</h1>
+          <h1>{projects.length ? h.welcomeBack : h.welcome}</h1>
           <p className="muted">
-            {projects.length
-              ? `${projects.length} stream${projects.length === 1 ? "" : "s"} · ${home?.totalRendered ?? 0} clip${home?.totalRendered === 1 ? "" : "s"} rendered`
-              : "Turn your streams into vertical clips with captions."}
+            {projects.length ? h.summary(projects.length, home?.totalRendered ?? 0) : h.tagline}
           </p>
         </div>
         <button className="primary big-btn" onClick={onNewClips}>
-          New clips
+          {text.common.newClips}
         </button>
       </header>
 
@@ -100,14 +101,14 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
 
       {running.length > 0 && (
         <section className="card">
-          <h2>In progress</h2>
+          <h2>{h.inProgress}</h2>
           <ul className="running-list">
             {running.map((j) => (
               <li key={j.id}>
                 <button className="running-row" onClick={() => onOpenJob(j)}>
                   {j.thumbnail ? <img src={j.thumbnail} alt="" className="running-thumb" /> : <span className="running-thumb" />}
                   <span className="running-info">
-                    <span className="running-title">{j.title ?? "Untitled"}</span>
+                    <span className="running-title">{j.title ?? text.common.untitled}</span>
                     <span className="hint">
                       {statusLabels[j.status]}
                       {percent[j.id] != null ? ` · ${percent[j.id].toFixed(0)}%` : ""}
@@ -126,8 +127,8 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
       {home && home.clips.length > 0 && (
         <section className="home-section">
           <div className="row spread">
-            <h2>Recent clips</h2>
-            <span className="hint">Hover to play</span>
+            <h2>{h.recentClips}</h2>
+            <span className="hint">{h.hoverToPlay}</span>
           </div>
           <div className="clip-shelf">
             {home.clips.map((c) => (
@@ -156,7 +157,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
                       if (job) onOpenJob(job);
                     }}
                   >
-                    {formatTime(c.durationMs)} · open stream
+                    {formatTime(c.durationMs)} · {h.openStream}
                   </button>
                   <button className="link-btn" onClick={() => revealItemInDir(c.output).catch((e) => toast.error(e))}>
                     {fileManagerName}
@@ -170,7 +171,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
 
       {projects.length > 0 && (
         <section className="home-section">
-          <h2>Recent projects</h2>
+          <h2>{h.recentProjects}</h2>
           <div className="project-grid">
             {projects.slice(0, 9).map((p) => (
               <button key={p.job.id} className="project-card" onClick={() => onOpenJob(p.job)}>
@@ -181,7 +182,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
                 )}
                 <span className="project-body">
                   <span className="project-title clamp2" title={p.job.title ?? undefined}>
-                    {p.job.title ?? "Untitled"}
+                    {p.job.title ?? text.common.untitled}
                   </span>
                   <span className="hint">
                     {shortDate(p.job.uploadDate, p.job.createdAt)}
@@ -190,9 +191,9 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
                   <span className="project-stats">
                     {p.moments > 0 ? (
                       <>
-                        <span>{p.moments} moments</span>
-                        <span>{p.kept} picked</span>
-                        <span className={p.rendered ? "ok" : ""}>{p.rendered} rendered</span>
+                        <span>{h.moments(p.moments)}</span>
+                        <span>{h.picked(p.kept)}</span>
+                        <span className={p.rendered ? "ok" : ""}>{h.rendered(p.rendered)}</span>
                       </>
                     ) : (
                       <span className={`recent-status ${p.job.status}`}>{statusLabels[p.job.status]}</span>
@@ -207,13 +208,11 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
 
       {home && projects.length === 0 && (
         <section className="card home-empty">
-          <h2>Make your first clips</h2>
-          <p className="muted">
-            Paste a link to one of your streams, or add your channel in My channels to pick from your latest ones.
-          </p>
+          <h2>{h.firstTitle}</h2>
+          <p className="muted">{h.firstText}</p>
           <div>
             <button className="primary" onClick={onNewClips}>
-              New clips
+              {text.common.newClips}
             </button>
           </div>
         </section>

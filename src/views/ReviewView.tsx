@@ -174,7 +174,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   async function pickWithAi() {
     if (!clips) return;
     // The local model is heavy; cloud AI barely uses this computer.
-    if (!aiIsCloud && !(await confirmIfBusy("the local AI", job.id))) return;
+    if (!aiIsCloud && !(await confirmIfBusy("localAi", job.id))) return;
     window.clearTimeout(saveTimer.current);
     try {
       await api.saveClips(job.id, clips);

@@ -168,6 +168,8 @@ export interface Settings {
   ytdlpAutoUpdate: boolean;
   /** Look for a new version of CutStream at startup. */
   appAutoUpdate: boolean;
+  /** "auto" follows the system language (src/i18n). */
+  uiLanguage: "auto" | "en" | "es";
   cloudProvider: Provider;
   claudeModel: string;
   openaiBaseUrl: string;

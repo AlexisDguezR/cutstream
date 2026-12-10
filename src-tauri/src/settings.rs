@@ -46,6 +46,9 @@ pub struct Settings {
     pub ytdlp_auto_update: bool,
     /// Look for a new version of CutStream at startup (lib/updates.ts).
     pub app_auto_update: bool,
+    /// UI language: "auto" (the system's: Spanish for any es-* locale,
+    /// else English), "en" or "es" (src/i18n).
+    pub ui_language: String,
     /// "anthropic" or "openai" (any OpenAI-compatible API).
     pub cloud_provider: String,
     /// Claude model used to pick moments (provider "anthropic").
@@ -107,6 +110,7 @@ impl Default for Settings {
             local_ai: false,
             ytdlp_auto_update: true,
             app_auto_update: true,
+            ui_language: "auto".into(),
             cloud_provider: "anthropic".into(),
             claude_model: "claude-opus-5-5".into(),
             openai_base_url: "https://api.openai.com/v1".into(),

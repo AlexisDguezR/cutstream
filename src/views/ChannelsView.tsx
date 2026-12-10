@@ -4,6 +4,7 @@ import { api, ChannelFeed, ChannelVideo, Job, JobStatus } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import { toast } from "../lib/toast";
 import { Platform, PLATFORMS } from "../lib/platforms";
+import { useT } from "../i18n";
 
 interface Props {
   channels: string[];
@@ -95,6 +96,7 @@ export default function ChannelsView(props: Props) {
 
 /** All channels as cards; click one to see its videos. */
 function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => void }) {
+  const text = useT();
   const [input, setInput] = useState("");
   const [adding, setAdding] = useState(false);
 
@@ -114,8 +116,8 @@ function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => 
   return (
     <div className="page">
       <header>
-        <h1>My channels</h1>
-        <p className="muted">Pick a channel to see its latest streams and make clips. No login needed.</p>
+        <h1>{text.nav.channels}</h1>
+        <p className="muted">{text.channels.intro}</p>
       </header>
 
       {channels.length > 0 && (
@@ -127,16 +129,16 @@ function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => 
       )}
 
       <section className="card">
-        <h2>{channels.length ? "Add another channel" : "Add your channel"}</h2>
+        <h2>{channels.length ? text.channels.addAnother : text.channels.addYours}</h2>
         <div className="row">
           <input
-            placeholder="twitch.tv/yourname  ·  youtube.com/@yourname  ·  kick.com/yourname"
+            placeholder={text.common.channelPlaceholder}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && input.trim() && !adding && add()}
           />
           <button className="primary" disabled={!input.trim() || adding} onClick={add}>
-            {adding ? "Adding…" : "Add"}
+            {adding ? text.common.adding : text.common.add}
           </button>
         </div>
       </section>
@@ -146,6 +148,7 @@ function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => 
 
 /** One channel in the hub: fixed size, so loading never shifts the grid. */
 function ChannelCard({ channel, onOpen }: { channel: string; onOpen: () => void }) {
+  const c = useT().channels;
   const { platform, name } = describe(channel);
   const { state, loading } = useFeed(channel, "streams", 0, false);
   const latest = state?.feed?.videos[0];
@@ -155,22 +158,22 @@ function ChannelCard({ channel, onOpen }: { channel: string; onOpen: () => void 
         <Logo platform={platform} size={22} />
       </span>
       <span className="channel-card-name">{name}</span>
-      <span className="hint">{platform?.name ?? "Channel"}</span>
+      <span className="hint">{platform?.name ?? c.channel}</span>
       <span className="channel-latest">
         {latest ? (
           <>
-            <span className="hint">Latest</span>
+            <span className="hint">{c.latest}</span>
             <span className="clamp2">{latest.title}</span>
           </>
         ) : state?.error ? (
-          <span className="hint">Couldn't load the latest streams</span>
+          <span className="hint">{c.loadFailed}</span>
         ) : loading || !state ? (
           <>
             <span className="skeleton" style={{ width: "40%" }} />
             <span className="skeleton" style={{ width: "90%" }} />
           </>
         ) : (
-          <span className="hint">No videos yet</span>
+          <span className="hint">{c.noVideos}</span>
         )}
       </span>
     </button>
@@ -187,6 +190,8 @@ function ChannelPage({
   onMakeClips,
   onOpenJob,
 }: Props & { channel: string; onBack: () => void }) {
+  const text = useT();
+  const c = text.channels;
   const { platform, name } = describe(channel);
   const isYouTube = platform?.id === "youtube";
   const [tab, setTab] = useState<Tab>("streams");
@@ -200,7 +205,13 @@ function ChannelPage({
   }, [state?.feed?.tab]);
 
   async function remove() {
-    if (!(await ask(`Remove ${name} from My channels? Clips you already made stay.`, { title: "Remove channel", kind: "warning" }))) return;
+    const ok = await ask(c.removeAsk(name), {
+      title: c.removeTitle,
+      kind: "warning",
+      okLabel: text.common.remove,
+      cancelLabel: text.common.notNow,
+    });
+    if (!ok) return;
     try {
       onChannels(await api.removeChannel(channel));
       onBack();
@@ -216,7 +227,7 @@ function ChannelPage({
   return (
     <div className="page">
       <button className="back-link" onClick={onBack}>
-        ← My channels
+        {c.back}
       </button>
 
       <header className="channel-header">
@@ -225,33 +236,33 @@ function ChannelPage({
         </span>
         <div className="channel-title">
           <h1>{name}</h1>
-          <span className="muted">{platform?.name ?? "Channel"}</span>
+          <span className="muted">{platform?.name ?? c.channel}</span>
         </div>
         <div className="row">
           <button onClick={() => setVersion((v) => v + 1)} disabled={loading}>
-            {loading ? "Loading…" : "Refresh"}
+            {loading ? text.common.loading : text.common.refresh}
           </button>
           <button className="link-btn" onClick={remove}>
-            Remove
+            {text.common.remove}
           </button>
         </div>
       </header>
 
       <div className="row spread">
         {isYouTube ? (
-          <div className="segmented" aria-label="Show">
+          <div className="segmented" aria-label={c.show}>
             {(["streams", "videos"] as const).map((t) => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
-                {t === "streams" ? "Streams" : "Videos"}
+                {t === "streams" ? c.streams : c.videos}
               </button>
             ))}
           </div>
         ) : (
-          <span className="muted small">Latest {platform?.id === "twitch" ? "past broadcasts" : "videos"}</span>
+          <span className="muted small">{platform?.id === "twitch" ? c.latestBroadcasts : c.latestVideos}</span>
         )}
         <label className="check">
           <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} />
-          Not clipped yet
+          {c.notClipped}
         </label>
       </div>
 
@@ -288,8 +299,8 @@ function ChannelPage({
                   <span className="hint">
                     {[
                       v.durationMs ? formatDuration(v.durationMs) : null,
-                      v.views != null ? `${v.views.toLocaleString()} views` : null,
-                      v.timestamp ? new Date(v.timestamp * 1000).toLocaleDateString() : null,
+                      v.views != null ? c.views(v.views) : null,
+                      v.timestamp ? new Date(v.timestamp * 1000).toLocaleDateString(text.locale) : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -299,11 +310,11 @@ function ChannelPage({
                   {job ? (
                     <>
                       <span className={`recent-status ${job.status}`}>{statusLabels[job.status]}</span>
-                      <button onClick={() => onOpenJob(job)}>Open</button>
+                      <button onClick={() => onOpenJob(job)}>{text.common.open}</button>
                     </>
                   ) : (
                     <button className="primary" onClick={() => onMakeClips(v.url)}>
-                      Make clips
+                      {c.makeClips}
                     </button>
                   )}
                 </div>
@@ -312,7 +323,7 @@ function ChannelPage({
           })}
           {state?.feed && videos.length === 0 && (
             <li className="video-empty muted">
-              {onlyNew ? "You've made clips from every stream listed here." : "No videos yet."}
+              {onlyNew ? c.allClipped : c.noVideosYet}
             </li>
           )}
         </ul>
