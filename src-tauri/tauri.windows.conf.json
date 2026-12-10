@@ -16,8 +16,13 @@
         "installerHooks": "windows/hooks.nsh",
         "installMode": "both",
         "customLanguageFiles": {
-          "English": "windows/English.nsh"
-        }
+          "English": "windows/English.nsh",
+          "SpanishInternational": "windows/SpanishInternational.nsh"
+        },
+        "languages": [
+          "English",
+          "SpanishInternational"
+        ]
       }
     }
   }

@@ -1,0 +1,35 @@
+; CutStream's installer messages in Spanish (Latin American, "usted" like the
+; NSIS pages around them): Tauri's own strings (bundler 2.13), reworded to
+; match English.nsh. This file replaces Tauri's Spanish strings, so it must
+; define every one of them: when upgrading the Tauri CLI, compare with
+; crates/tauri-bundler/src/bundle/windows/nsis/languages/SpanishInternational.nsh.
+; Keep the same keys as English.nsh, including our own (vcRuntime, hooks.nsh).
+LangString addOrReinstall ${LANG_SPANISHINTERNATIONAL} "Agregar o reinstalar componentes"
+LangString alreadyInstalled ${LANG_SPANISHINTERNATIONAL} "Ya está instalado"
+LangString alreadyInstalledLong ${LANG_SPANISHINTERNATIONAL} "${PRODUCTNAME} ${VERSION} ya está instalado. Elija qué desea hacer y haga clic en Siguiente para continuar."
+LangString appRunning ${LANG_SPANISHINTERNATIONAL} "${PRODUCTNAME} está abierto. Ciérrelo y vuelva a ejecutar el instalador."
+LangString noPermissionToCloseApp ${LANG_SPANISHINTERNATIONAL} "El instalador no tiene permiso para cerrar ${PRODUCTNAME}. Ciérrelo usted y vuelva a ejecutar el instalador."
+LangString appRunningOkKill ${LANG_SPANISHINTERNATIONAL} "${PRODUCTNAME} está abierto.$\nHaga clic en Aceptar para cerrarlo y continuar. Los clips que se estén renderizando se detendrán; los terminados se conservan."
+LangString chooseMaintenanceOption ${LANG_SPANISHINTERNATIONAL} "Elija la operación de mantenimiento que desea realizar."
+LangString chooseHowToInstall ${LANG_SPANISHINTERNATIONAL} "Elija cómo desea instalar ${PRODUCTNAME}."
+LangString createDesktop ${LANG_SPANISHINTERNATIONAL} "Crear acceso directo en el escritorio"
+LangString dontUninstall ${LANG_SPANISHINTERNATIONAL} "No desinstalar"
+LangString dontUninstallDowngrade ${LANG_SPANISHINTERNATIONAL} "No desinstalar (este instalador no permite instalar una versión anterior sin desinstalar)"
+LangString failedToKillApp ${LANG_SPANISHINTERNATIONAL} "No se pudo cerrar ${PRODUCTNAME}. Ciérrelo usted y vuelva a ejecutar el instalador."
+LangString installingWebview2 ${LANG_SPANISHINTERNATIONAL} "Instalando WebView2..."
+LangString newerVersionInstalled ${LANG_SPANISHINTERNATIONAL} "Ya hay una versión más reciente de ${PRODUCTNAME} instalada. No se recomienda instalar una versión anterior. Si de verdad quiere instalar esta versión anterior, es mejor desinstalar primero la versión actual. Elija qué desea hacer y haga clic en Siguiente para continuar."
+LangString older ${LANG_SPANISHINTERNATIONAL} "anterior"
+LangString olderOrUnknownVersionInstalled ${LANG_SPANISHINTERNATIONAL} "Hay una versión $ExistingVersionKind de ${PRODUCTNAME} instalada en su sistema. Se recomienda desinstalar la versión actual antes de instalar. Elija qué desea hacer y haga clic en Siguiente para continuar."
+LangString silentDowngrades ${LANG_SPANISHINTERNATIONAL} "Este instalador no permite instalar una versión anterior, así que el instalador silencioso no puede continuar. Use el instalador con interfaz gráfica.$\n"
+LangString unableToUninstall ${LANG_SPANISHINTERNATIONAL} "No se pudo desinstalar."
+LangString uninstallApp ${LANG_SPANISHINTERNATIONAL} "Desinstalar ${PRODUCTNAME}"
+LangString uninstallBeforeInstalling ${LANG_SPANISHINTERNATIONAL} "Desinstalar antes de instalar"
+LangString unknown ${LANG_SPANISHINTERNATIONAL} "desconocida"
+LangString webview2AbortError ${LANG_SPANISHINTERNATIONAL} "No se pudo instalar WebView2. La aplicación no funciona sin él. Intente ejecutar el instalador de nuevo."
+LangString webview2DownloadError ${LANG_SPANISHINTERNATIONAL} "Error: no se pudo descargar WebView2 - $Webview2DownloadResult"
+LangString webview2DownloadSuccess ${LANG_SPANISHINTERNATIONAL} "El instalador de WebView2 se descargó correctamente"
+LangString webview2Downloading ${LANG_SPANISHINTERNATIONAL} "Descargando el instalador de WebView2..."
+LangString webview2InstallError ${LANG_SPANISHINTERNATIONAL} "Error: la instalación de WebView2 falló con el código $Webview2InstallExitCode"
+LangString webview2InstallSuccess ${LANG_SPANISHINTERNATIONAL} "WebView2 se instaló correctamente"
+LangString deleteAppData ${LANG_SPANISHINTERNATIONAL} "Eliminar los datos de la aplicación"
+LangString vcRuntime ${LANG_SPANISHINTERNATIONAL} "Instalando Microsoft Visual C++ Runtime..."

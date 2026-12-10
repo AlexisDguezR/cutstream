@@ -5,7 +5,7 @@
   ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Installed"
   SetRegView 32
   ${If} $0 != 1
-    DetailPrint "Installing the Microsoft Visual C++ runtime..."
+    DetailPrint "$(vcRuntime)"
     ExecShellWait "runas" "$INSTDIR\tools\vc_redist.x64.exe" "/install /passive /norestart"
   ${EndIf}
   Delete "$INSTDIR\tools\vc_redist.x64.exe"

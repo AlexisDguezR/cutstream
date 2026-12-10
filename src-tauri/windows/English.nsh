@@ -1,6 +1,7 @@
 ; CutStream's installer messages in English: Tauri's own (bundler 2.13), with
 ; friendlier wording for closing a running CutStream. This file replaces Tauri's
-; English strings, so it must define every one of them: when upgrading the Tauri
+; English strings, so it must define every one of them (plus our own, vcRuntime
+; for hooks.nsh, also in SpanishInternational.nsh): when upgrading the Tauri
 ; CLI, compare with crates/tauri-bundler/src/bundle/windows/nsis/languages/English.nsh.
 LangString addOrReinstall ${LANG_ENGLISH} "Add/Reinstall components"
 LangString alreadyInstalled ${LANG_ENGLISH} "Already Installed"
@@ -30,3 +31,4 @@ LangString webview2Downloading ${LANG_ENGLISH} "Downloading WebView2 bootstrappe
 LangString webview2InstallError ${LANG_ENGLISH} "Error: Installing WebView2 failed with exit code $Webview2InstallExitCode"
 LangString webview2InstallSuccess ${LANG_ENGLISH} "WebView2 installed successfully"
 LangString deleteAppData ${LANG_ENGLISH} "Delete the application data"
+LangString vcRuntime ${LANG_ENGLISH} "Installing the Microsoft Visual C++ runtime..."
