@@ -411,11 +411,30 @@ pub fn clip_preview(app: &AppHandle, id: &str, start: u64, end: u64) -> Result<S
     Ok(out.to_string_lossy().into_owned())
 }
 
+/// Files saved inside the job's folder keep their full path in job.json.
+/// When the data folder moves (Clipper became CutStream and its folder
+/// was renamed), point them at the same file in the job's folder now.
+/// True if something changed.
+fn relocate(job: &mut Job, job_json: &Path) -> bool {
+    let Some(dir) = job_json.parent() else { return false };
+    let mut changed = false;
+    for path in [&mut job.audio_path, &mut job.video_path] {
+        let Some(p) = path.as_deref().map(Path::new).filter(|p| !p.is_file()) else { continue };
+        let Some(moved) = p.file_name().map(|n| dir.join(n)).filter(|m| m.is_file()) else { continue };
+        *path = Some(moved.to_string_lossy().into_owned());
+        changed = true;
+    }
+    changed
+}
+
 pub fn load(app: &AppHandle, id: &str) -> Result<Job, String> {
     let path = job_dir(app, id)?.join("job.json");
     let text = fs::read_to_string(&path).map_err(|e| format!("job {id} not found: {e}"))?;
     let mut job: Job =
         serde_json::from_str(&text).map_err(|e| format!("job.json is invalid: {e}"))?;
+    if relocate(&mut job, &path) {
+        save(app, &job)?;
+    }
     // Work can't survive an app restart.
     let active = matches!(
         job.status,
