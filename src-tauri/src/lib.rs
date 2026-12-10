@@ -216,11 +216,11 @@ async fn channel_videos(channel: String, tab: String) -> Result<channels::Channe
         .map_err(|e| e.to_string())?
 }
 
-/// Fix one word of a job's transcript (by its start time); empty text
-/// removes it. Returns the updated transcript.
+/// Fix words of a job's transcript (each by its start time); empty text
+/// removes a word. Returns the updated transcript.
 #[tauri::command]
-async fn edit_word(app: tauri::AppHandle, id: String, start: u64, text: String) -> Result<Transcript, String> {
-    tauri::async_runtime::spawn_blocking(move || transcribe::edit_word(&app, &id, start, &text))
+async fn edit_words(app: tauri::AppHandle, id: String, edits: Vec<transcribe::WordEdit>) -> Result<Transcript, String> {
+    tauri::async_runtime::spawn_blocking(move || transcribe::edit_words(&app, &id, edits))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -432,7 +432,7 @@ pub fn run() {
             save_layout,
             layout_frame,
             outdated_clips,
-            edit_word,
+            edit_words,
             add_channel,
             remove_channel,
             channel_videos,

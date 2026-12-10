@@ -296,11 +296,10 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 @media (prefers-reduced-motion: reduce) { .pv-word-pop { animation: none; } }
 
 /* Click a word to fix it */
-.clip-text .word { background: none; border: none; padding: 0 1px; margin: 0; font: inherit; color: inherit; border-radius: 4px; cursor: text; white-space: normal; }
-.clip-text .word:hover { background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
-.clip-text .word + .word, .clip-text .word + .word-input, .clip-text .word-input + .word { margin-left: 0.28em; }
-.word-input { font: inherit; padding: 0 4px; margin: 0 2px; border-radius: 4px; border-color: var(--accent); min-width: 4ch; }
-.word-fix-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: -4px; }
+.clip-text-row { display: flex; align-items: flex-start; gap: 12px; }
+.clip-text-row .clip-text { flex: 1; margin: 0; }
+.text-fix { display: flex; flex-direction: column; gap: 8px; }
+.text-fix textarea { width: 100%; font: inherit; line-height: 1.5; resize: vertical; }
 .danger-text { color: var(--bad); }
 
 /* My channels */

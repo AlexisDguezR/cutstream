@@ -359,7 +359,8 @@ export const api = {
   /** Ids of kept clips a render would (re)make: new, edited, or the look changed. */
   outdatedClips: (id: string, clips: Clip[]) => invoke<string[]>("outdated_clips", { id, clips }),
   /** Fix one word (by start ms); empty text removes it. */
-  editWord: (id: string, start: number, text: string) => invoke<Transcript>("edit_word", { id, start, text }),
+  /** Fix words, each by its start (ms); empty text removes the word. */
+  editWords: (id: string, edits: { start: number; text: string }[]) => invoke<Transcript>("edit_words", { id, edits }),
   /** Translated caption lines by clip id (none when captions are as spoken). */
   getTranslations: (id: string) => invoke<Record<string, TranslationLine[]>>("get_translations", { id }),
   editTranslation: (id: string, clipId: string, index: number, text: string) =>

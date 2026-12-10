@@ -18,6 +18,8 @@ interface Props {
   /** Playback position from the clip's start (ms), or null when stopped. */
   playhead: number | null;
   onChange: (start: number, end: number) => void;
+  /** The edges while one is being dragged, then null. */
+  onDraft?: (range: { start: number; end: number } | null) => void;
 }
 
 /** dB → bar height; voices sit around -35, shouts reach -10. */
@@ -27,11 +29,15 @@ function barHeight(db: number) {
 }
 
 /** The stream's loudness around a clip, with handles to drag its edges. */
-export default function Timeline({ start, end, durationMs, loudness, playhead, onChange }: Props) {
+export default function Timeline({ start, end, durationMs, loudness, playhead, onChange, onDraft }: Props) {
   // The visible window follows the clip, but not while dragging (it would
   // slide under the pointer).
   const [view, setView] = useState(() => window_(start, end, durationMs));
-  const [draft, setDraft] = useState<{ start: number; end: number } | null>(null);
+  const [draft, setDraftState] = useState<{ start: number; end: number } | null>(null);
+  const setDraft = (d: { start: number; end: number } | null) => {
+    setDraftState(d);
+    onDraft?.(d);
+  };
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ edge: "start" | "end"; x: number; value: number } | null>(null);
 

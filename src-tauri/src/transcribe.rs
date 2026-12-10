@@ -207,13 +207,16 @@ fn load_edits(app: &AppHandle, job_id: &str) -> Vec<WordEdit> {
         .unwrap_or_default()
 }
 
-/// Save a fix for the word starting at `start` and return the transcript
-/// with it applied.
-pub fn edit_word(app: &AppHandle, job_id: &str, start: u64, text: &str) -> Result<Transcript, String> {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+/// Save fixes to words (each identified by its start) and return the
+/// transcript with them applied. A word can become several ("dela" → "de
+/// la"), timed as one.
+pub fn edit_words(app: &AppHandle, job_id: &str, fixes: Vec<WordEdit>) -> Result<Transcript, String> {
     let mut edits = load_edits(app, job_id);
-    edits.retain(|e| e.start != start);
-    edits.push(WordEdit { start, text });
+    for fix in fixes {
+        let text = fix.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        edits.retain(|e| e.start != fix.start);
+        edits.push(WordEdit { start: fix.start, text });
+    }
     edits.sort_by_key(|e| e.start);
     let dir = jobs::job_dir(app, job_id)?;
     let tmp = dir.join(format!("{EDITS_FILE}.tmp"));

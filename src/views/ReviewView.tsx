@@ -1,4 +1,5 @@
-import { KeyboardEvent, useEffect, useRef, useState } from "react";
+import { wordFixes } from "../lib/textEdit";
+import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip, cloudName, Job, LANGUAGES, Transcript, TranslationLine, Word } from "../lib/api";
@@ -340,7 +341,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
               job={job}
               clip={clip}
               number={index + 1}
-              words={transcript?.words.filter((w) => w.start >= clip.start && w.start < clip.end) ?? []}
+              transcript={transcript?.words ?? []}
               loudness={loudness}
               playing={playing === clip.id}
               loadingAudio={loadingAudio}
@@ -403,7 +404,8 @@ interface DetailProps {
   job: Job;
   clip: Clip;
   number: number;
-  words: Word[];
+  /** The whole transcript; the clip shows its own stretch. */
+  transcript: Word[];
   loudness: number[] | null;
   playing: boolean;
   loadingAudio: boolean;
@@ -425,10 +427,19 @@ interface DetailProps {
 /** Everything about the selected clip. */
 function ClipDetail(p: DetailProps) {
   const { job, clip } = p;
+  // The edges while one is being dragged, so the text follows them.
+  const [dragged, setDragged] = useState<{ start: number; end: number } | null>(null);
+  const range = dragged ?? clip;
+  const words = useMemo(
+    () => p.transcript.filter((w) => w.start >= range.start && w.start < range.end),
+    [p.transcript, range.start, range.end],
+  );
   const [frame, setFrame] = useState<string | null>(null);
   const [frameFailed, setFrameFailed] = useState(false);
-  // The word being fixed: its start (which identifies it) and the draft.
-  const [fixing, setFixing] = useState<{ start: number; original: string; text: string } | null>(null);
+  // The clip's text being fixed by hand (the draft), or null.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [savingText, setSavingText] = useState(false);
+  const clipText = words.map((w) => w.text).join(" ");
   // The translated line being fixed: its index and the draft.
   const [fixingLine, setFixingLine] = useState<{ index: number; text: string } | null>(null);
 
@@ -454,30 +465,25 @@ function ClipDetail(p: DetailProps) {
     };
   }, [job.id, clip.id]);
 
-  async function saveWord(text: string) {
-    if (!fixing) return;
-    try {
-      p.onTranscript(await api.editWord(job.id, fixing.start, text));
-    } catch (e) {
-      p.onError(String(e));
-    }
-    setFixing(null);
-  }
+  // Another clip, another text.
+  useEffect(() => setDraft(null), [clip.id]);
 
-  /** Also fix this word in every stream from now on (Settings → word fixes). */
-  async function fixEverywhere() {
-    if (!fixing || !fixing.text.trim()) return;
-    const from = fixing.original.replace(/[.,!?¡¿…]/g, "").trim();
-    const to = fixing.text.replace(/[.,!?¡¿…]/g, "").trim();
+  /** Save the fixed text as fixes to the words it changed. */
+  async function saveText() {
+    if (draft === null) return;
+    const edits = wordFixes(words, draft);
+    if (edits.length === 0) {
+      setDraft(null);
+      return;
+    }
+    setSavingText(true);
     try {
-      const s = await api.getSettings();
-      if (from && to && !s.wordFixes.some((f) => f.from.toLowerCase() === from.toLowerCase())) {
-        await api.saveSettings({ ...s, wordFixes: [...s.wordFixes, { from, to }] });
-        toast.ok(`"${from}" will be fixed to "${to}" in every stream.`);
-      }
-      await saveWord(fixing.text);
+      p.onTranscript(await api.editWords(job.id, edits));
+      setDraft(null);
     } catch (e) {
       p.onError(String(e));
+    } finally {
+      setSavingText(false);
     }
   }
 
@@ -505,6 +511,7 @@ function ClipDetail(p: DetailProps) {
         loudness={p.loudness}
         playhead={p.playing ? p.position : null}
         onChange={p.onTrim}
+        onDraft={setDragged}
       />
 
       <div className="row spread">
@@ -536,50 +543,46 @@ function ClipDetail(p: DetailProps) {
       </div>
       {clip.aiNote && <p className="ai-note">{clip.aiNote}</p>}
 
-      <p className="clip-text">
-        {p.words.length === 0 && "…"}
-        {p.words.map((w) =>
-          fixing?.start === w.start ? (
-            <input
-              key={w.start}
-              className="word-input"
-              autoFocus
-              value={fixing.text}
-              style={{ width: `${Math.max(4, fixing.text.length + 1)}ch` }}
-              onChange={(e) => setFixing({ ...fixing, text: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveWord(fixing.text);
-                if (e.key === "Escape") setFixing(null);
-              }}
-              aria-label={`Fix "${w.text}"`}
-            />
-          ) : (
-            <button
-              key={w.start}
-              className="word"
-              title="Click to fix this word"
-              onClick={() => setFixing({ start: w.start, original: w.text, text: w.text })}
-            >
-              {w.text}
+      {draft === null ? (
+        <div className="clip-text-row">
+          <p className="clip-text">{words.length === 0 ? "…" : clipText}</p>
+          {words.length > 0 && (
+            <button className="small-btn" onClick={() => setDraft(clipText)} title="Fix what the speech recognition got wrong">
+              Edit text
             </button>
-          ),
-        )}
-      </p>
-      {fixing && (
-        <div className="word-fix-bar">
-          <span className="hint">Enter to fix · Esc to cancel</span>
-          <button className="small-btn" onClick={() => saveWord(fixing.text)}>
-            Fix
-          </button>
-          <button className="small-btn" onClick={fixEverywhere} title={`Also fix "${fixing.original}" in every stream`}>
-            Fix in every stream
-          </button>
-          <button className="small-btn danger-text" onClick={() => saveWord("")}>
-            Remove word
-          </button>
+          )}
+        </div>
+      ) : (
+        <div className="text-fix">
+          <textarea
+            autoFocus
+            value={draft}
+            rows={Math.min(8, Math.max(3, Math.ceil(draft.length / 60)))}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // Not while typing an accent or other composed character.
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                saveText();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setDraft(null);
+              }
+            }}
+            aria-label="Clip text"
+          />
+          <div className="row">
+            <button className="primary small-btn" onClick={saveText} disabled={savingText}>
+              {savingText ? "Saving…" : "Save"}
+            </button>
+            <button className="small-btn" onClick={() => setDraft(null)} disabled={savingText}>
+              Cancel
+            </button>
+            <span className="hint">Enter to save · Esc to cancel. Words keep their timing.</span>
+          </div>
         </div>
       )}
-      {!fixing && p.words.length > 0 && <span className="hint">Click a word to fix it.</span>}
 
       {p.translateTo && (
         <div className="translation">
