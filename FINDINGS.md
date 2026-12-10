@@ -22,6 +22,7 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 
 ## 4. Windows polish & nice-to-haves
 - **Install directory (`Program Files` vs `AppData\Local`):** Tauri NSIS defaults to `"installMode": "currentUser"` (`AppData\Local\CutStream`, no UAC prompt). Switch `bundle.windows.nsis.installMode` in `src-tauri/tauri.windows.conf.json` to `"perMachine"` (`C:\Program Files\CutStream`, asks for Admin) or `"both"` (lets the user choose).
+- **Friendlier NSIS "kill it" prompt:** Override Tauri's default `appRunning` NSIS language string (`"CutStream is running! Click OK to kill it"`) via `bundle.windows.nsis.customLanguageFiles` to something friendlier like `"CutStream is currently open. Click OK to close it and continue."`.
 - **"Show in Finder" hardcoded in RenderGrid:** [`src/views/RenderGrid.tsx:70`](src/views/RenderGrid.tsx#L70) still hardcodes `Show in Finder` — swap to `revealLabel` from `src/lib/platform.ts` (already used everywhere else).
 - **Windows child process cleanup:** Put spawned helpers (`whisper-cli.exe`, `ffmpeg.exe`, `llama-server.exe`) in a Win32 Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` so force-closing CutStream in Task Manager never leaves background workers orphaned.
 - **CI Node 20 deprecation annotation:** Bump `actions/checkout`, `actions/setup-node`, and `actions/cache` in `.github/workflows/release.yml` when ready to clear the yellow Node 20 warning.
