@@ -550,3 +550,49 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .notices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .notices a { color: var(--text); font-weight: 600; }
 .notices .pill { margin-left: 6px; }
+
+/* Job header actions and banners with a button */
+.job-header-actions { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; }
+.banner-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.banner-action > span { min-width: 0; overflow-wrap: anywhere; }
+.banner-action button { flex-shrink: 0; }
+
+/* Dropping a video on the New clips screen */
+.card.new-source.drop-target { border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+
+/* Review list: bulk keep and keyboard hints */
+.bulk-bar { display: flex; align-items: center; gap: 6px; }
+.bulk-bar .hint { margin-right: 2px; }
+.shortcut-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 11px; }
+kbd {
+  display: inline-block; min-width: 18px; padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2px;
+  border-radius: 4px; background: var(--panel-2); color: var(--text); font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center;
+}
+
+/* Timeline: ±1 s next to each edge */
+.timeline-edge { display: inline-flex; align-items: center; gap: 6px; }
+button.nudge-btn { padding: 1px 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+button.nudge-btn:hover:not(:disabled) { color: var(--text); }
+
+/* Clip title: a pencil shows it can be renamed */
+.title-field { position: relative; display: block; color: inherit; font-size: inherit; }
+.title-field input.title { width: calc(100% + 16px); padding-right: 30px; }
+.title-pencil { position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 14px; opacity: 0; transition: opacity 120ms; pointer-events: none; }
+.title-field:hover .title-pencil { opacity: 1; }
+.title-field input:focus + .title-pencil { opacity: 0; }
+
+/* Loading spinner (the play button while audio loads) */
+.spinner { width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } .title-pencil { transition: none; } }
+
+/* Look page and the look editor's sections */
+.look-page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.look-page-head h1 { margin: 0 0 4px; }
+.look-page-head p { margin: 0; }
+.look-channel { min-width: 220px; }
+.look-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.look-head .hint { flex: 1; min-width: 200px; }
+.layout-source > .cta-controls { border-top: none; padding-top: 0; }
+.layout-preview.pv-empty { background: linear-gradient(160deg, #23252e, #0d0e12); }
+.layout-preview-col { position: sticky; top: 16px; }

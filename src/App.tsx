@@ -6,13 +6,14 @@ import NewJob from "./views/NewJob";
 import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
 import ChannelsView from "./views/ChannelsView";
+import LookView from "./views/LookView";
 import Welcome from "./views/Welcome";
 import HomeView from "./views/HomeView";
 import Toaster from "./components/Toaster";
 import logo from "./assets/logo.png";
 import "./App.css";
 
-type View = "home" | "new" | "channels" | "job" | "settings";
+type View = "home" | "new" | "channels" | "look" | "job" | "settings";
 
 const STATUS_LABELS: Record<Job["status"], string> = {
   downloading: "Downloading",
@@ -30,6 +31,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   // Bumped each time Settings opens, so it starts from fresh values.
   const [settingsOpened, setSettingsOpened] = useState(0);
+  const [lookOpened, setLookOpened] = useState(0);
   // A link from My channels to start New clips with.
   const [prefillUrl, setPrefillUrl] = useState("");
   // Bumped by the sidebar link, so My channels opens on the hub.
@@ -119,6 +121,22 @@ export default function App() {
             }}
           >
             My channels
+          </button>
+          <button
+            className={view === "look" ? "active" : ""}
+            onClick={() => {
+              // Captions and channel layouts may have changed in a job: start from the latest.
+              api
+                .getSettings()
+                .then(setSettings)
+                .catch(() => {})
+                .finally(() => {
+                  setLookOpened((n) => n + 1);
+                  setView("look");
+                });
+            }}
+          >
+            Look
           </button>
 
           <button
@@ -232,6 +250,8 @@ export default function App() {
               setView("job");
             }}
           />
+        ) : view === "look" ? (
+          <LookView key={lookOpened} settings={settings} jobs={recent} />
         ) : view === "job" && job ? (
           <JobView
             key={job.id}

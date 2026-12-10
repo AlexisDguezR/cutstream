@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { toast } from "../lib/toast";
 import LatestStreams from "./LatestStreams";
 import { confirmIfBusy } from "../lib/busy";
@@ -21,6 +22,32 @@ interface Props {
 }
 
 type SourceKind = "url" | "file";
+
+const VIDEO_EXTENSIONS = ["mp4", "mkv", "mov", "webm", "flv", "ts"];
+const isVideo = (path: string) => VIDEO_EXTENSIONS.includes(path.split(".").pop()?.toLowerCase() ?? "");
+
+/** A number field that can be typed freely and is put in range when left. */
+function NumberField({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  function commit() {
+    const n = Math.round(Number(text));
+    const next = text.trim() === "" || !Number.isFinite(n) ? value : Math.min(max, Math.max(min, n));
+    setText(String(next));
+    if (next !== value) onChange(next);
+  }
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
+  );
+}
 
 export default function NewJob({
   initialUrl = "",
@@ -48,10 +75,33 @@ export default function NewJob({
   async function pickFile() {
     const picked = await open({
       multiple: false,
-      filters: [{ name: "Video", extensions: ["mp4", "mkv", "mov", "webm", "flv", "ts"] }],
+      filters: [{ name: "Video", extensions: VIDEO_EXTENSIONS }],
     });
     if (typeof picked === "string") setFile(picked);
   }
+
+  // Drop a video anywhere on the window to use it.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    const off = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter") setDragging(p.paths.some(isVideo));
+      else if (p.type === "leave") setDragging(false);
+      else if (p.type === "drop") {
+        setDragging(false);
+        const video = p.paths.find(isVideo);
+        if (video) {
+          setKind("file");
+          setFile(video);
+        } else if (p.paths.length) {
+          toast.error("That isn't a video CutStream can read (MP4, MKV, MOV, WebM, FLV or TS).");
+        }
+      }
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
 
   const hasSource = kind === "url" ? url.trim().length > 0 : !!file;
   const lengthsValid = minLen > 0 && minLen <= maxLen;
@@ -144,7 +194,7 @@ export default function NewJob({
         onOpenJob={onOpenJob}
       />
 
-      <section className="card new-source">
+      <section className={`card new-source ${dragging ? "drop-target" : ""}`}>
         <div className="segmented">
           <button className={kind === "url" ? "active" : ""} onClick={() => setKind("url")}>Stream link</button>
           <button className={kind === "file" ? "active" : ""} onClick={() => setKind("file")}>Video file</button>
@@ -181,6 +231,7 @@ export default function NewJob({
           ) : (
             "MP4, MKV, MOV, WebM, FLV or TS. The file is read in place, never copied."
           )}
+          {" · Or drop a video file onto this window."}
         </span>
         {!lengthsValid && <span className="warn-text small">The shortest clip can't be longer than the longest.</span>}
       </section>
@@ -193,15 +244,15 @@ export default function NewJob({
         <div className="grid3">
           <label>
             Clips
-            <input type="number" min={1} max={30} value={clipCount} onChange={(e) => setClipCount(+e.target.value)} />
+            <NumberField value={clipCount} min={1} max={30} onChange={setClipCount} />
           </label>
           <label>
             Shortest (s)
-            <input type="number" min={5} max={180} value={minLen} onChange={(e) => setMinLen(+e.target.value)} />
+            <NumberField value={minLen} min={5} max={180} onChange={setMinLen} />
           </label>
           <label>
             Longest (s)
-            <input type="number" min={5} max={180} value={maxLen} onChange={(e) => setMaxLen(+e.target.value)} />
+            <NumberField value={maxLen} min={5} max={180} onChange={setMaxLen} />
           </label>
         </div>
         <div className="grid2">

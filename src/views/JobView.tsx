@@ -5,6 +5,7 @@ import { api, events, Job, JobProgress, Stage, Transcript, Word } from "../lib/a
 import { formatBytes, formatDuration, formatEta, formatTime, languageName } from "../lib/format";
 import ReviewView from "./ReviewView";
 import { toast } from "../lib/toast";
+import { revealLabel } from "../lib/platform";
 import RenderGrid from "./RenderGrid";
 
 interface Props {
@@ -203,6 +204,37 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   const source = job.source.kind === "url" ? job.source.url : job.source.path;
   const media = job.audioPath ?? job.videoPath;
 
+  async function retry() {
+    await run(async () => {
+      setProgress(null);
+      setJob(await api.retryJob(job.id));
+    });
+  }
+
+  async function cancel() {
+    const ok = await ask("Stop this job? You can retry it later.", {
+      title: "Cancel job",
+      kind: "warning",
+      okLabel: "Stop job",
+      cancelLabel: "Keep going",
+    });
+    if (ok) await run(() => api.cancelJob(job.id));
+  }
+
+  async function remove() {
+    await run(async () => {
+      const size = await api.jobsDiskUsage([job.id]);
+      const ok = await ask(
+        `Delete this job? Its downloaded audio, transcript and clips (${formatBytes(size)}) are removed.` +
+          (job.videoPath ? " Your original video file is not touched." : ""),
+        { title: "Delete job", kind: "warning", okLabel: "Delete" },
+      );
+      if (!ok) return;
+      await api.deleteJob(job.id);
+      onDeleted();
+    });
+  }
+
   return (
     <div className={`page ${job.status === "review" ? "wide" : ""}`}>
       <header className="job-header">
@@ -211,13 +243,46 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
           <h1 className="clamp2" title={job.title ?? undefined}>
             {job.title ?? "New job"}
           </h1>
-          {meta.length > 0 && <p className="muted">{meta.join(" · ")}</p>}
-          <p className="muted path small">{source}</p>
+          {meta.length > 0 ? (
+            <p className="muted" title={source}>
+              {meta.join(" · ")}
+            </p>
+          ) : (
+            <p className="muted path small" title={source}>
+              {source}
+            </p>
+          )}
         </div>
+        {!running && (
+          <div className="job-header-actions">
+            <button className="small-btn" onClick={onNew}>
+              New clips
+            </button>
+            <button className="small-btn danger" onClick={remove}>
+              Delete job
+            </button>
+          </div>
+        )}
       </header>
 
       <StepTracker job={job} />
 
+      {job.status === "failed" && (
+        <div className="banner error banner-action">
+          <span>{job.error ?? "Something went wrong."}</span>
+          <button className="primary small-btn" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      )}
+      {job.status === "cancelled" && (
+        <div className="banner warn banner-action">
+          <span>Cancelled.</span>
+          <button className="primary small-btn" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {running && stage && (
         <section className="card">
@@ -272,7 +337,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
             </span>
           </div>
           <div className="actions">
-            <button onClick={() => run(() => api.cancelJob(job.id))}>Cancel</button>
+            <button onClick={cancel}>Cancel</button>
           </div>
         </section>
       )}
@@ -327,7 +392,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
                 Find moments
               </button>
             )}
-            {media && <button onClick={() => run(() => revealItemInDir(media))}>Show in Finder</button>}
+            {media && <button onClick={() => run(() => revealItemInDir(media))}>{revealLabel}</button>}
           </div>
         </section>
       )}
@@ -356,46 +421,6 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
             </div>
           )}
         </details>
-      )}
-
-      {job.status === "failed" && <div className="banner error">{job.error ?? "Something went wrong."}</div>}
-      {job.status === "cancelled" && <div className="banner warn">Cancelled.</div>}
-
-      {!running && (
-        <div className="actions">
-          {(job.status === "failed" || job.status === "cancelled") && (
-            <button
-              className="primary"
-              onClick={() =>
-                run(async () => {
-                  setProgress(null);
-                  setJob(await api.retryJob(job.id));
-                })
-              }
-            >
-              Retry
-            </button>
-          )}
-          <button onClick={onNew}>New clips</button>
-          <button
-            className="danger"
-            onClick={() =>
-              run(async () => {
-                const size = await api.jobsDiskUsage([job.id]);
-                const ok = await ask(
-                  `Delete this job? Its downloaded audio, transcript and clips (${formatBytes(size)}) are removed.` +
-                    (job.videoPath ? " Your original video file is not touched." : ""),
-                  { title: "Delete job", kind: "warning", okLabel: "Delete" },
-                );
-                if (!ok) return;
-                await api.deleteJob(job.id);
-                onDeleted();
-              })
-            }
-          >
-            Delete job
-          </button>
-        </div>
       )}
     </div>
   );

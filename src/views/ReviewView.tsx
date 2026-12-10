@@ -5,6 +5,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip, cloudName, Job, LANGUAGES, Transcript, TranslationLine, Word } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmIfBusy } from "../lib/busy";
+import { revealLabel } from "../lib/platform";
 import LayoutEditor from "./LayoutEditor";
 import Timeline from "./Timeline";
 
@@ -204,8 +205,24 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   const index = clips.findIndex((c) => c.id === selected);
   const clip = index >= 0 ? clips[index] : null;
 
+  /** Keep or drop many clips at once. */
+  function keepWhere(test: (c: Clip, rank: number) => boolean) {
+    if (!clips) return;
+    const rank = new Map(best.map((c, i) => [c.id, i]));
+    update(clips.map((c) => ({ ...c, keep: test(c, rank.get(c.id) ?? 0) })));
+  }
+
   function onListKey(e: KeyboardEvent) {
-    if (!clips || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+    if (!clips) return;
+    // Keys typed into the row's checkbox are the checkbox's own.
+    if (e.target !== e.currentTarget) return;
+    if (clip && (e.key === " " || e.key === "k" || e.key === "K" || e.key === "x" || e.key === "X")) {
+      e.preventDefault();
+      if (e.key === " ") togglePlay(clip);
+      else edit(clip.id, { keep: e.key === "k" || e.key === "K" ? !clip.keep : false });
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     const next = Math.min(clips.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1)));
     setSelected(clips[next].id);
@@ -234,7 +251,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
             ? clips.some((c) => c.aiNote)
               ? "AI picks first, then by score."
               : "Ranked by score."
-            : "Layout, facecam and call to action, for every clip."}
+            : "Layout, captions and call to action, for every clip."}
         </span>
         {tab === "clips" && clips.length > 0 && (
           <button onClick={pickWithAi} title={aiLabel.hint}>
@@ -264,7 +281,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
         </section>
         {clips.length > 0 && (
           <LayoutEditor
-            job={job}
+            target={{ kind: "job", job }}
             frameTimes={frameTimes}
             caption={best[0]?.title ?? ""}
             flushRef={flushLayout}
@@ -286,6 +303,22 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       {tab === "clips" && clips.length > 0 && (
         <div className="review-split">
           <div className="clip-list-col">
+            <div className="bulk-bar">
+              <span className="hint">Keep</span>
+              <button className="small-btn" onClick={() => keepWhere(() => true)} disabled={kept === clips.length}>
+                All
+              </button>
+              <button
+                className="small-btn"
+                onClick={() => keepWhere((_, rank) => rank < 5)}
+                title="Keep the 5 highest-scoring moments, drop the rest"
+              >
+                Top 5
+              </button>
+              <button className="small-btn" onClick={() => keepWhere(() => false)} disabled={kept === 0}>
+                None
+              </button>
+            </div>
             <ul className="clip-list" role="listbox" aria-label="Moments" tabIndex={0} onKeyDown={onListKey}>
               {clips.map((c, i) => {
                 const stale = outdated?.includes(c.id) && !!c.output;
@@ -324,6 +357,10 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
                 );
               })}
             </ul>
+            <span className="hint shortcut-hint">
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> move · <kbd>Space</kbd> play · <kbd>K</kbd> keep · <kbd>X</kbd> drop
+            </span>
             <div className="clip-list-foot">
               {noMore ? (
                 <span className="hint">No more moments stand out in this stream.</span>
@@ -385,6 +422,11 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
                   ? `${rerender} already rendered clip${rerender === 1 ? "" : "s"} changed. Up-to-date clips are skipped.`
                   : "Vertical 1080×1920 with captions."}
           </span>
+          {tab === "clips" && (
+            <button className="link-btn" onClick={() => setTab("look")}>
+              Check layout and captions first
+            </button>
+          )}
         </div>
       )}
     </>
@@ -455,8 +497,14 @@ function ClipDetail(p: DetailProps) {
   const clipText = words.map((w) => w.text).join(" ");
   // The translated line being fixed: its index and the draft.
   const [fixingLine, setFixingLine] = useState<{ index: number; text: string } | null>(null);
+  // Set by Escape, so the blur that follows doesn't save the draft.
+  const cancelLine = useRef(false);
 
   async function saveLine() {
+    if (cancelLine.current) {
+      cancelLine.current = false;
+      return;
+    }
     if (!fixingLine) return;
     try {
       p.onTranslation(await api.editTranslation(job.id, clip.id, fixingLine.index, fixingLine.text));
@@ -530,7 +578,7 @@ function ClipDetail(p: DetailProps) {
           )
         )}
         <button className="play-btn" onClick={p.onPlay} disabled={p.loadingAudio} aria-label={p.playing ? "Stop" : "Play"}>
-          {p.loadingAudio ? "…" : p.playing ? "■" : "▶"}
+          {p.loadingAudio ? <span className="spinner" aria-hidden="true" /> : p.playing ? "■" : "▶"}
         </button>
       </div>
 
@@ -557,12 +605,15 @@ function ClipDetail(p: DetailProps) {
         </span>
       </div>
 
-      <input
-        className="title"
-        value={clip.title}
-        onChange={(e) => p.onEdit({ title: e.target.value })}
-        aria-label="Clip title"
-      />
+      <label className="title-field" title="Click to rename this clip">
+        <input
+          className="title"
+          value={clip.title}
+          onChange={(e) => p.onEdit({ title: e.target.value })}
+          aria-label="Clip title"
+        />
+        <span className="title-pencil" aria-hidden="true">✎</span>
+      </label>
 
       <div className="chips">
         {clip.reasons.map((r) => (
@@ -626,14 +677,23 @@ function ClipDetail(p: DetailProps) {
                       autoFocus
                       value={fixingLine.text}
                       onChange={(e) => setFixingLine({ index: i, text: e.target.value })}
+                      // Clicking away saves too, so an edit is never left hanging.
+                      onBlur={saveLine}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") saveLine();
-                        if (e.key === "Escape") setFixingLine(null);
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === "Enter") e.currentTarget.blur();
+                        if (e.key === "Escape") {
+                          cancelLine.current = true;
+                          setFixingLine(null);
+                        }
                       }}
                       aria-label={`Fix the translation of "${l.source}"`}
                     />
                   ) : (
-                    <button className={`line ${l.text ? "" : "removed"}`} onClick={() => setFixingLine({ index: i, text: l.text })}>
+                    <button className={`line ${l.text ? "" : "removed"}`} onClick={() => {
+                        cancelLine.current = false;
+                        setFixingLine({ index: i, text: l.text });
+                      }}>
                       {l.text || "(no caption)"}
                     </button>
                   )}
@@ -680,7 +740,7 @@ function ClipDetail(p: DetailProps) {
               )}
               {clip.output && (
                 <button onClick={() => revealItemInDir(clip.output!).catch((e) => p.onError(String(e)))}>
-                  Show in Finder
+                  {revealLabel}
                 </button>
               )}
             </div>

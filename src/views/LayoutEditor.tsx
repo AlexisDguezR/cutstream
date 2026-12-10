@@ -2,20 +2,34 @@ import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useSt
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { api, CamRect, CaptionStyle, Cta, Job, Layout, LayoutKind } from "../lib/api";
 import CaptionPreview, { chunkWords } from "./CaptionPreview";
+import CaptionControls from "./CaptionControls";
 import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
 
+/** What the layout belongs to: one job, or a channel's default for new jobs. */
+export type LookTarget =
+  | { kind: "job"; job: Job }
+  /** `frameJob`: a job of the channel to take frames from, if there is one. */
+  | { kind: "channel"; channel: string; frameJob: Job | null };
+
 interface Props {
-  job: Job;
+  target: LookTarget;
   /** Times (ms) to take frames from, best moments first. */
   frameTimes: number[];
   /** Sample caption shown in the preview. */
   caption: string;
   /** Set to a function that saves pending changes (called before rendering). */
-  flushRef: MutableRefObject<(() => Promise<void>) | null>;
-  /** The layout was saved (rendered clips may now be out of date). */
-  onSaved: () => void;
+  flushRef?: MutableRefObject<(() => Promise<void>) | null>;
+  /** The layout or captions were saved (rendered clips may now be out of date). */
+  onSaved?: () => void;
   onError: (msg: string) => void;
 }
+
+type Section = "layout" | "captions" | "cta";
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: "layout", label: "Layout" },
+  { id: "captions", label: "Captions" },
+  { id: "cta", label: "Call to action" },
+];
 
 const KINDS: { id: LayoutKind; label: string; hint: string }[] = [
   { id: "blur", label: "Blur", hint: "The whole frame over a blurred copy. Nothing is cut off." },
@@ -87,7 +101,10 @@ function cover(src: string, nw: number, nh: number, rect: CamRect, bw: number, b
 
 const FULL: CamRect = { x: 0, y: 0, w: 1, h: 1 };
 
-export default function LayoutEditor({ job, frameTimes, caption, flushRef, onSaved, onError }: Props) {
+export default function LayoutEditor({ target, frameTimes, caption, flushRef, onSaved, onError }: Props) {
+  const job = target.kind === "job" ? target.job : target.frameJob;
+  const targetKey = target.kind === "job" ? `job:${target.job.id}` : `channel:${target.channel}`;
+  const [section, setSection] = useState<Section>("layout");
   const [layout, setLayout] = useState<Layout | null>(null);
   const [frame, setFrame] = useState<{ src: string; w: number; h: number } | null>(null);
   const [frameIndex, setFrameIndex] = useState(0);
@@ -99,15 +116,21 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onSav
   useEffect(() => {
     api.getSettings().then((s) => setCaptionStyle(s.captionStyle)).catch(() => {});
   }, []);
-  const pending = useRef<{ timer?: number; save?: () => Promise<void> }>({});
+  // Saves waiting for a pause in the changes, by what they save.
+  const pending = useRef<{ timer?: number; saves: Map<string, () => Promise<void>> }>({ saves: new Map() });
 
   useEffect(() => {
-    api.getLayout(job.id).then(setLayout).catch((e) => onError(String(e)));
-  }, [job.id]);
+    setLayout(null);
+    const load = target.kind === "job" ? api.getLayout(target.job.id) : api.getChannelLayout(target.channel);
+    load.then(setLayout).catch((e) => onError(String(e)));
+  }, [targetKey]);
 
   // A frame of the stream, to draw the facecam box on and preview with.
   useEffect(() => {
-    if (frameTimes.length === 0) return;
+    if (!job || frameTimes.length === 0) {
+      setFrame(null);
+      return;
+    }
     const at = frameTimes[frameIndex % frameTimes.length];
     let alive = true;
     setLoadingFrame(true);
@@ -125,33 +148,54 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onSav
     return () => {
       alive = false;
     };
-  }, [job.id, frameIndex, frameTimes.length > 0]);
+  }, [job?.id, frameIndex, frameTimes.join()]);
 
-  // Save shortly after the last change; rendering flushes it first.
+  // Save shortly after the last change; rendering flushes it first, and so
+  // does leaving the editor.
+  async function flush() {
+    window.clearTimeout(pending.current.timer);
+    const saves = [...pending.current.saves.values()];
+    pending.current.saves.clear();
+    await Promise.all(saves.map((save) => save()));
+  }
+  const flushNow = useRef(flush);
+  flushNow.current = flush;
   useEffect(() => {
-    flushRef.current = async () => {
-      window.clearTimeout(pending.current.timer);
-      const save = pending.current.save;
-      pending.current.save = undefined;
-      if (save) await save();
-    };
+    if (flushRef) flushRef.current = () => flushNow.current();
     return () => {
-      flushRef.current = null;
+      if (flushRef) flushRef.current = null;
+      flushNow.current();
     };
-  }, [flushRef]);
+  }, [flushRef, targetKey]);
+
+  function queue(what: string, save: () => Promise<void>) {
+    pending.current.saves.set(what, save);
+    window.clearTimeout(pending.current.timer);
+    pending.current.timer = window.setTimeout(() => flushNow.current(), 400);
+  }
+
+  function changeStyle(patch: Partial<CaptionStyle>) {
+    if (!captionStyle) return;
+    const next = { ...captionStyle, ...patch };
+    setCaptionStyle(next);
+    queue("captions", () =>
+      api
+        .saveCaptionStyle(next)
+        .then(() => onSaved?.())
+        .catch((e) => onError(String(e))),
+    );
+  }
 
   function change(patch: Partial<Layout>, keepRemember = remember) {
     if (!layout) return;
     const next = { ...layout, ...patch };
     if (usesCam(next.kind) && frame) next.cam = fitCam(next.cam, camAspect(next), frame.w, frame.h);
     setLayout(next);
-    pending.current.save = () =>
-      api
-        .saveLayout(job.id, next, keepRemember)
-        .then(() => onSaved())
-        .catch((e) => onError(String(e)));
-    window.clearTimeout(pending.current.timer);
-    pending.current.timer = window.setTimeout(() => flushRef.current?.(), 400);
+    const save = () =>
+      target.kind === "job"
+        ? api.saveLayout(target.job.id, next, keepRemember).then(() => {})
+        : api.saveChannelLayout(target.channel, next);
+    queue("layout", () => save().then(() => onSaved?.()).catch((e) => onError(String(e))));
   }
 
   // Fit the box to the layout's shape once the frame size is known.
@@ -166,170 +210,204 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onSav
 
   if (!layout) return null;
   const kind = KINDS.find((k) => k.id === layout.kind) ?? KINDS[0];
-  const who = job.channel ? `every stream from ${job.channel}` : "every local video";
+  const channel = target.kind === "job" ? target.job.channel : target.channel || null;
+  const language = job?.language ?? null;
+  const who = channel ? `every stream from ${channel}` : "every local video";
+  const hint =
+    section === "captions"
+      ? "For every clip, from every channel. Rendered clips update when you render again."
+      : target.kind === "job"
+        ? "For every clip of this stream. Changing it re-renders clips that were already made."
+        : `For new clips from ${channel ?? "local videos"}. Streams you already set up keep their own.`;
 
   return (
     <section className="card layout-card">
-      <div className="row spread">
-        <h2>Layout</h2>
-        <span className="hint">Applies to every clip. Changing it re-renders clips that were already made.</span>
+      <div className="look-head">
+        <div className="segmented look-sections" role="tablist" aria-label="What to change">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              role="tab"
+              aria-selected={section === s.id}
+              className={section === s.id ? "active" : ""}
+              onClick={() => setSection(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        <span className="hint">{hint}</span>
       </div>
-
-      <div className="segmented layout-kinds" role="radiogroup" aria-label="Layout">
-        {KINDS.map((k) => (
-          <button
-            key={k.id}
-            role="radio"
-            aria-checked={layout.kind === k.id}
-            className={layout.kind === k.id ? "active" : ""}
-            onClick={() => change({ kind: k.id })}
-          >
-            {k.label}
-          </button>
-        ))}
-      </div>
-      <p className="hint">{kind.hint}</p>
 
       <div className="layout-body">
         <div className="layout-source">
-          {frame ? (
-            usesCam(layout.kind) ? (
-              <CamPicker
-                frame={frame}
-                cam={layout.cam}
-                aspect={camAspect(layout)}
-                onChange={(cam) => change({ cam })}
-              />
-            ) : (
-              <img className="layout-frame" src={frame.src} alt="A frame of the stream" />
-            )
-          ) : (
-            <div className="layout-frame placeholder">
-              {loadingFrame ? "Getting a frame from the stream…" : "No frame yet"}
-            </div>
-          )}
-          <div className="row spread">
-            <span className="hint">
-              {usesCam(layout.kind)
-                ? "Drag the box over your facecam; pull the corner to resize."
-                : "Pick Stacked or a cam layout to place your facecam."}
-            </span>
-            <button
-              className="link-btn"
-              disabled={loadingFrame || frameTimes.length < 2}
-              onClick={() => setFrameIndex((i) => i + 1)}
-            >
-              {loadingFrame && frame ? "Loading…" : "Another frame"}
-            </button>
-          </div>
-
-          {layout.kind === "stacked" && (
-            <label>
-              <span>Facecam height · {Math.round(layout.camHeight * 100)}%</span>
-              <input
-                type="range"
-                min={20}
-                max={60}
-                value={Math.round(layout.camHeight * 100)}
-                onChange={(e) => change({ camHeight: Number(e.target.value) / 100 })}
-              />
-            </label>
-          )}
-
-          {isFloating(layout.kind) && (
-            <div className="layout-options">
-              <label>
-                <span>Facecam size · {Math.round(layout.camSize * 100)}%</span>
-                <input
-                  type="range"
-                  min={15}
-                  max={80}
-                  value={Math.round(layout.camSize * 100)}
-                  onChange={(e) => change({ camSize: Number(e.target.value) / 100 })}
-                />
-              </label>
-              <div className="field">
-                <span>Gameplay</span>
-                <div className="segmented">
+          {section === "layout" && (
+            <>
+              <div className="segmented layout-kinds" role="radiogroup" aria-label="Layout">
+                {KINDS.map((k) => (
                   <button
-                    className={layout.background === "blur" ? "active" : ""}
-                    onClick={() => change({ background: "blur" })}
+                    key={k.id}
+                    role="radio"
+                    aria-checked={layout.kind === k.id}
+                    className={layout.kind === k.id ? "active" : ""}
+                    onClick={() => change({ kind: k.id })}
                   >
-                    Whole, blurred around
+                    {k.label}
                   </button>
-                  <button
-                    className={layout.background === "center" ? "active" : ""}
-                    onClick={() => change({ background: "center" })}
-                  >
-                    Fill the screen
-                  </button>
-                </div>
+                ))}
               </div>
-              <div className="layout-toggles">
-                <label className="check">
-                  <input type="checkbox" checked={layout.border} onChange={(e) => change({ border: e.target.checked })} />
-                  Border
+              <p className="hint">{kind.hint}</p>
+
+              {frame ? (
+                usesCam(layout.kind) ? (
+                  <CamPicker
+                    frame={frame}
+                    cam={layout.cam}
+                    aspect={camAspect(layout)}
+                    onChange={(cam) => change({ cam })}
+                  />
+                ) : (
+                  <img className="layout-frame" src={frame.src} alt="A frame of the stream" />
+                )
+              ) : (
+                <div className="layout-frame placeholder">
+                  {loadingFrame
+                    ? "Getting a frame from the stream…"
+                    : job
+                      ? "No frame yet"
+                      : "Make clips from this channel once to place your facecam on a frame of it."}
+                </div>
+              )}
+              <div className="row spread">
+                <span className="hint">
+                  {usesCam(layout.kind)
+                    ? "Drag the box over your facecam; pull the corner to resize."
+                    : "Pick Stacked or a cam layout to place your facecam."}
+                </span>
+                <button
+                  className="link-btn"
+                  disabled={loadingFrame || frameTimes.length < 2}
+                  onClick={() => setFrameIndex((i) => i + 1)}
+                >
+                  {loadingFrame && frame ? "Loading…" : "Another frame"}
+                </button>
+              </div>
+
+              {layout.kind === "stacked" && (
+                <label>
+                  <span>Facecam height · {Math.round(layout.camHeight * 100)}%</span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={60}
+                    value={Math.round(layout.camHeight * 100)}
+                    onChange={(e) => change({ camHeight: Number(e.target.value) / 100 })}
+                  />
                 </label>
-                {layout.border && (
-                  <div className="swatches" role="radiogroup" aria-label="Border color">
-                    {COLORS.map((c) => (
-                      <button
-                        key={c}
-                        role="radio"
-                        aria-checked={layout.borderColor.toLowerCase() === c}
-                        aria-label={c}
-                        className={`swatch ${layout.borderColor.toLowerCase() === c ? "active" : ""}`}
-                        style={{ background: c }}
-                        onClick={() => change({ borderColor: c })}
-                      />
-                    ))}
-                    <ColorPicker
-                      value={layout.borderColor}
-                      active={!COLORS.includes(layout.borderColor.toLowerCase())}
-                      onChange={(borderColor) => change({ borderColor })}
-                    />
-                  </div>
-                )}
-                {layout.border && (
-                  <label className="border-width">
-                    <span>Thickness · {layout.borderWidth}px</span>
+              )}
+
+              {isFloating(layout.kind) && (
+                <div className="layout-options">
+                  <label>
+                    <span>Facecam size · {Math.round(layout.camSize * 100)}%</span>
                     <input
                       type="range"
-                      min={2}
-                      max={40}
-                      step={2}
-                      value={layout.borderWidth}
-                      onChange={(e) => change({ borderWidth: Number(e.target.value) })}
+                      min={15}
+                      max={80}
+                      value={Math.round(layout.camSize * 100)}
+                      onChange={(e) => change({ camSize: Number(e.target.value) / 100 })}
                     />
                   </label>
-                )}
-                <label className="check">
-                  <input type="checkbox" checked={layout.shadow} onChange={(e) => change({ shadow: e.target.checked })} />
-                  Drop shadow
-                </label>
-              </div>
-              <span className="hint">Drag the facecam in the preview to move it.</span>
-            </div>
+                  <div className="field">
+                    <span>Gameplay</span>
+                    <div className="segmented">
+                      <button
+                        className={layout.background === "blur" ? "active" : ""}
+                        onClick={() => change({ background: "blur" })}
+                      >
+                        Whole, blurred around
+                      </button>
+                      <button
+                        className={layout.background === "center" ? "active" : ""}
+                        onClick={() => change({ background: "center" })}
+                      >
+                        Fill the screen
+                      </button>
+                    </div>
+                  </div>
+                  <div className="layout-toggles">
+                    <label className="check">
+                      <input type="checkbox" checked={layout.border} onChange={(e) => change({ border: e.target.checked })} />
+                      Border
+                    </label>
+                    {layout.border && (
+                      <div className="swatches" role="radiogroup" aria-label="Border color">
+                        {COLORS.map((c) => (
+                          <button
+                            key={c}
+                            role="radio"
+                            aria-checked={layout.borderColor.toLowerCase() === c}
+                            aria-label={c}
+                            className={`swatch ${layout.borderColor.toLowerCase() === c ? "active" : ""}`}
+                            style={{ background: c }}
+                            onClick={() => change({ borderColor: c })}
+                          />
+                        ))}
+                        <ColorPicker
+                          value={layout.borderColor}
+                          active={!COLORS.includes(layout.borderColor.toLowerCase())}
+                          onChange={(borderColor) => change({ borderColor })}
+                        />
+                      </div>
+                    )}
+                    {layout.border && (
+                      <label className="border-width">
+                        <span>Thickness · {layout.borderWidth}px</span>
+                        <input
+                          type="range"
+                          min={2}
+                          max={40}
+                          step={2}
+                          value={layout.borderWidth}
+                          onChange={(e) => change({ borderWidth: Number(e.target.value) })}
+                        />
+                      </label>
+                    )}
+                    <label className="check">
+                      <input type="checkbox" checked={layout.shadow} onChange={(e) => change({ shadow: e.target.checked })} />
+                      Drop shadow
+                    </label>
+                  </div>
+                  <span className="hint">Drag the facecam in the preview to move it.</span>
+                </div>
+              )}
+            </>
           )}
 
-          <CtaControls
-            cta={layout.cta}
-            language={job.language}
-            channel={job.channel}
-            onChange={(patch: Partial<Cta>) => change({ cta: { ...layout.cta, ...patch } })}
-          />
+          {section === "captions" && captionStyle && <CaptionControls style={captionStyle} onChange={changeStyle} />}
 
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => {
-                setRemember(e.target.checked);
-                change({}, e.target.checked);
-              }}
+          {section === "cta" && (
+            <CtaControls
+              cta={layout.cta}
+              language={language}
+              channel={channel}
+              onChange={(patch: Partial<Cta>) => change({ cta: { ...layout.cta, ...patch } })}
             />
-            Use this layout for {who}
-          </label>
+          )}
+
+          {target.kind === "job" && section !== "captions" && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => {
+                  setRemember(e.target.checked);
+                  change({}, e.target.checked);
+                }}
+              />
+              Use this layout for {who}
+            </label>
+          )}
         </div>
 
         <div className="layout-preview-col">
@@ -337,7 +415,7 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onSav
             layout={layout}
             frame={frame}
             caption={caption}
-            language={job.language}
+            language={language}
             captionStyle={captionStyle}
             replay={replay}
             onMove={(camX, camY) => change({ camX, camY })}
@@ -431,7 +509,35 @@ function Preview({
   onMoveCta: (x: number, y: number) => void;
 }) {
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
-  if (!frame) return <div className="layout-preview placeholder" style={{ width: PREVIEW_W, height: PREVIEW_H }} />;
+  // The caption steps through its words like a real one.
+  const [beat, setBeat] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setBeat((b) => b + 1), 450);
+    return () => window.clearInterval(t);
+  }, []);
+  const words = captionStyle ? chunkWords(caption, captionStyle) : [];
+  const overlays = (
+    <>
+      {captionStyle && words.length > 0 && (
+        <CaptionPreview style={captionStyle} words={words} active={beat % words.length} k={K} />
+      )}
+      {/* A new key replays the pop (not on every keystroke in the handle). */}
+      <CtaOverlay
+        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}`}
+        cta={layout.cta}
+        language={language}
+        k={K}
+        onMove={onMoveCta}
+      />
+    </>
+  );
+  // No frame of this channel yet: captions and the call to action on a plain background.
+  if (!frame)
+    return (
+      <div className="layout-preview pv-empty" style={{ width: PREVIEW_W, height: PREVIEW_H }} aria-label="Preview">
+        {overlays}
+      </div>
+    );
 
   const { src, w: nw, h: nh } = frame;
   const fullFill = cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H);
@@ -498,21 +604,10 @@ function Preview({
     content = blurred;
   }
 
-  const words = captionStyle ? chunkWords(caption, captionStyle) : [];
   return (
     <div className="layout-preview" style={{ width: PREVIEW_W, height: PREVIEW_H }} aria-label="Preview">
       {content}
-      {captionStyle && (
-        <CaptionPreview style={captionStyle} words={words} active={Math.min(1, words.length - 1)} k={K} />
-      )}
-      {/* A new key replays the pop (not on every keystroke in the handle). */}
-      <CtaOverlay
-        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}`}
-        cta={layout.cta}
-        language={language}
-        k={K}
-        onMove={onMoveCta}
-      />
+      {overlays}
     </div>
   );
 }

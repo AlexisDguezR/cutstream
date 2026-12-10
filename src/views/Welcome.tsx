@@ -217,8 +217,8 @@ export default function Welcome({ onDone }: Props) {
                   ))}
                 </div>
                 <span className="hint">
-                  Facecam layouts (cam on top, floating cam) and a "follow me" card are set per channel in a stream's
-                  Look tab.
+                  Captions, facecam layouts (cam on top, floating cam) and a "follow me" card are all on the Look
+                  page, per channel.
                 </span>
               </div>
             </div>

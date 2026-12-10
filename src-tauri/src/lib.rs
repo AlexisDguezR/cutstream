@@ -338,6 +338,26 @@ fn save_layout(app: tauri::AppHandle, id: String, layout: layout::Layout, rememb
     jobs::save_layout(&app, &id, layout, remember)
 }
 
+/// The layout new jobs from `channel` start with ("" = local files).
+#[tauri::command]
+fn get_channel_layout(app: tauri::AppHandle, channel: String) -> layout::Layout {
+    jobs::channel_layout(&app, &channel)
+}
+
+/// Make `layout` the default for new jobs from `channel`.
+#[tauri::command]
+fn save_channel_layout(app: tauri::AppHandle, channel: String, layout: layout::Layout) -> Result<(), String> {
+    jobs::save_channel_layout(&app, &channel, layout)
+}
+
+/// Save how captions look, for every clip.
+#[tauri::command]
+fn save_caption_style(app: tauri::AppHandle, style: captions::CaptionStyle) -> Result<(), String> {
+    let mut s = settings::load(&app)?;
+    s.caption_style = style.sanitized();
+    settings::save(&app, &s)
+}
+
 /// A frame of the stream (path to a JPEG), for drawing the facecam box.
 #[tauri::command]
 async fn layout_frame(app: tauri::AppHandle, id: String, at: u64) -> Result<String, String> {
@@ -430,6 +450,9 @@ pub fn run() {
             render_clips,
             get_layout,
             save_layout,
+            get_channel_layout,
+            save_channel_layout,
+            save_caption_style,
             layout_frame,
             outdated_clips,
             edit_words,

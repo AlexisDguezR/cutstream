@@ -5,6 +5,7 @@ import { api, events, Home, Job, JobStatus, Settings } from "../lib/api";
 import { confirmIfBusy } from "../lib/busy";
 import { formatDuration, formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
+import { fileManagerName } from "../lib/platform";
 import LatestStreams from "./LatestStreams";
 
 interface Props {
@@ -158,7 +159,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
                     {formatTime(c.durationMs)} · open stream
                   </button>
                   <button className="link-btn" onClick={() => revealItemInDir(c.output).catch((e) => toast.error(e))}>
-                    Finder
+                    {fileManagerName}
                   </button>
                 </span>
               </div>

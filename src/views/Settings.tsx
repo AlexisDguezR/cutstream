@@ -1,28 +1,21 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, CaptionStyle, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
+import { api, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 import { toast } from "../lib/toast";
-import CaptionPreview from "./CaptionPreview";
-import FontPicker from "./FontPicker";
 import About from "./About";
-import { ColorPicker } from "./CtaEditor";
 import HardwarePicks from "./HardwarePicks";
-
-const SAMPLE = ["esto", "está", "brutal"];
 
 const PERF_NAMES = { light: "Keep my computer fast", balanced: "Balanced", max: "Max speed" } as const;
 
-type TabId = "picking" | "captions" | "transcription" | "performance" | "defaults" | "tools" | "about";
+type TabId = "picking" | "transcription" | "performance" | "defaults" | "tools" | "about";
 const TABS: { id: TabId; label: string }[] = [
   { id: "picking", label: "Clip picking" },
-  { id: "captions", label: "Captions" },
   { id: "transcription", label: "Transcription" },
   { id: "performance", label: "Performance" },
   { id: "defaults", label: "Defaults" },
   { id: "tools", label: "Tools" },
   { id: "about", label: "About" },
 ];
-const PREVIEW_K = 180 / 1080;
 
 interface Props {
   settings: Settings;
@@ -76,15 +69,6 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
   const dirty = snapshot() !== saved;
 
   const update = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...draft, [k]: v });
-  const cs = draft.captionStyle;
-  const updateStyle = (patch: Partial<CaptionStyle>) => setDraft({ ...draft, captionStyle: { ...cs, ...patch } });
-
-  // The preview steps through the sample words like a real caption.
-  const [beat, setBeat] = useState(0);
-  useEffect(() => {
-    const t = window.setInterval(() => setBeat((b) => b + 1), 450);
-    return () => window.clearInterval(t);
-  }, []);
 
   async function saveKey() {
     try {
@@ -144,8 +128,10 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       .map((line) => line.split("="))
       .filter((parts) => parts.length === 2 && parts[0].trim() && parts[1].trim())
       .map(([from, to]) => ({ from: from.trim(), to: to.trim() }));
-    const next = { ...draft, reactionWords, vocabulary, wordFixes };
     try {
+      // Captions are edited on the Look page: keep what's saved there.
+      const { captionStyle } = await api.getSettings();
+      const next = { ...draft, reactionWords, vocabulary, wordFixes, captionStyle };
       await api.saveSettings(next);
       setDraft(next);
       setSaved(JSON.stringify([next, wordsText, vocabText, fixesText]));
@@ -327,107 +313,6 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             One per line: misheard = correct. Applied to every transcript and caption, including existing ones.
           </span>
         </label>
-      </section>
-      )}
-
-      {tab === "captions" && (
-      <section className="card">
-        <div className="row spread">
-          <h2>Captions</h2>
-          <span className="hint">For every clip. Rendered clips update when you render again.</span>
-        </div>
-        <div className="caption-settings">
-          <div className="caption-controls">
-            <FontPicker value={cs.font} bold={cs.bold} onChange={(font) => updateStyle({ font })} />
-            <label>
-              Size · {cs.size}
-              <input type="range" min={40} max={160} value={cs.size} onChange={(e) => updateStyle({ size: Number(e.target.value) })} />
-            </label>
-            <div className="layout-toggles">
-              {cs.font !== "Arial Black" && cs.font !== "Impact" && (
-                <label className="check">
-                  <input type="checkbox" checked={cs.bold} onChange={(e) => updateStyle({ bold: e.target.checked })} />
-                  Bold
-                </label>
-              )}
-              <label className="check">
-                <input type="checkbox" checked={cs.uppercase} onChange={(e) => updateStyle({ uppercase: e.target.checked })} />
-                UPPERCASE
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={cs.shadow} onChange={(e) => updateStyle({ shadow: e.target.checked })} />
-                Shadow
-              </label>
-            </div>
-            <div className="color-rows">
-              {(
-                [
-                  ["color", "Text"],
-                  ["highlight", "Spoken word"],
-                  ["outlineColor", "Outline"],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="color-row">
-                  <span>{label}</span>
-                  <div className="swatches">
-                    <ColorPicker value={cs[key]} active onChange={(v) => updateStyle({ [key]: v })} />
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="field">
-              <span>Spoken word</span>
-              <div className="segmented">
-                {(
-                  [
-                    ["color", "Color"],
-                    ["pop", "Color + pop"],
-                    ["box", "Box"],
-                    ["none", "No highlight"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button key={id} className={cs.highlightMode === id ? "active" : ""} onClick={() => updateStyle({ highlightMode: id })}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="field">
-              <span>Words at a time</span>
-              <div className="segmented">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} className={cs.maxWords === n ? "active" : ""} onClick={() => updateStyle({ maxWords: n })}>
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="grid2">
-              <label>
-                Outline · {cs.outline}px
-                <input type="range" min={0} max={16} value={cs.outline} onChange={(e) => updateStyle({ outline: Number(e.target.value) })} />
-              </label>
-              <label>
-                Height · {Math.round(cs.position * 100)}% from the bottom
-                <input
-                  type="range"
-                  min={5}
-                  max={85}
-                  value={Math.round(cs.position * 100)}
-                  onChange={(e) => updateStyle({ position: Number(e.target.value) / 100 })}
-                />
-              </label>
-            </div>
-          </div>
-          <div className="caption-sample" style={{ width: 180, height: 320 }} aria-label="Caption preview">
-            <CaptionPreview
-              style={cs}
-              words={SAMPLE.slice(0, Math.min(cs.maxWords, SAMPLE.length))}
-              active={beat % Math.min(cs.maxWords, SAMPLE.length)}
-              k={PREVIEW_K}
-            />
-          </div>
-        </div>
       </section>
       )}
 

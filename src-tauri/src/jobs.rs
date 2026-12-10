@@ -341,7 +341,29 @@ pub fn list(app: &AppHandle) -> Result<Vec<Job>, String> {
 /// plays at once; it also works for local videos in any codec.
 /// Key for a channel's saved layout; local files share "".
 fn channel_key(job: &Job) -> String {
-    job.channel.as_deref().unwrap_or("").trim().to_lowercase()
+    key_for_channel(job.channel.as_deref().unwrap_or(""))
+}
+
+/// Key of a channel in `Settings::layouts` ("" = local files).
+fn key_for_channel(channel: &str) -> String {
+    channel.trim().to_lowercase()
+}
+
+/// The layout new jobs from `channel` start with.
+pub fn channel_layout(app: &AppHandle, channel: &str) -> Layout {
+    let settings = settings::load(app).unwrap_or_default();
+    match settings.layouts.get(&key_for_channel(channel)) {
+        Some(l) => l.clone().sanitized(),
+        None => Layout::from_crop_mode(&settings.crop_mode),
+    }
+}
+
+/// Make `layout` the default for new jobs from `channel`. Jobs that already
+/// have a layout keep theirs.
+pub fn save_channel_layout(app: &AppHandle, channel: &str, layout: Layout) -> Result<(), String> {
+    let mut s = settings::load(app)?;
+    s.layouts.insert(key_for_channel(channel), layout.sanitized());
+    settings::save(app, &s)
 }
 
 /// The layout clips of this job are rendered with.

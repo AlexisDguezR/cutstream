@@ -387,6 +387,11 @@ export const api = {
   /** `remember` also makes it the default for the job's channel. */
   saveLayout: (id: string, layout: Layout, remember: boolean) =>
     invoke<Job>("save_layout", { id, layout, remember }),
+  /** The layout new jobs from `channel` start with ("" = local files). */
+  getChannelLayout: (channel: string) => invoke<Layout>("get_channel_layout", { channel }),
+  saveChannelLayout: (channel: string, layout: Layout) => invoke<void>("save_channel_layout", { channel, layout }),
+  /** How captions look, for every clip. */
+  saveCaptionStyle: (style: CaptionStyle) => invoke<void>("save_caption_style", { style }),
   /** Path to a JPEG of the stream at `at` ms (downloads a few seconds for VOD links). */
   layoutFrame: (id: string, at: number) => invoke<string>("layout_frame", { id, at }),
 };
@@ -439,6 +444,6 @@ export const LANGUAGES = [
 
 export const CROP_MODES: { id: CropMode; label: string; hint: string }[] = [
   { id: "blur", label: "Fit + blurred background", hint: "Whole frame visible, nothing cut off" },
-  { id: "center", label: "Center crop", hint: "Fills the screen, sides are cut. Facecam layouts are set up on the review screen." },
+  { id: "center", label: "Center crop", hint: "Fills the screen, sides are cut. Facecam layouts are set up on the Look page." },
 
 ];

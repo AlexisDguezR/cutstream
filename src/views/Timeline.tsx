@@ -134,9 +134,25 @@ export default function Timeline({ start, end, durationMs, loudness, playhead, o
         ))}
       </div>
       <div className="timeline-labels">
-        <span>{formatTime(s)}</span>
-        <span className="timeline-length">{Math.round((e - s) / 1000)} s</span>
-        <span>{formatTime(e)}</span>
+        <span className="timeline-edge">
+          <button type="button" className="nudge-btn" onClick={() => nudge("start", -1000)} title="Start 1 s earlier" aria-label="Start 1 second earlier">
+            −1s
+          </button>
+          <span>{formatTime(s)}</span>
+          <button type="button" className="nudge-btn" onClick={() => nudge("start", 1000)} title="Start 1 s later" aria-label="Start 1 second later">
+            +1s
+          </button>
+        </span>
+        <span className="timeline-length">{((e - s) / 1000).toFixed(draft ? 1 : 0)} s</span>
+        <span className="timeline-edge">
+          <button type="button" className="nudge-btn" onClick={() => nudge("end", -1000)} title="End 1 s earlier" aria-label="End 1 second earlier">
+            −1s
+          </button>
+          <span>{formatTime(e)}</span>
+          <button type="button" className="nudge-btn" onClick={() => nudge("end", 1000)} title="End 1 s later" aria-label="End 1 second later">
+            +1s
+          </button>
+        </span>
       </div>
     </div>
   );
