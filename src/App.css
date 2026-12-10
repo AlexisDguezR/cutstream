@@ -615,3 +615,14 @@ button.nudge-btn:hover:not(:disabled) { color: var(--text); }
 .layout-source > .cta-controls { border-top: none; padding-top: 0; }
 .layout-preview.pv-empty { background: linear-gradient(160deg, #23252e, #0d0e12); }
 .layout-preview-col { position: sticky; top: 16px; }
+
+/* Safe-area overlay in the Look preview (src/lib/safeAreas.ts). */
+.pv-safe { position: absolute; inset: 0; pointer-events: none; }
+.pv-safe-zone {
+  position: absolute;
+  background: repeating-linear-gradient(135deg, rgba(255, 42, 133, 0.3) 0 5px, rgba(255, 42, 133, 0.12) 5px 10px);
+  box-shadow: inset 0 0 0 1px rgba(255, 42, 133, 0.75);
+}
+.safe-area { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 252px; text-align: center; }
+.safe-area .segmented { align-self: center; }
+.safe-pick button { padding: 4px 9px; font-size: 12px; }

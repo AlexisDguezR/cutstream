@@ -590,6 +590,12 @@ export const en = {
     facecam: "Facecam",
     resize: "Resize",
     preview: "Preview",
+    safeArea: "Safe area",
+    safeOff: "Off",
+    safeHint: (app: string) =>
+      `Shaded: where ${app}'s buttons and text cover the clip. Approximate; it varies a little by phone and app version.`,
+    captionsCovered: (app: string) => `Captions run into ${app}'s top bar or bottom text. Move them in Captions → Height.`,
+    ctaCovered: (app: string) => `The call to action is under ${app}'s buttons or text. Drag it in the preview.`,
   },
 
   captions: {

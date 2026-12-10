@@ -5,6 +5,7 @@ import CaptionPreview, { chunkWords } from "./CaptionPreview";
 import CaptionControls from "./CaptionControls";
 import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
 import { t, useT } from "../i18n";
+import { overlaps, SafeArea, SAFE_AREAS, SafeAreaId, savedSafeArea, saveSafeArea } from "../lib/safeAreas";
 
 /** What the layout belongs to: one job, or a channel's default for new jobs. */
 export type LookTarget =
@@ -104,6 +105,25 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   const [loadingFrame, setLoadingFrame] = useState(false);
   const [remember, setRemember] = useState(true);
   const [replay, setReplay] = useState(0);
+  // The platform whose buttons and text the preview shades, if any.
+  const [safeId, setSafeId] = useState<SafeAreaId | null>(savedSafeArea);
+  const safe = SAFE_AREAS.find((a) => a.id === safeId) ?? null;
+  const pickSafe = (id: SafeAreaId | null) => {
+    setSafeId(id);
+    saveSafeArea(id);
+  };
+  // The call to action's box in clip pixels, measured from the preview
+  // (its width depends on the text), to check it against the safe area.
+  const previewCol = useRef<HTMLDivElement>(null);
+  const [ctaBox, setCtaBox] = useState<Box | null>(null);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const el = previewCol.current?.querySelector<HTMLElement>(".cta-pill-pos");
+      const box = el ? { x: el.offsetLeft / K, y: el.offsetTop / K, w: el.offsetWidth / K, h: el.offsetHeight / K } : null;
+      setCtaBox((prev) => (sameBox(prev, box) ? prev : box));
+    });
+    return () => cancelAnimationFrame(id);
+  });
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
 
   useEffect(() => {
@@ -202,6 +222,7 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   }, [frame?.w, frame?.h, layout?.kind]);
 
   if (!layout) return null;
+  const covered = safe ? safeWarnings(safe, captionStyle, layout.cta.enabled ? ctaBox : null, lt) : [];
   const kind = lt.kinds[layout.kind] ?? lt.kinds.blur;
   const channel = target.kind === "job" ? target.job.channel : target.channel || null;
   const language = job?.language ?? null;
@@ -403,8 +424,9 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
           )}
         </div>
 
-        <div className="layout-preview-col">
+        <div className="layout-preview-col" ref={previewCol}>
           <Preview
+            safeArea={safe}
             layout={layout}
             frame={frame}
             caption={caption}
@@ -419,10 +441,57 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
               {lt.replay}
             </button>
           )}
+          <div className="safe-area">
+            <span className="hint">{lt.safeArea}</span>
+            <div className="segmented safe-pick" role="radiogroup" aria-label={lt.safeArea}>
+              <button role="radio" aria-checked={!safe} className={!safe ? "active" : ""} onClick={() => pickSafe(null)}>
+                {lt.safeOff}
+              </button>
+              {SAFE_AREAS.map((a) => (
+                <button
+                  key={a.id}
+                  role="radio"
+                  aria-checked={safeId === a.id}
+                  className={safeId === a.id ? "active" : ""}
+                  onClick={() => pickSafe(a.id)}
+                >
+                  {a.name}
+                </button>
+              ))}
+            </div>
+            {safe && <span className="hint">{lt.safeHint(safe.name)}</span>}
+            {covered.map((w) => (
+              <span key={w} className="hint warn-text" role="status">
+                {w}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </section>
   );
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+
+const sameBox = (a: Box | null, b: Box | null) =>
+  a === b || (!!a && !!b && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.w - b.w) < 1 && Math.abs(a.h - b.h) < 1);
+
+/**
+ * What the safe area covers. Captions are checked against the top bar and the
+ * bottom text (their lines' width changes word by word, so not the buttons);
+ * the call to action against everything.
+ */
+function safeWarnings(safe: SafeArea, style: CaptionStyle | null, cta: Box | null, lt: ReturnType<typeof useT>["layout"]) {
+  const out: string[] = [];
+  if (style) {
+    // The last line's bottom sits at the caption position (captions.rs); one line above it.
+    const bottom = OUT_H - style.position * OUT_H;
+    const lines: Box = { x: 0, y: bottom - style.size * 1.2, w: OUT_W, h: style.size * 1.2 };
+    if (safe.zones.some((z) => z.kind !== "side" && overlaps(lines, z))) out.push(lt.captionsCovered(safe.name));
+  }
+  if (cta && safe.zones.some((z) => overlaps(cta, z))) out.push(lt.ctaCovered(safe.name));
+  return out;
 }
 
 /** The frame with a draggable, resizable box over the facecam. */
@@ -492,7 +561,9 @@ function Preview({
   replay,
   onMove,
   onMoveCta,
+  safeArea,
 }: {
+  safeArea: SafeArea | null;
   layout: Layout;
   frame: { src: string; w: number; h: number } | null;
   caption: string;
@@ -524,6 +595,14 @@ function Preview({
         k={K}
         onMove={onMoveCta}
       />
+      {/* On top, so what it covers shows; clicks go through to the CTA. */}
+      {safeArea && (
+        <div className="pv-safe" aria-hidden="true">
+          {safeArea.zones.map((z) => (
+            <div key={z.kind} className="pv-safe-zone" style={{ left: z.x * K, top: z.y * K, width: z.w * K, height: z.h * K }} />
+          ))}
+        </div>
+      )}
     </>
   );
   // No frame of this channel yet: captions and the call to action on a plain background.

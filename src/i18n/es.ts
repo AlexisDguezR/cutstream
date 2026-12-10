@@ -587,6 +587,13 @@ export const es: Dict = {
     facecam: "Facecam",
     resize: "Cambiar tamaño",
     preview: "Vista previa",
+    safeArea: "Zona segura",
+    safeOff: "No",
+    safeHint: (app: string) =>
+      `Sombreado: donde los botones y textos de ${app} tapan el clip. Es aproximado; cambia un poco según el teléfono y la versión de la app.`,
+    captionsCovered: (app: string) =>
+      `Los subtítulos chocan con la barra superior o el texto inferior de ${app}. Muévelos en Subtítulos → Altura.`,
+    ctaCovered: (app: string) => `El llamado a la acción queda bajo los botones o textos de ${app}. Arrástralo en la vista previa.`,
   },
 
   captions: {
