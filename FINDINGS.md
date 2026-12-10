@@ -17,8 +17,12 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 - **What to do:** Simplify the live transcript box (e.g., last ~50 lines + active status indicator), make it collapsible, or remove it so it never looks frozen to users.
 - **Where to look:** `src-tauri/src/transcribe.rs` (`parse_live_word` / `send_live`), `src/views/JobView.tsx`.
 
-## 3. Feature idea: "My Clips" tab
-- **What we want:** A dedicated **"My Clips"** tab in the sidebar showing all already-rendered clips (across jobs), with the ability to preview/open them, edit (trim, captions, layout), and re-render without hunting through individual jobs.
+## 3. Feature ideas
+- **"My Clips" tab:** A dedicated **"My Clips"** tab in the sidebar showing all already-rendered clips (across jobs), with the ability to preview/open them, edit (trim, captions, layout), and re-render without hunting through individual jobs.
+- **Call-to-Action (CTA) gallery, animations & true platform logo colors:**
+  - Keep platform logos (Twitch purple, YouTube red, Kick green, etc.) in their **real brand colors** instead of tinting them to the user's chosen pill color (`src-tauri/src/cta.rs`, `src/views/CtaEditor.tsx`).
+  - Build a gallery of multiple CTA templates (e.g., dark glass pill, neon-bordered card, minimal lower-third bar, compact badge) and entrance/exit animations (slide-in, pop/bounce, fade).
+  - Optional: subtle `"Saved ✓"` indicator in `LayoutEditor.tsx` so auto-save feels reassuring.
 
 ## 4. Windows polish & nice-to-haves
 - **Install directory (`Program Files` vs `AppData\Local`):** Tauri NSIS defaults to `"installMode": "currentUser"` (`AppData\Local\CutStream`, no UAC prompt). Switch `bundle.windows.nsis.installMode` in `src-tauri/tauri.windows.conf.json` to `"perMachine"` (`C:\Program Files\CutStream`, asks for Admin) or `"both"` (lets the user choose).
