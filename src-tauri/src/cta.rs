@@ -68,8 +68,10 @@ impl Cta {
         if !matches!(self.mode.as_str(), "bar" | "end") {
             self.mode = "end".into();
         }
-        if std::mem::take(&mut self.position) == "top" && self.y == DEFAULT_Y {
-            self.y = TOP_Y;
+        // A layout from before x/y has no y (so the default) and a position.
+        let old = std::mem::take(&mut self.position);
+        if !old.is_empty() && self.y == DEFAULT_Y {
+            self.y = if old == "top" { TOP_Y } else { BOTTOM_Y };
         }
         self.x = if self.x.is_finite() { self.x.clamp(0.0, 1.0) } else { 0.5 };
         self.y = if self.y.is_finite() { self.y.clamp(0.0, 1.0) } else { DEFAULT_Y };
@@ -118,8 +120,14 @@ const PILL_LABEL_Y: f64 = 50.0;
 const PILL_HANDLE_Y: f64 = 96.0;
 const PILL_HANDLE_FS: f64 = 64.0;
 const PILL_MAX_W: f64 = 1000.0;
-/// Where the pill used to sit at the bottom and top (its top at 1512 / 150).
-const DEFAULT_Y: f64 = (1512.0 + PILL_H / 2.0) / 1920.0;
+/// Where a new pill sits: its top at 1100, just above the default captions
+/// (their top near 1300) and clear of the apps' bottom text and tab bar
+/// (from ~1500 on TikTok, Reels and Shorts; `src/lib/safeAreas.ts`).
+const DEFAULT_Y: f64 = (1100.0 + PILL_H / 2.0) / 1920.0;
+/// Where the pill used to sit at the bottom (its top at 1512), for layouts
+/// saved before `x`/`y`.
+const BOTTOM_Y: f64 = (1512.0 + PILL_H / 2.0) / 1920.0;
+/// The same at the top (its top at 150).
 const TOP_Y: f64 = (150.0 + PILL_H / 2.0) / 1920.0;
 const FONT: &str = "Arial Black";
 
@@ -583,6 +591,10 @@ mod tests {
         let c = old.sanitized();
         assert_eq!((c.mode.as_str(), c.y), ("end", TOP_Y));
         assert!(!serde_json::to_string(&c).unwrap().contains("position"));
+        let old: Cta = serde_json::from_str(r#"{"enabled":true,"position":"bottom"}"#).unwrap();
+        assert_eq!(old.sanitized().y, BOTTOM_Y);
+        let saved: Cta = serde_json::from_str(r#"{"enabled":true,"y":0.5}"#).unwrap();
+        assert_eq!(saved.sanitized().y, 0.5);
         let c = Cta::default().sanitized();
         assert_eq!((c.x, c.y), (0.5, DEFAULT_Y));
     }

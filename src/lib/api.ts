@@ -32,6 +32,8 @@ export interface CaptionStyle {
   position: number;
   uppercase: boolean;
   maxWords: number;
+  /** Words pop in as they're spoken (quick runs together); not with "box". */
+  reveal: boolean;
 }
 
 /** A translated caption line (translate.rs Line). */

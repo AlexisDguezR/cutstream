@@ -47,6 +47,9 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
   const weight = font.google ? 400 : heavy ? 900 : style.bold ? 700 : 400;
   const fontSize = style.size * font.em * k;
   const box = style.highlightMode === "box";
+  // Words pop in as they're spoken (captions.rs `revealed`): later ones are
+  // there but hidden, so the line doesn't move.
+  const reveal = style.reveal && !box;
   // libass's size: the font's full height, one line tall.
   const fs = style.size * k;
   const boxStyle: React.CSSProperties = {
@@ -79,8 +82,11 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
       {words.map((w, i) => (
         <Fragment key={`${i}-${active === i}`}>
           <span
-            className={i === active && style.highlightMode === "pop" ? "pv-word-pop" : ""}
-            style={i !== active || style.highlightMode === "none" ? undefined : box ? boxStyle : { color: style.highlight }}
+            className={i === active && reveal ? "pv-word-appear" : i === active && style.highlightMode === "pop" ? "pv-word-pop" : ""}
+            style={{
+              ...(i !== active || style.highlightMode === "none" ? undefined : box ? boxStyle : { color: style.highlight }),
+              ...(reveal && active >= 0 && i > active ? { visibility: "hidden" } : undefined),
+            }}
           >
             {style.uppercase ? w.toUpperCase() : w}
           </span>

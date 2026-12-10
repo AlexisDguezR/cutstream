@@ -38,6 +38,9 @@ pub struct CaptionStyle {
     pub uppercase: bool,
     /// Words shown at a time.
     pub max_words: u32,
+    /// Words pop in as they're spoken (quick runs of words together)
+    /// instead of the whole chunk showing at once. Not with "box".
+    pub reveal: bool,
 }
 
 impl Default for CaptionStyle {
@@ -55,6 +58,7 @@ impl Default for CaptionStyle {
             position: 0.27,
             uppercase: true,
             max_words: 3,
+            reveal: false,
         }
     }
 }
@@ -102,6 +106,13 @@ fn hex_to_ass(hex: &str) -> Option<String> {
 }
 /// A pause longer than this starts a new chunk.
 const CHUNK_PAUSE_MS: u64 = 400;
+/// With `reveal`, a word starting this soon after the previous one pops in
+/// with it, so fast speech shows as phrases rather than a flicker of words.
+const PHRASE_MS: u64 = 150;
+/// The pop of a revealed word: from nothing past full size, then settling.
+const REVEAL_GROW_MS: u32 = 90;
+const REVEAL_SETTLE_MS: u32 = 170;
+const REVEAL_OVERSHOOT: u32 = 112;
 /// How long a chunk stays up after its last word if nothing follows.
 const LINGER_MS: u64 = 600;
 const HEADER: &str = "[Script Info]
@@ -152,6 +163,18 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
         let last_end = ch.last().map(|w| w.end).unwrap_or(start);
         let next_start = chunks.get(ci + 1).and_then(|c| c.first()).map(|w| w.start);
         let chunk_end = next_start.unwrap_or(u64::MAX).min(last_end + LINGER_MS);
+        if style.reveal && style.highlight_mode != "box" {
+            let beats = beats(ch);
+            for (bi, beat) in beats.iter().enumerate() {
+                let from = ch[beat.start].start;
+                let to = beats.get(bi + 1).map_or(chunk_end, |n| ch[n.start].start);
+                let (from, to) = (from.saturating_sub(start).min(duration), to.saturating_sub(start).min(duration));
+                if to > from {
+                    out.push_str(&revealed(ch, beat.clone(), from, to, style));
+                }
+            }
+            continue;
+        }
         for (i, w) in ch.iter().enumerate() {
             let from = w.start;
             let to = ch.get(i + 1).map(|n| n.start).unwrap_or(chunk_end);
@@ -214,28 +237,11 @@ fn box_space(space: f64, fs: f64, outline: u32) -> f64 {
 /// word. The word takes the outline color and loses its outline and shadow.
 fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) -> String {
     let fs = style.size as f64;
-    let words: Vec<String> = ch.iter().map(|w| clean(&w.text, style.uppercase)).collect();
-    let width = |t: &str| crate::fonts::text_width(&style.font, style.bold, t, fs);
-    let widths: Vec<f64> = words.iter().map(|t| width(t)).collect();
-    let scale = (box_space(width(" "), fs, style.outline) * 100.0).round();
-    let space = width(" ") * scale / 100.0;
+    let space_w = crate::fonts::text_width(&style.font, style.bold, " ", fs);
+    let scale = (box_space(space_w, fs, style.outline) * 100.0).round();
+    let laid = Laid::new(ch, style, scale / 100.0);
+    let Laid { words, widths, lines, .. } = &laid;
     let gap = format!("{{\\fscx{scale}}} {{\\fscx100}}");
-
-    // Lines: as many words as fit.
-    let mut lines: Vec<Vec<usize>> = Vec::new();
-    let mut line_w = 0.0;
-    for (j, w) in widths.iter().enumerate() {
-        match lines.last_mut() {
-            Some(line) if line_w + space + w <= MAX_LINE_W => {
-                line.push(j);
-                line_w += space + w;
-            }
-            _ => {
-                lines.push(vec![j]);
-                line_w = *w;
-            }
-        }
-    }
 
     let color = |hex: &str, def: &str| hex_to_ass(hex).unwrap_or(def.into());
     let base = color(&style.color, "&HFFFFFF&");
@@ -262,11 +268,9 @@ fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) 
     // Where the word is: lines are centered and one font size tall, the
     // last one's bottom at the caption position.
     let bottom = 1920.0 - (style.position * 1920.0).round();
-    let (li, line) = lines.iter().enumerate().find(|(_, l)| l.contains(&active)).expect("word in a line");
-    let line_w: f64 = line.iter().map(|&j| widths[j]).sum::<f64>() + space * (line.len() - 1) as f64;
-    let before: f64 = line.iter().take_while(|&&j| j != active).map(|&j| widths[j] + space).sum();
-    let x = 540.0 - line_w / 2.0 + before - BOX_PAD_X * fs;
-    let y = bottom - (lines.len() - li) as f64 * fs + BOX_INSET_Y * fs;
+    let (left, line_bottom) = laid.place(active, bottom, fs);
+    let x = left - BOX_PAD_X * fs;
+    let y = line_bottom - fs + BOX_INSET_Y * fs;
     let (bw, bh) = (widths[active] + 2.0 * BOX_PAD_X * fs, fs * (1.0 - 2.0 * BOX_INSET_Y));
     let rect = crate::cta::rect(bw, bh, BOX_RADIUS * fs);
 
@@ -277,6 +281,111 @@ fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) 
         x.round(),
         y.round(),
     )
+}
+
+/// A chunk laid out the way libass draws it with `\\q2` and our own line
+/// breaks: each word's text and width, the space between words, and lines
+/// of word indexes, as many words as fit.
+struct Laid {
+    words: Vec<String>,
+    widths: Vec<f64>,
+    space: f64,
+    lines: Vec<Vec<usize>>,
+}
+
+impl Laid {
+    /// `space_scale`: spaces this many times their normal width.
+    fn new(ch: &[&Word], style: &CaptionStyle, space_scale: f64) -> Self {
+        let fs = style.size as f64;
+        let words: Vec<String> = ch.iter().map(|w| clean(&w.text, style.uppercase)).collect();
+        let width = |t: &str| crate::fonts::text_width(&style.font, style.bold, t, fs);
+        let widths: Vec<f64> = words.iter().map(|t| width(t)).collect();
+        let space = width(" ") * space_scale;
+        let mut lines: Vec<Vec<usize>> = Vec::new();
+        let mut line_w = 0.0;
+        for (j, w) in widths.iter().enumerate() {
+            match lines.last_mut() {
+                Some(line) if line_w + space + w <= MAX_LINE_W => {
+                    line.push(j);
+                    line_w += space + w;
+                }
+                _ => {
+                    lines.push(vec![j]);
+                    line_w = *w;
+                }
+            }
+        }
+        Self { words, widths, space, lines }
+    }
+
+    /// Word `j`'s left edge and its line's bottom, for text whose last line's
+    /// bottom is at `bottom`: lines are centered and one font size tall.
+    fn place(&self, j: usize, bottom: f64, fs: f64) -> (f64, f64) {
+        let (li, line) = self.lines.iter().enumerate().find(|(_, l)| l.contains(&j)).expect("word in a line");
+        let line_w: f64 = line.iter().map(|&i| self.widths[i]).sum::<f64>() + self.space * (line.len() - 1) as f64;
+        let before: f64 = line.iter().take_while(|&&i| i != j).map(|&i| self.widths[i] + self.space).sum();
+        (540.0 - line_w / 2.0 + before, bottom - (self.lines.len() - li - 1) as f64 * fs)
+    }
+}
+
+/// With `reveal`: the words of a chunk in the groups they pop in by, a word
+/// joining the group before when it starts within `PHRASE_MS` of the one
+/// before it.
+fn beats(ch: &[&Word]) -> Vec<std::ops::Range<usize>> {
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    for (i, w) in ch.iter().enumerate() {
+        match out.last_mut() {
+            Some(b) if w.start.saturating_sub(ch[i - 1].start) < PHRASE_MS => b.end = i + 1,
+            _ => out.push(i..i + 1),
+        }
+    }
+    out
+}
+
+/// The `reveal` events while `beat` is being spoken: the chunk with the words
+/// already spoken showing and the rest hidden, so the layout stays put, and
+/// each word of the beat drawn on its own at its place, popping in from
+/// nothing (centered, so neighbours don't move). The beat takes the highlight
+/// color unless the style has no highlight.
+fn revealed(ch: &[&Word], beat: std::ops::Range<usize>, from: u64, to: u64, style: &CaptionStyle) -> String {
+    let fs = style.size as f64;
+    let laid = Laid::new(ch, style, 1.0);
+    let bottom = 1920.0 - (style.position * 1920.0).round();
+    let text = laid
+        .lines
+        .iter()
+        .map(|line| {
+            line.iter()
+                .map(|&j| if j == beat.start { format!("{{\\alpha&HFF&}}{}", laid.words[j]) } else { laid.words[j].clone() })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\\N");
+    let color = if style.highlight_mode == "none" {
+        String::new()
+    } else {
+        format!("\\c{}", hex_to_ass(&style.highlight).unwrap_or("&H00D7FF&".into()))
+    };
+    let (from, to) = (timestamp(from), timestamp(to));
+    let mut out = String::new();
+    // Nothing spoken yet in this chunk: no text event (it would be all hidden).
+    if beat.start > 0 {
+        out.push_str(&format!("Dialogue: 0,{from},{to},Caption,,0,0,0,,{{\\an2\\pos(540,{bottom})\\q2}}{text}\n"));
+    }
+    for j in beat {
+        let (left, line_bottom) = laid.place(j, bottom, fs);
+        let cx = left + laid.widths[j] / 2.0;
+        // Centered on the word: \\an5 at the middle of its line.
+        let cy = line_bottom - fs / 2.0;
+        out.push_str(&format!(
+            "Dialogue: 1,{from},{to},Caption,,0,0,0,,{{\\an5\\pos({},{})\\q2{color}\\fscx0\\fscy0\\t(0,{REVEAL_GROW_MS},\\fscx{REVEAL_OVERSHOOT}\\fscy{REVEAL_OVERSHOOT})\\t({REVEAL_GROW_MS},{REVEAL_SETTLE_MS},\\fscx100\\fscy100)}}{}\n",
+            cx.round(),
+            cy.round(),
+            laid.words[j],
+        ));
+    }
+    out
 }
 
 /// A word the user fixed into several ("dela" → "de la", or words added
@@ -472,5 +581,30 @@ mod tests {
         // The last word is on the second line, its box one line above the bottom.
         let bottom = 1920.0 - (style.position * 1920.0).round();
         assert!((y - (bottom - 120.0 + BOX_INSET_Y * 120.0)).abs() < 1.0, "{y}");
+    }
+
+    #[test]
+    fn reveal_pops_words_in_and_groups_fast_ones() {
+        let style = CaptionStyle { reveal: true, max_words: 5, ..CaptionStyle::default() }.sanitized();
+        // "let" alone; "me" and "show" start 100 ms apart, so they pop in together.
+        let words = [w(0, 300, "let"), w(400, 500, "me"), w(500, 900, "show")];
+        let ass = build(&words, 0, 2000, &style);
+        let ev = events(&ass);
+        // Beat 1: only the popping word. Beat 2: the text with LET, then ME and SHOW popping.
+        assert_eq!(ev.len(), 4, "{ass}");
+        assert!(ev[0].starts_with("Dialogue: 1,0:00:00.00,0:00:00.40,") && ev[0].contains("\\fscx0\\fscy0") && ev[0].ends_with("LET"));
+        assert!(ev[1].starts_with("Dialogue: 0,0:00:00.40,") && ev[1].contains("}LET {\\alpha&HFF&}ME SHOW"), "{}", ev[1]);
+        assert!(ev[2].ends_with("ME") && ev[3].ends_with("SHOW") && ev[2].contains("\\c&H00D7FF&"));
+        // Each word pops at its own place: SHOW right of ME, on the same line.
+        let pos = |l: &str| -> (f64, f64) {
+            let p = l.split("\\pos(").nth(1).unwrap();
+            let mut n = p[..p.find(')').unwrap()].split(',').map(|v| v.parse::<f64>().unwrap());
+            (n.next().unwrap(), n.next().unwrap())
+        };
+        let ((mx, my), (sx, sy)) = (pos(&ev[2]), pos(&ev[3]));
+        assert!(sx > mx && my == sy, "{mx},{my} {sx},{sy}");
+        // Box keeps its own events.
+        let boxed = CaptionStyle { highlight_mode: "box".into(), ..style };
+        assert!(!build(&words, 0, 2000, &boxed).contains("\\fscx0"));
     }
 }

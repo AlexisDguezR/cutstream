@@ -608,6 +608,9 @@ export const es: Dict = {
     wordsAtATime: "Palabras a la vez",
     outlinePx: (n: number) => `Contorno · ${n}px`,
     height: (p: number) => `Altura · ${p}% desde abajo`,
+    reveal: "Palabras que aparecen",
+    revealHint: "una por una al decirse; las rápidas, juntas",
+    revealNoBox: "No disponible con Recuadro",
   },
 
   cta: {

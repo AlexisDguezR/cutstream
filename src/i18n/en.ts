@@ -610,6 +610,9 @@ export const en = {
     wordsAtATime: "Words at a time",
     outlinePx: (n: number) => `Outline · ${n}px`,
     height: (p: number) => `Height · ${p}% from the bottom`,
+    reveal: "Words pop in",
+    revealHint: "one by one as they're spoken; quick words together",
+    revealNoBox: "Not available with Box",
   },
 
   cta: {

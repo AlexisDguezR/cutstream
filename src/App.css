@@ -311,7 +311,10 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .color-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
 .pv-word-pop { display: inline-block; animation: word-pop 120ms linear both; }
 @keyframes word-pop { from { transform: scale(1.18); } to { transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .pv-word-pop { animation: none; } }
+/* captions.rs `revealed`: from nothing past full size (112%), then settling. */
+.pv-word-appear { display: inline-block; animation: word-appear 170ms linear both; }
+@keyframes word-appear { 0% { transform: scale(0); } 53% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .pv-word-pop, .pv-word-appear { animation: none; } }
 
 /* Click a word to fix it */
 .clip-text-row { display: flex; align-items: flex-start; gap: 12px; }
