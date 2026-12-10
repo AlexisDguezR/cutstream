@@ -92,7 +92,7 @@ src-tauri/           Rust backend (Tauri 2)
 - [x] Call to action ("Sígueme en Twitch · @handle"): end card, first seconds or whole clip
 - [x] Caption styles (font, size, colors, highlight, outline, position, words at a time), with a Box highlight behind the spoken word
 - [x] Any Google font for captions, downloaded on first use
-- [x] Caption editing (click a word to fix it, or fix it in every stream)
+- [x] Caption editing (fix a clip's text in a text box; words keep their timing)
 - [x] Caption translation (local AI or your cloud AI; every line can be fixed)
 - [x] Bundle the tools inside the app (no Homebrew needed)
 - [x] Windows build (installer cross-compiled from a Mac)
