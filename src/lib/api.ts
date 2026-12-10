@@ -34,6 +34,19 @@ export interface CaptionStyle {
   maxWords: number;
 }
 
+/** A translated caption line (translate.rs Line). */
+export interface TranslationLine {
+  /** ms on the source's clock. */
+  start: number;
+  end: number;
+  /** What was said. */
+  source: string;
+  /** The translation; empty removes the line's captions. */
+  text: string;
+  /** Fixed by the user. */
+  edited: boolean;
+}
+
 /** A caption font (fonts.rs FontInfo). */
 export interface FontInfo {
   /** The family as Google Fonts writes it, or the system font's name. */
@@ -341,6 +354,12 @@ export const api = {
   outdatedClips: (id: string, clips: Clip[]) => invoke<string[]>("outdated_clips", { id, clips }),
   /** Fix one word (by start ms); empty text removes it. */
   editWord: (id: string, start: number, text: string) => invoke<Transcript>("edit_word", { id, start, text }),
+  /** Translated caption lines by clip id (none when captions are as spoken). */
+  getTranslations: (id: string) => invoke<Record<string, TranslationLine[]>>("get_translations", { id }),
+  editTranslation: (id: string, clipId: string, index: number, text: string) =>
+    invoke<TranslationLine[]>("edit_translation", { id, clipId, index, text }),
+  /** "auto" (as spoken) or a language to translate captions into. */
+  setCaptionLanguage: (id: string, language: string) => invoke<Job>("set_caption_language", { id, language }),
   addChannel: (url: string) => invoke<string[]>("add_channel", { url }),
   removeChannel: (url: string) => invoke<string[]>("remove_channel", { url }),
   /** On YouTube `tab` is "streams" or "videos". */

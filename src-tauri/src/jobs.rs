@@ -265,6 +265,23 @@ fn save(app: &AppHandle, job: &Job) -> Result<(), String> {
     fs::rename(&tmp, dir.join("job.json")).map_err(|e| e.to_string())
 }
 
+/// Change the language a job's captions are in: "auto" (as spoken) or an
+/// ISO code to translate into. Its clips then need a render.
+pub fn set_caption_language(app: &AppHandle, id: &str, language: &str) -> Result<Job, String> {
+    let language = language.trim();
+    let valid = language == "auto" || (2..=3).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
+    if !valid {
+        return Err(format!("Unknown language \"{language}\"."));
+    }
+    if app.state::<Tasks>().is_running(id) {
+        return Err("Wait until the job is done to change the caption language.".into());
+    }
+    let mut job = load(app, id)?;
+    job.options.subtitle_language = language.to_string();
+    publish(app, &job);
+    Ok(job)
+}
+
 /// Save the job and tell the UI about it.
 pub fn publish(app: &AppHandle, job: &Job) {
     if let Err(e) = save(app, job) {
@@ -660,6 +677,7 @@ fn remove_temp_files(dir: &Path, job: &Job) {
             || name == scoring::CLIPS_FILE
             || name == scoring::LOUDNESS_FILE
             || name == transcribe::EDITS_FILE
+            || name == crate::translate::FILE
             || job.audio_path.as_deref().is_some_and(|a| Path::new(a) == path)
     };
     if let Ok(entries) = fs::read_dir(dir) {

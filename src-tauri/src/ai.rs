@@ -48,12 +48,6 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<()
         p.detail = Some(detail.into());
         p.emit(app);
     };
-    // Check the cloud settings before any work, so a missing key fails fast.
-    let cloud = match engine {
-        Engine::Cloud => Some(Cloud::from_settings(&settings::load(app).unwrap_or_default())?),
-        Engine::Local => None,
-    };
-
     let clips = scoring::load_clips(app, &job.id)?;
     if clips.is_empty() {
         return Ok(());
@@ -63,42 +57,13 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<()
     let wanted = (job.options.clip_count.max(1) as usize).min(candidates.len());
     let user = prompt(&candidates, &words, job, wanted);
 
-    let answer = match cloud {
-        None => {
-            let server = tools::find_binary("llama-server")
-                .ok_or_else(|| tools::missing("llama-server"))?;
-            let quality = crate::system::effective(&settings::load(app).unwrap_or_default()).local_ai;
-            let model = models::llm(app, task, &job.id, &quality)?;
-            // Standard: the 2.5 GB model plus its 8k context, ~4 GB. High: the
-            // 18.6 GB model, mostly in the graphics card; ~12 GB of RAM.
-            let need = if quality == "high" { 12.0 } else { 4.0 };
-            let _heavy = crate::tasks::heavy(task, need, || report("Waiting for memory: another job is using it"))?;
-            report("Starting the AI model");
-            let dir = jobs::job_dir(app, &job.id)?;
-            let port = free_port()?;
-            let _server = Server::start(task, &server, &model, port, &dir.join(LOG_FILE), quality == "high")?;
-            wait_ready(task, port, &dir.join(LOG_FILE))?;
-            report(&format!("Reading {} moments", candidates.len()));
-            let base = format!("http://127.0.0.1:{port}/v1");
-            let answer = llm::chat_json(&llm::ChatRequest {
-                base_url: &base,
-                api_key: None,
-                model: "local",
-                system: SYSTEM,
-                user: &user,
-                // The local grammar can enforce the count; cloud schemas can't.
-                schema: &schema(Some(wanted)),
-                max_tokens: Some(2000),
-                temperature: Some(0.3),
-            });
-            task.check()?;
-            answer?
-        }
-        Some(cloud) => {
-            report(&format!("Asking {} about {} moments", cloud.label(), candidates.len()));
-            cancellable(task, move || cloud.ask(SYSTEM, &user, &schema(None)))??
-        }
-    };
+    let session = Session::open(app, task, &job.id, engine, &report)?;
+    report(&match session.cloud_label() {
+        Some(name) => format!("Asking {name} about {} moments", candidates.len()),
+        None => format!("Reading {} moments", candidates.len()),
+    });
+    // The local grammar can enforce the count; cloud schemas can't.
+    let answer = session.ask(SYSTEM, &user, &schema(Some(wanted)), &schema(None), 2000)?;
     let picks: Vec<Pick> = serde_json::from_value(answer["picks"].clone())
         .map_err(|e| format!("The AI's picks were incomplete: {e}"))?;
     let clips = apply(clips, &picks, wanted);
@@ -139,6 +104,69 @@ fn schema(max: Option<usize>) -> Value {
 }
 
 /// A cloud provider set up in Settings, with its key from the keychain.
+/// A model ready to answer questions: the local one, started here and
+/// stopped when the session is dropped (Cancel stops it too), or the cloud
+/// service set up in Settings.
+pub struct Session<'a> {
+    task: &'a Task,
+    cloud: Option<Cloud>,
+    /// The local server's API address, its process and its memory slot.
+    local: Option<(String, Server<'a>, crate::tasks::HeavySlot)>,
+}
+
+impl<'a> Session<'a> {
+    /// Starts the local model (downloading it the first time), or checks the
+    /// cloud settings so a missing key fails before any work.
+    pub fn open(app: &AppHandle, task: &'a Task, job_id: &str, engine: Engine, report: &dyn Fn(&str)) -> Result<Self, StepError> {
+        let settings = settings::load(app).unwrap_or_default();
+        if engine == Engine::Cloud {
+            return Ok(Self { task, cloud: Some(Cloud::from_settings(&settings)?), local: None });
+        }
+        let server = tools::find_binary("llama-server").ok_or_else(|| tools::missing("llama-server"))?;
+        let quality = crate::system::effective(&settings).local_ai;
+        let model = models::llm(app, task, job_id, &quality)?;
+        // Standard: the 2.5 GB model plus its 8k context, ~4 GB. High: the
+        // 18.6 GB model, mostly in the graphics card; ~12 GB of RAM.
+        let need = if quality == "high" { 12.0 } else { 4.0 };
+        let slot = crate::tasks::heavy(task, need, || report("Waiting for memory: another job is using it"))?;
+        report("Starting the AI model");
+        let log = jobs::job_dir(app, job_id)?.join(LOG_FILE);
+        let port = free_port()?;
+        let process = Server::start(task, &server, &model, port, &log, quality == "high")?;
+        wait_ready(task, port, &log)?;
+        Ok(Self { task, cloud: None, local: Some((format!("http://127.0.0.1:{port}/v1"), process, slot)) })
+    }
+
+    /// The cloud service's name; None for the local model.
+    pub fn cloud_label(&self) -> Option<String> {
+        self.cloud.as_ref().map(Cloud::label)
+    }
+
+    /// A JSON answer shaped by a schema: `local_schema` for the local model
+    /// (its grammar takes limits such as array lengths), `cloud_schema` for
+    /// cloud structured outputs, which don't.
+    pub fn ask(&self, system: &str, user: &str, local_schema: &Value, cloud_schema: &Value, max_tokens: u32) -> Result<Value, StepError> {
+        if let Some(cloud) = &self.cloud {
+            let (cloud, system, user, schema) = (cloud.clone(), system.to_string(), user.to_string(), cloud_schema.clone());
+            return Ok(cancellable(self.task, move || cloud.ask(&system, &user, &schema))??);
+        }
+        let (base, _, _) = self.local.as_ref().expect("a session is local or cloud");
+        let answer = llm::chat_json(&llm::ChatRequest {
+            base_url: base,
+            api_key: None,
+            model: "local",
+            system,
+            user,
+            schema: local_schema,
+            max_tokens: Some(max_tokens),
+            temperature: Some(0.3),
+        });
+        self.task.check()?;
+        Ok(answer?)
+    }
+}
+
+#[derive(Clone)]
 struct Cloud {
     provider: String,
     api_key: Option<String>,
@@ -352,7 +380,7 @@ fn clock(ms: u64) -> String {
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 
-fn free_port() -> Result<u16, String> {
+pub(crate) fn free_port() -> Result<u16, String> {
     TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
@@ -360,14 +388,14 @@ fn free_port() -> Result<u16, String> {
 }
 
 /// llama-server, held by the task while it runs; stopped when dropped.
-struct Server<'a> {
+pub(crate) struct Server<'a> {
     task: &'a Task,
 }
 
 impl<'a> Server<'a> {
     /// `fit`: let llama.cpp split a big model between the graphics card and
     /// RAM by itself, instead of putting every layer on the GPU.
-    fn start(task: &'a Task, bin: &Path, model: &Path, port: u16, log: &Path, fit: bool) -> Result<Self, StepError> {
+    pub(crate) fn start(task: &'a Task, bin: &Path, model: &Path, port: u16, log: &Path, fit: bool) -> Result<Self, StepError> {
         let log_file = File::create(log).map_err(|e| e.to_string())?;
         let err_file = log_file.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = tools::heavy_command(bin);
@@ -400,7 +428,7 @@ impl Drop for Server<'_> {
 }
 
 /// Wait until the model is loaded and the server answers.
-fn wait_ready(task: &Task, port: u16, log: &Path) -> Result<(), StepError> {
+pub(crate) fn wait_ready(task: &Task, port: u16, log: &Path) -> Result<(), StepError> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
@@ -551,6 +579,6 @@ mod live {
     }
 
     fn dirs_model() -> std::path::PathBuf {
-        std::path::PathBuf::from(std::env::var("HOME").unwrap()).join("Library/Application Support/com.clipper.app/models").join(models::LLM_FILE)
+        std::path::PathBuf::from(std::env::var("HOME").unwrap()).join("Library/Application Support/com.cutstream.app/models").join(models::LLM_FILE)
     }
 }

@@ -17,6 +17,7 @@ mod settings;
 mod system;
 mod tasks;
 mod transcribe;
+mod translate;
 mod tools;
 
 use jobs::{Job, JobOptions, Source};
@@ -223,6 +224,37 @@ async fn edit_word(app: tauri::AppHandle, id: String, start: u64, text: String) 
         .map_err(|e| e.to_string())?
 }
 
+/// The translated caption lines of a job's clips, by clip id: only those
+/// still valid for its caption language (none when captions are as spoken).
+#[tauri::command]
+async fn get_translations(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<std::collections::BTreeMap<String, Vec<translate::Line>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let job = jobs::load(&app, &id)?;
+        let clips = scoring::load_clips(&app, &id)?;
+        let words = transcribe::collapse_repeats(transcribe::load(&app, &id)?.words);
+        Ok(translate::for_review(&app, &job, &clips, &words))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Fix one translated caption line; returns the clip's lines.
+#[tauri::command]
+async fn edit_translation(app: tauri::AppHandle, id: String, clip_id: String, index: usize, text: String) -> Result<Vec<translate::Line>, String> {
+    tauri::async_runtime::spawn_blocking(move || translate::edit(&app, &id, &clip_id, index, &text))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The language a job's captions are in ("auto" = as spoken).
+#[tauri::command]
+fn set_caption_language(app: tauri::AppHandle, id: String, language: String) -> Result<Job, String> {
+    jobs::set_caption_language(&app, &id, &language)
+}
+
 /// The stream's loudness (dB every 0.5 s), for the trim timeline.
 #[tauri::command]
 async fn get_loudness(app: tauri::AppHandle, id: String) -> Result<Vec<f32>, String> {
@@ -348,6 +380,9 @@ pub fn run() {
             check_tools,
             caption_fonts,
             caption_font,
+            get_translations,
+            edit_translation,
+            set_caption_language,
             get_settings,
             save_settings,
             set_api_key,

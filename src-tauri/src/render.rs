@@ -24,7 +24,7 @@ use crate::jobs::{self, Job, JobProgress, Source, Stage};
 use crate::scoring::{self, Clip};
 use crate::tasks::{self, StepError, Task};
 use crate::layout::{self, Layout};
-use crate::{captions, cta, settings, tools, transcribe};
+use crate::{captions, cta, settings, tools, transcribe, translate};
 
 /// Extra video downloaded on each side of a clip (sections start on a
 /// keyframe, and the user may want to nudge edges later).
@@ -61,6 +61,25 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     }
     let font_file = crate::fonts::render_file(&style.font, style.bold);
 
+    // Captions in another language: translate the clips about to render
+    // (those not translated yet, or whose words changed).
+    if let Some(lang) = translate::target(job) {
+        let these: Vec<&Clip> = kept.iter().map(|&i| &clips[i]).collect();
+        let report = |detail: &str| {
+            let mut p = JobProgress::new(&job.id, Stage::Render);
+            p.detail = Some(detail.into());
+            p.emit(app);
+        };
+        translate::ensure(app, task, job, &these, &words, &report).map_err(|e| match e {
+            StepError::Failed(m) => StepError::Failed(format!(
+                "Couldn't translate the captions into {}: {m} To render them as spoken, set the caption language to Same as the video in Look.",
+                translate::language_name(&lang)
+            )),
+            cancelled => cancelled,
+        })?;
+    }
+    let translations = translate::load(app, &job.id);
+
     // Files are numbered by position among all kept clips, so rendering
     // one clip doesn't renumber it.
     let all_kept: Vec<String> = clips.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
@@ -69,7 +88,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let todo: Vec<(usize, String, String)> = kept
         .iter()
         .filter_map(|&i| {
-            let ass = clip_ass(&words, &clips[i], &layout, &style, job);
+            let ass = clip_ass(&words, &translations, &clips[i], &layout, &style, job);
             let key = render_key(&clips[i], &layout, &ass);
             (!is_current(&clips[i], &key)).then_some((i, ass, key))
         })
@@ -203,8 +222,16 @@ fn keep_section(downloaded: PathBuf, dir: &Path, from: u64, to: u64) -> Result<P
 }
 
 /// Captions plus call to action for one clip.
-fn clip_ass(words: &[transcribe::Word], clip: &Clip, layout: &Layout, style: &captions::CaptionStyle, job: &Job) -> String {
-    captions::build(words, clip.start, clip.end, style)
+fn clip_ass(
+    words: &[transcribe::Word],
+    translations: &translate::Translations,
+    clip: &Clip,
+    layout: &Layout,
+    style: &captions::CaptionStyle,
+    job: &Job,
+) -> String {
+    let words = translate::caption_words(job, translations, clip, words);
+    captions::build(&words, clip.start, clip.end, style)
         + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref())
 }
 
@@ -222,10 +249,11 @@ pub fn outdated(app: &AppHandle, id: &str, clips: &[Clip]) -> Result<Vec<String>
     let style = settings.caption_style.clone().sanitized();
     let layout = jobs::layout_for(app, &job);
     let words = transcribe::collapse_repeats(transcribe::load(app, id)?.words);
+    let translations = translate::load(app, id);
     Ok(clips
         .iter()
         .filter(|c| c.keep)
-        .filter(|c| !is_current(c, &render_key(c, &layout, &clip_ass(&words, c, &layout, &style, &job))))
+        .filter(|c| !is_current(c, &render_key(c, &layout, &clip_ass(&words, &translations, c, &layout, &style, &job))))
         .map(|c| c.id.clone())
         .collect())
 }

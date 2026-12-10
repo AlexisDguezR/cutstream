@@ -90,11 +90,17 @@ src-tauri/           Rust backend (Tauri 2)
 - [x] Render: 9:16 (blurred background or center crop) + word-by-word burned-in captions
 - [x] Layouts: blur, center, stacked facecam, floating cam (circle or rounded square, border, shadow), saved per channel
 - [x] Call to action ("Sígueme en Twitch · @handle"): end card, first seconds or whole clip
-- [x] Caption styles (font, size, colors, highlight, outline, position, words at a time)
-- [ ] Caption editing (click a word to fix it)
-- [ ] Caption translation
-- [ ] Bundle the tools inside the app (no Homebrew needed), with yt-dlp self-updates
-- [ ] Windows build
+- [x] Caption styles (font, size, colors, highlight, outline, position, words at a time), with a Box highlight behind the spoken word
+- [x] Any Google font for captions, downloaded on first use
+- [x] Caption editing (click a word to fix it, or fix it in every stream)
+- [x] Caption translation (local AI or your cloud AI; every line can be fixed)
+- [x] Bundle the tools inside the app (no Homebrew needed)
+- [x] Windows build (installer cross-compiled from a Mac)
+- [ ] Test the Windows installer on a real PC
+- [ ] yt-dlp self-updates (sites change and break old versions)
+- [ ] Sign and notarize the app (no security warnings for testers)
+- [ ] Licenses screen (FFmpeg is GPL; Google fonts are OFL/Apache)
+- [ ] GPU builds of whisper.cpp and llama.cpp for Windows (CUDA/Vulkan)
 
 ## A note on content
 

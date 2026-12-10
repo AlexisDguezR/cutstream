@@ -1,7 +1,7 @@
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, Clip, cloudName, Job, Transcript, Word } from "../lib/api";
+import { api, Clip, cloudName, Job, LANGUAGES, Transcript, TranslationLine, Word } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmIfBusy } from "../lib/busy";
 import LayoutEditor from "./LayoutEditor";
@@ -33,6 +33,15 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   // Kept clips that a render would make or remake.
   const [outdated, setOutdated] = useState<string[] | null>(null);
   const [lookVersion, setLookVersion] = useState(0);
+  // Translated caption lines by clip id, when captions are in another language.
+  const [translations, setTranslations] = useState<Record<string, TranslationLine[]>>({});
+  const [captionLang, setCaptionLang] = useState(job.options.subtitleLanguage);
+  useEffect(() => setCaptionLang(job.options.subtitleLanguage), [job.options.subtitleLanguage]);
+  // Reloaded when a render (which translates) finishes or the language changes.
+  useEffect(() => {
+    if (job.status !== "review") return;
+    api.getTranslations(job.id).then(setTranslations).catch(() => setTranslations({}));
+  }, [job.id, job.status, captionLang, transcript]);
 
   useEffect(() => {
     api
@@ -119,6 +128,20 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
   // The AI button uses the AI chosen in Settings (cloud mode, or local).
   const [aiIsCloud, setAiIsCloud] = useState(false);
+  // The cloud service's name; null for the local model.
+  const [aiName, setAiName] = useState<string | null>(null);
+
+  async function changeCaptionLanguage(language: string) {
+    const before = captionLang;
+    setCaptionLang(language);
+    try {
+      await api.setCaptionLanguage(job.id, language);
+      setLookVersion((v) => v + 1);
+    } catch (e) {
+      setCaptionLang(before);
+      onError(String(e));
+    }
+  }
   const [aiLabel, setAiLabel] = useState({
     text: "Pick with local AI",
     hint: "Free and private: a model on this computer picks and titles the best moments. Downloads 2.5 GB the first time.",
@@ -130,6 +153,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
         setAiIsCloud(s.pickMode === "cloud");
         if (s.pickMode === "cloud") {
           const name = cloudName(s);
+          setAiName(name);
           setAiLabel({ text: `Pick with ${name}`, hint: `Sends the moments' text to ${name} with your key.` });
         }
       })
@@ -220,6 +244,23 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
       {/* Kept mounted when hidden, so a pending layout save is never lost. */}
       <div hidden={tab !== "look"}>
+        <section className="card caption-language">
+          <label>
+            Caption language
+            <select value={captionLang} onChange={(e) => changeCaptionLanguage(e.target.value)}>
+              {LANGUAGES.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.id === "auto" && job.language ? `As spoken (${languageLabel(job.language)})` : l.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="hint">
+            {translating(job, captionLang)
+              ? `Captions are translated when you render, by ${aiName ?? "the free local AI on this computer (downloads 2.5 GB once)"}. Fix any line in the clip's details.`
+              : "Captions show what was said."}
+          </span>
+        </section>
         {clips.length > 0 && (
           <LayoutEditor
             job={job}
@@ -305,6 +346,12 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
               loadingAudio={loadingAudio}
               position={position}
               stale={!!outdated?.includes(clip.id)}
+              translateTo={translating(job, captionLang) ? captionLang : null}
+              translation={translations[clip.id] ?? null}
+              onTranslation={(lines) => {
+                setTranslations((t) => ({ ...t, [clip.id]: lines }));
+                setLookVersion((v) => v + 1);
+              }}
               onPlay={() => togglePlay(clip)}
               onEdit={(patch) => edit(clip.id, patch)}
               onTrim={(s, e) => trim(clip, s, e)}
@@ -343,6 +390,15 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   );
 }
 
+function languageLabel(code: string): string {
+  return LANGUAGES.find((l) => l.id === code)?.label ?? code;
+}
+
+/** Captions are translated: a language other than the spoken one is set. */
+function translating(job: Job, lang: string): boolean {
+  return lang !== "auto" && lang !== "" && lang !== job.language;
+}
+
 interface DetailProps {
   job: Job;
   clip: Clip;
@@ -353,6 +409,11 @@ interface DetailProps {
   loadingAudio: boolean;
   position: number;
   stale: boolean;
+  /** The language captions are translated into, or null. */
+  translateTo: string | null;
+  /** The clip's translated lines, once made. */
+  translation: TranslationLine[] | null;
+  onTranslation: (lines: TranslationLine[]) => void;
   onPlay: () => void;
   onEdit: (patch: Partial<Clip>) => void;
   onTrim: (start: number, end: number) => void;
@@ -368,6 +429,18 @@ function ClipDetail(p: DetailProps) {
   const [frameFailed, setFrameFailed] = useState(false);
   // The word being fixed: its start (which identifies it) and the draft.
   const [fixing, setFixing] = useState<{ start: number; original: string; text: string } | null>(null);
+  // The translated line being fixed: its index and the draft.
+  const [fixingLine, setFixingLine] = useState<{ index: number; text: string } | null>(null);
+
+  async function saveLine() {
+    if (!fixingLine) return;
+    try {
+      p.onTranslation(await api.editTranslation(job.id, clip.id, fixingLine.index, fixingLine.text));
+    } catch (e) {
+      p.onError(String(e));
+    }
+    setFixingLine(null);
+  }
 
   // A frame of the moment (cached; the same times the layout editor uses).
   useEffect(() => {
@@ -507,6 +580,41 @@ function ClipDetail(p: DetailProps) {
         </div>
       )}
       {!fixing && p.words.length > 0 && <span className="hint">Click a word to fix it.</span>}
+
+      {p.translateTo && (
+        <div className="translation">
+          <span className="field-label">{languageLabel(p.translateTo)} captions</span>
+          {p.translation ? (
+            <ol className="translation-lines">
+              {p.translation.map((l, i) => (
+                <li key={`${l.start}-${i}`} title={l.source}>
+                  {fixingLine?.index === i ? (
+                    <input
+                      autoFocus
+                      value={fixingLine.text}
+                      onChange={(e) => setFixingLine({ index: i, text: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveLine();
+                        if (e.key === "Escape") setFixingLine(null);
+                      }}
+                      aria-label={`Fix the translation of "${l.source}"`}
+                    />
+                  ) : (
+                    <button className={`line ${l.text ? "" : "removed"}`} onClick={() => setFixingLine({ index: i, text: l.text })}>
+                      {l.text || "(no caption)"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <span className="hint">Translated when you render this clip.</span>
+          )}
+          {p.translation && !fixingLine && (
+            <span className="hint">Click a line to fix it; hover to see what was said. Empty removes it.</span>
+          )}
+        </div>
+      )}
 
       {(rendered || (clip.keep && p.stale)) && (
         <div className="rendered">
