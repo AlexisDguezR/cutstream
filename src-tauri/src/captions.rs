@@ -141,6 +141,7 @@ fn style_line(style: &CaptionStyle) -> String {
 /// ASS captions for the words spoken in `start..end` (ms on the source's
 /// clock); event times are relative to `start`.
 pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> String {
+    let words = split_fixed(words);
     let words: Vec<&Word> = words.iter().filter(|w| w.start >= start && w.start < end).collect();
     let chunks = chunk(&words, style.max_words as usize, style.max_chars());
     let duration = end - start;
@@ -278,6 +279,31 @@ fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) 
     )
 }
 
+/// A word the user fixed into several ("dela" → "de la", or words added
+/// after it) becomes separate words again, so each is highlighted on its
+/// own: they share its time, up to the next word, by length.
+fn split_fixed(words: &[Word]) -> Vec<Word> {
+    let mut out = Vec::with_capacity(words.len());
+    for (i, w) in words.iter().enumerate() {
+        let parts: Vec<&str> = w.text.split_whitespace().collect();
+        if parts.len() < 2 {
+            out.push(w.clone());
+            continue;
+        }
+        let until = words.get(i + 1).map_or(w.end, |n| n.start.max(w.end)).max(w.start + 1);
+        let total: usize = parts.iter().map(|p| p.chars().count()).sum::<usize>().max(1);
+        let span = (until - w.start) as f64;
+        let mut at = 0usize;
+        for p in &parts {
+            let from = w.start + (span * at as f64 / total as f64) as u64;
+            at += p.chars().count();
+            let to = w.start + (span * at as f64 / total as f64) as u64;
+            out.push(Word { start: from, end: to.min(until), text: p.to_string() });
+        }
+    }
+    out
+}
+
 /// Group words into short chunks: break on length, pauses and punctuation.
 fn chunk<'a>(words: &[&'a Word], max_words: usize, max_chars: usize) -> Vec<Vec<&'a Word>> {
     let mut chunks: Vec<Vec<&Word>> = Vec::new();
@@ -318,6 +344,21 @@ mod tests {
 
     fn w(start: u64, end: u64, text: &str) -> Word {
         Word { start, end, text: text.into() }
+    }
+
+    #[test]
+    fn splits_words_fixed_into_several() {
+        let words = [w(1000, 1200, "dela"), w(1300, 1500, "partida")];
+        let mut fixed = words.clone();
+        fixed[0].text = "de la".into();
+        let out = split_fixed(&fixed);
+        let texts: Vec<&str> = out.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["de", "la", "partida"]);
+        // "de la" shares 1000..1300 (up to the next word) by length.
+        assert_eq!((out[0].start, out[1].start, out[1].end), (1000, 1150, 1300));
+        // Each gets its own highlighted event.
+        let ass = build(&fixed, 0, 5000, &CaptionStyle::default());
+        assert!(events(&ass).len() >= 3, "{ass}");
     }
 
     fn events(ass: &str) -> Vec<&str> {
