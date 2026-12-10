@@ -45,7 +45,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         .filter(|&i| clips[i].keep && only.is_none_or(|ids| ids.contains(&clips[i].id)))
         .collect();
     if kept.is_empty() {
-        return Err("Select at least one clip to render.".into());
+        return Err(tr!("Select at least one clip to render.", "Elige al menos un clip para renderizar.").into());
     }
     let ffmpeg = tools::find_ffmpeg_with_captions()
         .ok_or_else(tools::no_captions)?;
@@ -70,8 +70,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     }
     let font_file = crate::fonts::render_file(&style.font, style.bold);
     if !crate::fonts::is_system(&style.font) && font_file.is_none() {
-        note = Some(format!(
+        note = Some(tr!(
             "{} couldn't be downloaded, so these captions use {}. Check the internet connection and render again.",
+            "No se pudo descargar {}, así que estos subtítulos usan {}. Revisa la conexión a internet y vuelve a renderizar.",
             style.font,
             crate::fonts::FALLBACK
         ));
@@ -87,9 +88,10 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             p.emit(app);
         };
         translate::ensure(app, task, job, &these, &words, &report).map_err(|e| match e {
-            StepError::Failed(m) => StepError::Failed(format!(
+            StepError::Failed(m) => StepError::Failed(tr!(
                 "Couldn't translate the captions into {}: {m} To render them as spoken, set the caption language to Same as the video in Look.",
-                translate::language_name(&lang)
+                "No se pudieron traducir los subtítulos al {}: {m} Para renderizarlos como se dijeron, elige Igual que el video como idioma de subtítulos en Estilo.",
+                translate::display_name(&lang)
             )),
             cancelled => cancelled,
         })?;
@@ -118,7 +120,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let report = |frac: f64, detail: &str| {
             let mut p = JobProgress::new(&job.id, Stage::Render);
             p.percent = Some(((n as f64 + frac) / total as f64 * 100.0).min(100.0));
-            p.detail = Some(format!("Clip {} of {total} · {detail}", n + 1));
+            p.detail = Some(tr!("Clip {} of {total} · {detail}", "Clip {} de {total} · {detail}", n + 1));
             p.clip_id = Some(clip.id.clone());
             p.emit(app);
         };
@@ -130,7 +132,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let fonts_dir = work.join("fonts");
         fs::create_dir_all(&fonts_dir).map_err(|e| e.to_string())?;
         if let Some(f) = &font_file {
-            fs::copy(f, fonts_dir.join("caption.ttf")).map_err(|e| format!("Could not copy the caption font: {e}"))?;
+            fs::copy(f, fonts_dir.join("caption.ttf")).map_err(|e| tr!("Could not copy the caption font: {e}", "No se pudo copiar la fuente de los subtítulos: {e}"))?;
         }
         let overlays = layout::prepare(&layout, &work)?;
 
@@ -145,21 +147,21 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
                 None => {
                     // yt-dlp first asks the site for the video's address
                     // (several seconds), then the piece arrives.
-                    report(0.0, "finding the video");
+                    report(0.0, &tr!("finding the video", "buscando el video"));
                     let from = clip.start.saturating_sub(MARGIN_MS);
                     let to = clip.end + MARGIN_MS;
-                    let progress = |f: f64| report(f * DOWNLOAD_SHARE, &format!("downloading video · {}%", (f * 100.0).round()));
+                    let progress = |f: f64| report(f * DOWNLOAD_SHARE, &tr!("downloading video · {}%", "descargando video · {}%", (f * 100.0).round()));
                     let path = keep_section(download_section(task, url, from, to, &work, &progress)?, &sections, from, to)?;
                     encode_from = DOWNLOAD_SHARE;
                     (path, clip.start - from)
                 }
             },
-            (Source::File { .. }, None) => return Err("The source video is missing.".into()),
+            (Source::File { .. }, None) => return Err(tr!("The source video is missing.", "Falta el video de origen.").into()),
         };
 
         // 2. Vertical video with captions, one heavy step at a time.
-        let _heavy = tasks::heavy(task, 1.0, || report(encode_from, "waiting for memory: another job is using it"))?;
-        report(encode_from, "rendering");
+        let _heavy = tasks::heavy(task, 1.0, || report(encode_from, &tr!("waiting for memory: another job is using it", "esperando memoria: otro trabajo la está usando")))?;
+        report(encode_from, &tr!("rendering", "renderizando"));
         let name = format!("{:02} - {}.mp4", number(&clip.id), safe_name(&clip.title, 70));
         let output = out_dir.join(&name);
         let tmp = work.join("output.mp4");
@@ -202,12 +204,12 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             result = tasks::run(task, cmd, "ffmpeg", |line| {
                 if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<u64>().ok()) {
                     let done = (us as f64 / 1000.0 / total_ms as f64).min(1.0);
-                    report(encode_from + (ENCODE_END - encode_from) * done, "rendering");
+                    report(encode_from + (ENCODE_END - encode_from) * done, &tr!("rendering", "renderizando"));
                 } else if !line.contains('=') {
                     last_error = Some(line.to_string());
                 }
             })
-            .map_err(|e| e.with_detail(last_error.map(|l| format!("Could not render \"{}\": {l}", clip.title))));
+            .map_err(|e| e.with_detail(last_error.map(|l| tr!("Could not render \"{}\": {l}", "No se pudo renderizar \"{}\": {l}", clip.title))));
             match &result {
                 Ok(()) | Err(StepError::Cancelled) => break,
                 Err(StepError::Failed(_)) => {}
@@ -215,8 +217,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         }
         result?;
         // ffmpeg is done; saving the file takes the rest of the clip's bar.
-        report(ENCODE_END, "saving");
-        fs::copy(&tmp, &output).map_err(|e| format!("Could not save the clip: {e}"))?;
+        report(ENCODE_END, &tr!("saving", "guardando"));
+        fs::copy(&tmp, &output).map_err(|e| tr!("Could not save the clip: {e}", "No se pudo guardar el clip: {e}"))?;
         // A new title or number gives a new name: remove the old file.
         if let Some(old) = clip.output.as_deref().map(PathBuf::from).filter(|o| *o != output) {
             let _ = fs::remove_file(old);
@@ -226,7 +228,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         clips[i].output = Some(output.to_string_lossy().into_owned());
         clips[i].rendered_key = Some(key);
         scoring::save_clips(app, &job.id, &clips)?;
-        report(1.0, "done");
+        report(1.0, &tr!("done", "listo"));
     }
     let _ = fs::remove_dir_all(&work_root);
     Ok(note)
@@ -254,7 +256,7 @@ fn keep_section(downloaded: PathBuf, dir: &Path, from: u64, to: u64) -> Result<P
     let path = dir.join(format!("{from}-{to}.mp4"));
     fs::rename(&downloaded, &path)
         .or_else(|_| fs::copy(&downloaded, &path).map(|_| ()))
-        .map_err(|e| format!("Could not keep the clip's video: {e}"))?;
+        .map_err(|e| tr!("Could not keep the clip's video: {e}", "No se pudo conservar el video del clip: {e}"))?;
     Ok(path)
 }
 
@@ -332,13 +334,13 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
                     let _ = fs::remove_dir_all(&work);
                     let why = match e {
                         StepError::Failed(m) => m,
-                        StepError::Cancelled => "cancelled".into(),
+                        StepError::Cancelled => tr!("cancelled", "cancelado"),
                     };
-                    return Err(format!("Could not get a frame of the video: {why}"));
+                    return Err(tr!("Could not get a frame of the video: {why}", "No se pudo obtener un cuadro del video: {why}"));
                 }
             }
         }
-        (Source::File { .. }, None) => return Err("The source video is missing.".into()),
+        (Source::File { .. }, None) => return Err(tr!("The source video is missing.", "Falta el video de origen.").into()),
     };
     let tmp = dir.join(format!("{at_ms}.tmp.jpg"));
     let result = tools::command(&ffmpeg)
@@ -349,11 +351,11 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
         .arg(&tmp)
         .output();
     let _ = fs::remove_dir_all(&work);
-    let result = result.map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+    let result = result.map_err(|e| tr!("Could not start FFmpeg: {e}", "No se pudo iniciar FFmpeg: {e}"))?;
     if !result.status.success() || !tmp.is_file() {
         let _ = fs::remove_file(&tmp);
         let msg = String::from_utf8_lossy(&result.stderr);
-        return Err(format!("Could not get a frame: {}", msg.lines().last().unwrap_or("unknown error")));
+        return Err(tr!("Could not get a frame: {}", "No se pudo obtener un cuadro: {}", msg.lines().last().unwrap_or("unknown error")));
     }
     fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
     Ok(out.to_string_lossy().into_owned())
@@ -369,7 +371,7 @@ fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path, pro
         Err(StepError::Failed(_)) if crate::ytdlp::update_after_failure() => {
             download_section_once(task, url, from, to, work, progress)
         }
-        Err(StepError::Failed(msg)) if msg.starts_with(SITE_REFUSED) => {
+        Err(StepError::Failed(msg)) if msg.starts_with(&site_refused()) => {
             for _ in 0..30 {
                 task.check()?;
                 std::thread::sleep(std::time::Duration::from_millis(100));
@@ -381,7 +383,9 @@ fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path, pro
 }
 
 /// Start of the message for a download the video site refused.
-const SITE_REFUSED: &str = "The video site refused to send this part of the video";
+fn site_refused() -> String {
+    tr!("The video site refused to send this part of the video", "El sitio de video se negó a enviar esta parte del video")
+}
 
 /// The HTTP status in an ffmpeg error: its own line ("HTTP error 403
 /// Forbidden", "Server returned 403 Forbidden") or its exit code, which on
@@ -418,14 +422,18 @@ fn http_status(line: &str) -> Option<u16> {
 /// What to tell the user when the video site answers `status`.
 fn refused_message(status: u16) -> String {
     let why = match status {
-        403 => "it answered \"forbidden\" (HTTP 403). The stream links it gives expire, and sites sometimes block downloads for a while.",
-        429 => "it says there were too many requests (HTTP 429).",
-        500..=599 => "it had a problem on its side (HTTP {status}).",
-        _ => "it answered with HTTP {status}.",
-    }
-    .replace("{status}", &status.to_string());
-    format!(
-        "{SITE_REFUSED}: {why} Try again in a few minutes. If it keeps happening, check for a yt-dlp update in Settings → Tools, or check that the VOD is still public."
+        403 => tr!(
+            "it answered \"forbidden\" (HTTP 403). The stream links it gives expire, and sites sometimes block downloads for a while.",
+            "respondió \"prohibido\" (HTTP 403). Los enlaces del stream que da caducan, y a veces los sitios bloquean las descargas por un tiempo."
+        ),
+        429 => tr!("it says there were too many requests (HTTP 429).", "dice que hubo demasiadas solicitudes (HTTP 429)."),
+        500..=599 => tr!("it had a problem on its side (HTTP {status}).", "tuvo un problema de su lado (HTTP {status})."),
+        _ => tr!("it answered with HTTP {status}.", "respondió con HTTP {status}."),
+    };
+    tr!(
+        "{}: {why} Try again in a few minutes. If it keeps happening, check for a yt-dlp update in Settings → Tools, or check that the VOD is still public.",
+        "{}: {why} Inténtalo de nuevo en unos minutos. Si sigue pasando, busca una actualización de yt-dlp en Ajustes → Herramientas, o revisa que el VOD siga siendo público.",
+        site_refused()
     )
 }
 
@@ -485,7 +493,7 @@ fn output_dir(app: &AppHandle, settings: &settings::Settings, job: &Job) -> Resu
     };
     let title = job.title.as_deref().unwrap_or("Clips");
     let dir = base.join(safe_name(title, 60));
-    fs::create_dir_all(&dir).map_err(|e| format!("Could not create the output folder: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| tr!("Could not create the output folder: {e}", "No se pudo crear la carpeta de salida: {e}"))?;
     Ok(dir)
 }
 
@@ -539,7 +547,7 @@ mod tests {
         assert_eq!(http_status("ffmpeg exited with code 2812791304"), Some(500));
         assert_eq!(http_status("ffmpeg exited with code 1"), None);
         assert_eq!(http_status("frame= 418 fps= 69 time=00:00:02.19"), None);
-        assert!(refused_message(403).starts_with(SITE_REFUSED));
+        assert!(refused_message(403).starts_with(&site_refused()));
     }
 
     #[test]

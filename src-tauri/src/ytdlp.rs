@@ -117,9 +117,9 @@ pub enum Outcome {
 impl Outcome {
     pub fn message(&self) -> String {
         match self {
-            Outcome::UpToDate(v) => format!("yt-dlp is up to date ({v})."),
-            Outcome::Updated(v) => format!("yt-dlp updated to {v}."),
-            Outcome::Skipped => "yt-dlp was checked recently.".into(),
+            Outcome::UpToDate(v) => tr!("yt-dlp is up to date ({v}).", "yt-dlp está al día ({v})."),
+            Outcome::Updated(v) => tr!("yt-dlp updated to {v}.", "yt-dlp se actualizó a {v}."),
+            Outcome::Skipped => tr!("yt-dlp was checked recently.", "yt-dlp se revisó hace poco."),
         }
     }
 }
@@ -145,7 +145,7 @@ fn latest(client: &reqwest::blocking::Client) -> Result<String, String> {
         .send()
         .and_then(|r| r.error_for_status())
         .and_then(|r| r.json())
-        .map_err(|e| format!("Couldn't check for a new yt-dlp: {e}"))?;
+        .map_err(|e| tr!("Couldn't check for a new yt-dlp: {e}", "No se pudo buscar un yt-dlp nuevo: {e}"))?;
     Ok(r.tag_name)
 }
 
@@ -156,10 +156,10 @@ fn get_bytes(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>, S
         .get(url)
         .send()
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("Couldn't download yt-dlp: {e}"))?
+        .map_err(|e| tr!("Couldn't download yt-dlp: {e}", "No se pudo descargar yt-dlp: {e}"))?
         .take(MAX_BYTES)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("Couldn't download yt-dlp: {e}"))?;
+        .map_err(|e| tr!("Couldn't download yt-dlp: {e}", "No se pudo descargar yt-dlp: {e}"))?;
     Ok(bytes)
 }
 
@@ -180,10 +180,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn install(client: &reqwest::blocking::Client, dir: &Path, tag: &str) -> Result<(), String> {
     let base = format!("https://github.com/{REPO}/releases/download/{tag}");
     let sums = String::from_utf8(get_bytes(client, &format!("{base}/SHA2-256SUMS"))?).map_err(|e| e.to_string())?;
-    let want = expected_sum(&sums).ok_or("yt-dlp's checksums don't list this computer's file.")?;
+    let want = expected_sum(&sums).ok_or_else(|| tr!("yt-dlp's checksums don't list this computer's file.", "Las sumas de verificación de yt-dlp no incluyen el archivo de esta computadora."))?;
     let bytes = get_bytes(client, &format!("{base}/{ASSET}"))?;
     if sha256_hex(&bytes) != want {
-        return Err("The downloaded yt-dlp didn't match its checksum, so it wasn't used.".into());
+        return Err(tr!("The downloaded yt-dlp didn't match its checksum, so it wasn't used.", "El yt-dlp descargado no coincidió con su suma de verificación, así que no se usó."));
     }
     let new = dir.join("yt-dlp-new");
     remove(&new);
@@ -194,13 +194,13 @@ fn install(client: &reqwest::blocking::Client, dir: &Path, tag: &str) -> Result<
 
 /// Unpack the release into `new` and check that it runs.
 fn unpack(bytes: &[u8], new: &Path) -> Result<(), String> {
-    fs::create_dir_all(new).map_err(|e| format!("Couldn't save yt-dlp: {e}"))?;
+    fs::create_dir_all(new).map_err(|e| tr!("Couldn't save yt-dlp: {e}", "No se pudo guardar yt-dlp: {e}"))?;
     zip::ZipArchive::new(std::io::Cursor::new(bytes))
         .and_then(|mut z| z.extract(new))
-        .map_err(|e| format!("Couldn't unpack yt-dlp: {e}"))?;
+        .map_err(|e| tr!("Couldn't unpack yt-dlp: {e}", "No se pudo descomprimir yt-dlp: {e}"))?;
     let exe = new.join(exe_name());
     if PROGRAM != exe_name() {
-        fs::rename(new.join(PROGRAM), &exe).map_err(|e| format!("Couldn't unpack yt-dlp: {e}"))?;
+        fs::rename(new.join(PROGRAM), &exe).map_err(|e| tr!("Couldn't unpack yt-dlp: {e}", "No se pudo descomprimir yt-dlp: {e}"))?;
     }
     #[cfg(unix)]
     {
@@ -209,7 +209,7 @@ fn unpack(bytes: &[u8], new: &Path) -> Result<(), String> {
     }
     match version_of(&exe) {
         Some(_) => Ok(()),
-        None => Err("The new yt-dlp didn't start, so the current one stays.".into()),
+        None => Err(tr!("The new yt-dlp didn't start, so the current one stays.", "El yt-dlp nuevo no arrancó, así que se queda el actual.")),
     }
 }
 
@@ -220,11 +220,11 @@ fn replace(dir: &Path, new: &Path) -> Result<(), String> {
     let old = dir.join("yt-dlp-old");
     remove(&old);
     if current.exists() {
-        fs::rename(&current, &old).map_err(|e| format!("Couldn't replace yt-dlp (is it downloading something?): {e}"))?;
+        fs::rename(&current, &old).map_err(|e| tr!("Couldn't replace yt-dlp (is it downloading something?): {e}", "No se pudo reemplazar yt-dlp (¿está descargando algo?): {e}"))?;
     }
     if let Err(e) = fs::rename(new, &current) {
         let _ = fs::rename(&old, &current);
-        return Err(format!("Couldn't replace yt-dlp: {e}"));
+        return Err(tr!("Couldn't replace yt-dlp: {e}", "No se pudo reemplazar yt-dlp: {e}"));
     }
     remove(&old);
     Ok(())
@@ -233,7 +233,7 @@ fn replace(dir: &Path, new: &Path) -> Result<(), String> {
 /// Look for a newer yt-dlp and install it. Without `force`, only if the
 /// last check was more than `min_gap` ago.
 fn check(force: bool, min_gap: Duration) -> Result<Outcome, String> {
-    let dir = DIR.get().ok_or("The tools folder isn't set up.")?;
+    let dir = DIR.get().ok_or_else(|| tr!("The tools folder isn't set up.", "La carpeta de herramientas no está configurada."))?;
     let _one = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     if !force && now().saturating_sub(load_state().checked_at) < min_gap.as_secs() {
         return Ok(Outcome::Skipped);

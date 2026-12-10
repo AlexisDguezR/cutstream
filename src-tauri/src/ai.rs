@@ -59,16 +59,16 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<()
 
     let session = Session::open(app, task, &job.id, engine, &report)?;
     report(&match session.cloud_label() {
-        Some(name) => format!("Asking {name} about {} moments", candidates.len()),
-        None => format!("Reading {} moments", candidates.len()),
+        Some(name) => tr!("Asking {name} about {} moments", "Consultando a {name} sobre {} momentos", candidates.len()),
+        None => tr!("Reading {} moments", "Leyendo {} momentos", candidates.len()),
     });
     // The local grammar can enforce the count; cloud schemas can't.
     let answer = session.ask(SYSTEM, &user, &schema(Some(wanted)), &schema(None), 2000)?;
     let picks: Vec<Pick> = serde_json::from_value(answer["picks"].clone())
-        .map_err(|e| format!("The AI's picks were incomplete: {e}"))?;
+        .map_err(|e| tr!("The AI's picks were incomplete: {e}", "La selección de la IA llegó incompleta: {e}"))?;
     let clips = apply(clips, &picks, wanted);
     if !clips.iter().any(|c| c.ai_note.is_some()) {
-        return Err("The AI didn't pick any of the moments.".into());
+        return Err(tr!("The AI didn't pick any of the moments.", "La IA no eligió ninguno de los momentos.").into());
     }
     scoring::save_clips(app, &job.id, &clips)?;
     Ok(())
@@ -128,8 +128,8 @@ impl<'a> Session<'a> {
         // Standard: the 2.5 GB model plus its 8k context, ~4 GB. High: the
         // 18.6 GB model, mostly in the graphics card; ~12 GB of RAM.
         let need = if quality == "high" { 12.0 } else { 4.0 };
-        let slot = crate::tasks::heavy(task, need, || report("Waiting for memory: another job is using it"))?;
-        report("Starting the AI model");
+        let slot = crate::tasks::heavy(task, need, || report(&tr!("Waiting for memory: another job is using it", "Esperando memoria: otro trabajo la está usando")))?;
+        report(&tr!("Starting the AI model", "Iniciando el modelo de IA"));
         let log = jobs::job_dir(app, job_id)?.join(LOG_FILE);
         let port = free_port()?;
         let process = Server::start(task, &server, &model, port, &log, quality == "high")?;
@@ -180,27 +180,27 @@ impl Cloud {
         let api_key = settings::get_api_key(&provider)?.filter(|k| !k.trim().is_empty());
         match provider.as_str() {
             "anthropic" => {
-                let api_key = api_key.ok_or("Add your Claude API key in Settings → Clip picking, or switch to free picking.")?;
+                let api_key = api_key.ok_or_else(|| tr!("Add your Claude API key in Settings → Clip picking, or switch to free picking.", "Agrega tu clave de API de Claude en Ajustes → Selección de clips, o cambia a la selección gratuita."))?;
                 let model = Some(s.claude_model.trim()).filter(|m| !m.is_empty()).unwrap_or("claude-opus-5-5");
                 Ok(Self { provider, api_key: Some(api_key), model: model.into(), base_url: String::new() })
             }
             "openai" => {
                 let base_url = s.openai_base_url.trim().to_string();
                 if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
-                    return Err("Set the API address in Settings → Clip picking (for example https://api.openai.com/v1).".into());
+                    return Err(tr!("Set the API address in Settings → Clip picking (for example https://api.openai.com/v1).", "Escribe la dirección de la API en Ajustes → Selección de clips (por ejemplo https://api.openai.com/v1).").into());
                 }
                 let model = s.openai_model.trim().to_string();
                 if model.is_empty() {
-                    return Err("Set the model name in Settings → Clip picking (for example gpt-5-mini).".into());
+                    return Err(tr!("Set the model name in Settings → Clip picking (for example gpt-5-mini).", "Escribe el nombre del modelo en Ajustes → Selección de clips (por ejemplo gpt-5-mini).").into());
                 }
                 // Ollama and other local servers need no key.
                 let local = base_url.contains("://localhost") || base_url.contains("://127.0.0.1");
                 if api_key.is_none() && !local {
-                    return Err("Add the API key for this provider in Settings → Clip picking.".into());
+                    return Err(tr!("Add the API key for this provider in Settings → Clip picking.", "Agrega la clave de API de este proveedor en Ajustes → Selección de clips.").into());
                 }
                 Ok(Self { provider, api_key, model, base_url })
             }
-            other => Err(format!("Unknown AI provider \"{other}\". Pick one in Settings.")),
+            other => Err(tr!("Unknown AI provider \"{other}\". Pick one in Settings.", "Proveedor de IA desconocido \"{other}\". Elige uno en Ajustes.")),
         }
     }
 
@@ -259,7 +259,7 @@ pub fn test_cloud(app: &AppHandle) -> Result<String, String> {
     if answer["ok"] == true {
         Ok(format!("Connected: {} answered.", cloud.model))
     } else {
-        Err(format!("The AI answered, but not as expected: {answer}"))
+        Err(tr!("The AI answered, but not as expected: {answer}", "La IA respondió, pero no como se esperaba: {answer}"))
     }
 }
 
@@ -275,7 +275,7 @@ fn cancellable<T: Send + 'static>(task: &Task, f: impl FnOnce() -> T + Send + 's
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(v) => return Ok(v),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("The AI request stopped unexpectedly.".into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(tr!("The AI request stopped unexpectedly.", "La solicitud a la IA se detuvo inesperadamente.").into()),
         }
     }
 }
@@ -384,7 +384,7 @@ pub(crate) fn free_port() -> Result<u16, String> {
     TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
-        .map_err(|e| format!("No free local port for the AI model: {e}"))
+        .map_err(|e| tr!("No free local port for the AI model: {e}", "No hay un puerto local libre para el modelo de IA: {e}"))
 }
 
 /// llama-server, held by the task while it runs; stopped when dropped.
@@ -413,7 +413,7 @@ impl<'a> Server<'a> {
             .stdout(log_file)
             .stderr(err_file)
             .spawn()
-            .map_err(|e| format!("Could not start llama.cpp: {e}"))?;
+            .map_err(|e| tr!("Could not start llama.cpp: {e}", "No se pudo iniciar llama.cpp: {e}"))?;
         tools::contain(&child);
         task.hold(child);
         Ok(Self { task })
@@ -441,7 +441,7 @@ pub(crate) fn wait_ready(task: &Task, port: u16, log: &Path) -> Result<(), StepE
         if task.held_exited() {
             let tail = fs::read_to_string(log).unwrap_or_default();
             let last = tail.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no output");
-            return Err(format!("The AI model stopped while loading: {last}").into());
+            return Err(tr!("The AI model stopped while loading: {last}", "El modelo de IA se detuvo mientras cargaba: {last}").into());
         }
         if client
             .get(format!("http://127.0.0.1:{port}/health"))
@@ -451,7 +451,7 @@ pub(crate) fn wait_ready(task: &Task, port: u16, log: &Path) -> Result<(), StepE
             return Ok(());
         }
         if started.elapsed() > Duration::from_secs(180) {
-            return Err("The AI model took too long to load.".into());
+            return Err(tr!("The AI model took too long to load.", "El modelo de IA tardó demasiado en cargar.").into());
         }
         std::thread::sleep(Duration::from_millis(300));
     }

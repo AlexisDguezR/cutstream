@@ -32,7 +32,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     match download(app, task, job) {
         Err(StepError::Failed(msg)) => {
             let mut p = JobProgress::new(&job.id, Stage::Download);
-            p.detail = Some("Download failed; checking for a newer yt-dlp".into());
+            p.detail = Some(tr!("Download failed; checking for a newer yt-dlp", "La descarga falló; buscando un yt-dlp más nuevo"));
             p.emit(app);
             if crate::ytdlp::update_after_failure() {
                 remove_partial(&jobs::job_dir(app, &job.id)?);
@@ -47,7 +47,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
 
 fn download(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError> {
     let Source::Url { url } = job.source.clone() else {
-        return Err("This job has no link to download.".into());
+        return Err(tr!("This job has no link to download.", "Este trabajo no tiene un enlace para descargar.").into());
     };
     let ytdlp = tools::find_binary("yt-dlp")
         .ok_or_else(|| tools::missing("yt-dlp"))?;
@@ -58,7 +58,10 @@ fn download(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError
         Err((e, Some(msg))) if msg.contains(NEEDS_FFMPEG) => {
             remove_partial(&dir);
             let mut p = JobProgress::new(&job.id, Stage::Download);
-            p.detail = Some("This stream reconnected midway; downloading it the slower, sturdier way".into());
+            p.detail = Some(tr!(
+            "This stream reconnected midway; downloading it the slower, sturdier way",
+            "Este stream se reconectó a la mitad; se descarga de la forma más lenta y segura"
+        ));
             p.emit(app);
             drop(e);
             attempt(app, task, job, &ytdlp, &dir, &url, true).map_err(|(e, msg)| e.with_detail(msg))?
@@ -165,7 +168,7 @@ fn attempt(
     }
     match file.filter(|f| Path::new(f).is_file()) {
         Some(f) => Ok(f),
-        None => Err(("yt-dlp finished but the downloaded file is missing.".into(), None)),
+        None => Err((tr!("yt-dlp finished but the downloaded file is missing.", "yt-dlp terminó, pero falta el archivo descargado.").into(), None)),
     }
 }
 
@@ -205,7 +208,10 @@ fn watch_growth(
         let mut p = JobProgress::new(job_id, Stage::Download);
         p.downloaded_bytes = Some(size);
         p.speed = Some(speed);
-        p.detail = Some("This stream reconnected midway; downloading it the slower, sturdier way".into());
+        p.detail = Some(tr!(
+            "This stream reconnected midway; downloading it the slower, sturdier way",
+            "Este stream se reconectó a la mitad; se descarga de la forma más lenta y segura"
+        ));
         if total > 0 {
             p.total_bytes = Some(total);
             // An estimate: never claim done before yt-dlp says so.

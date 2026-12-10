@@ -339,6 +339,8 @@ export const api = {
   noticesFile: () => invoke<string>("notices_file"),
   /** The log file, for bug reports. */
   logFile: () => invoke<string>("log_file"),
+  /** The UI's language, for messages from the backend. */
+  setUiLanguage: (lang: "en" | "es") => invoke<void>("set_ui_language", { lang }),
   captionFonts: () => invoke<FontInfo[]>("caption_fonts"),
   /** Downloads a Google font the first time. */
   captionFont: (family: string, bold: boolean) => invoke<FontInfo>("caption_font", { family, bold }),

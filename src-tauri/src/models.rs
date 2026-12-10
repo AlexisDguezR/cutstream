@@ -30,7 +30,7 @@ fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// Path of the whisper model, downloading it first if needed.
 pub fn whisper(app: &AppHandle, task: &Task, job_id: &str, name: &str) -> Result<PathBuf, StepError> {
     if !WHISPER_MODELS.contains(&name) {
-        return Err(format!("Unknown speech model \"{name}\". Pick one in Settings.").into());
+        return Err(tr!("Unknown speech model \"{name}\". Pick one in Settings.", "Modelo de voz desconocido \"{name}\". Elige uno en Ajustes.").into());
     }
     let file = format!("ggml-{name}.bin");
     ensure(app, task, job_id, &file, &format!("{WHISPER_URL}/{file}"))
@@ -126,7 +126,7 @@ pub fn whisper_cuda(app: &AppHandle, task: &Task, job_id: &str) -> Result<Option
         job_id,
         URL,
         &zip_part,
-        Some("Downloading NVIDIA GPU support for transcription"),
+        Some(&tr!("Downloading NVIDIA GPU support for transcription", "Descargando el soporte de GPU NVIDIA para transcribir")),
     );
     if let Err(e) = dl {
         let _ = fs::remove_file(&zip_part);
@@ -150,7 +150,7 @@ pub fn whisper_cuda(app: &AppHandle, task: &Task, job_id: &str) -> Result<Option
         .unwrap_or(false);
     if !ok {
         let _ = fs::remove_dir_all(&staging);
-        return Err("CUDA whisper-cli could not start on this driver.".into());
+        return Err(tr!("CUDA whisper-cli could not start on this driver.", "whisper-cli con CUDA no pudo iniciar con este controlador.").into());
     }
     let _ = fs::write(staging.join(".version"), TAG);
     let old = tools_dir.join("whisper-cli-cuda-old");
@@ -173,7 +173,7 @@ pub fn whisper_cuda(app: &AppHandle, task: &Task, job_id: &str) -> Result<Option
 fn extract_whisper_cuda(zip_path: &std::path::Path, dest: &std::path::Path) -> Result<PathBuf, String> {
     fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     let file = File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid CUDA zip: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| tr!("Invalid CUDA zip: {e}", "El zip de CUDA no es válido: {e}"))?;
     let mut found_exe = None;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -195,7 +195,7 @@ fn extract_whisper_cuda(zip_path: &std::path::Path, dest: &std::path::Path) -> R
             found_exe = Some(target);
         }
     }
-    found_exe.ok_or_else(|| "whisper-cli.exe was not found in the CUDA archive.".into())
+    found_exe.ok_or_else(|| tr!("whisper-cli.exe was not found in the CUDA archive.", "No se encontró whisper-cli.exe en el archivo de CUDA.").into())
 }
 
 fn fetch(
@@ -215,7 +215,7 @@ fn fetch(
         .get(url)
         .send()
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("Could not download the model: {e}"))?;
+        .map_err(|e| tr!("Could not download the model: {e}", "No se pudo descargar el modelo: {e}"))?;
     let total = resp.content_length();
     let mut out = File::create(dest).map_err(|e| e.to_string())?;
 
@@ -227,7 +227,7 @@ fn fetch(
         task.check()?;
         let n = resp
             .read(&mut buf)
-            .map_err(|e| format!("The model download was interrupted: {e}"))?;
+            .map_err(|e| tr!("The model download was interrupted: {e}", "La descarga del modelo se interrumpió: {e}"))?;
         if n == 0 {
             break;
         }
@@ -251,7 +251,7 @@ fn fetch(
     out.flush().map_err(|e| e.to_string())?;
     if let Some(t) = total {
         if done != t {
-            return Err(format!("The model download is incomplete ({done} of {t} bytes).").into());
+            return Err(tr!("The model download is incomplete ({done} of {t} bytes).", "La descarga del modelo está incompleta ({done} de {t} bytes).").into());
         }
     }
     Ok(())

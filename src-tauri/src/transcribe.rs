@@ -61,7 +61,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         .clone()
         .or_else(|| job.video_path.clone())
         .filter(|p| Path::new(p).is_file())
-        .ok_or("The source file is missing.")?;
+        .ok_or_else(|| tr!("The source file is missing.", "Falta el archivo de origen."))?;
     let dir = jobs::job_dir(app, &job.id)?;
     let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let whisper = tools::find_binary("whisper-cli")
@@ -81,7 +81,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     // Waits if other heavy steps leave too little memory (tasks::heavy).
     let _heavy = tasks::heavy(task, transcribe_gb(&model_name), || {
         let mut p = JobProgress::new(&job.id, Stage::Prepare);
-        p.detail = Some("Waiting for memory: another job is using it".into());
+        p.detail = Some(tr!("Waiting for memory: another job is using it", "Esperando memoria: otro trabajo la está usando"));
         p.emit(app);
     })?;
 
@@ -95,7 +95,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         .arg(&wav);
     let mut last_line = None;
     tasks::run(task, cmd, "ffmpeg", |l| last_line = Some(l.to_string()))
-        .map_err(|e| e.with_detail(last_line.map(|l| format!("Could not read the audio: {l}"))))?;
+        .map_err(|e| e.with_detail(last_line.map(|l| tr!("Could not read the audio: {l}", "No se pudo leer el audio: {l}"))))?;
     // 32,000 bytes per second after the 44-byte header.
     let duration_ms = fs::metadata(&wav)
         .map(|m| m.len().saturating_sub(44) * 1000 / 32_000)
@@ -171,7 +171,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
             last_error = Some(line.to_string());
         }
     })
-    .map_err(|e| e.with_detail(last_error.map(|l| format!("whisper.cpp failed: {l}"))))?;
+    .map_err(|e| e.with_detail(last_error.map(|l| tr!("whisper.cpp failed: {l}", "whisper.cpp falló: {l}"))))?;
     send_live(&mut live);
 
     // 4. Clean up into our own format.
@@ -179,9 +179,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     // whisper.cpp can split a multi-byte character across tokens, which
     // leaves invalid UTF-8 in token text; decode lossily (we only use the
     // token offsets, segment text is whole words).
-    let raw = fs::read(&json_path).map_err(|e| format!("whisper.cpp wrote no output: {e}"))?;
+    let raw = fs::read(&json_path).map_err(|e| tr!("whisper.cpp wrote no output: {e}", "whisper.cpp no generó resultados: {e}"))?;
     let raw: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&raw))
-        .map_err(|e| format!("Could not read whisper.cpp output: {e}"))?;
+        .map_err(|e| tr!("Could not read whisper.cpp output: {e}", "No se pudo leer el resultado de whisper.cpp: {e}"))?;
     let transcript = parse_whisper_json(&raw, duration_ms, &chunks);
     let text = serde_json::to_string(&transcript).map_err(|e| e.to_string())?;
     fs::write(dir.join(TRANSCRIPT_FILE), text).map_err(|e| e.to_string())?;
@@ -197,9 +197,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
 /// The saved transcript with the user's word fixes applied.
 pub fn load(app: &AppHandle, job_id: &str) -> Result<Transcript, String> {
     let path = jobs::job_dir(app, job_id)?.join(TRANSCRIPT_FILE);
-    let text = fs::read_to_string(path).map_err(|e| format!("No transcript yet: {e}"))?;
+    let text = fs::read_to_string(path).map_err(|e| tr!("No transcript yet: {e}", "Todavía no hay transcripción: {e}"))?;
     let mut t: Transcript =
-        serde_json::from_str(&text).map_err(|e| format!("transcript.json is invalid: {e}"))?;
+        serde_json::from_str(&text).map_err(|e| tr!("transcript.json is invalid: {e}", "transcript.json no es válido: {e}"))?;
     apply_edits(&mut t.words, &load_edits(app, job_id));
     apply_fixes(&mut t.words, &settings::load(app).unwrap_or_default().word_fixes);
     Ok(t)

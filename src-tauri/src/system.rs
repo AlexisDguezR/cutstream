@@ -177,7 +177,7 @@ fn cpu_name() -> String {
             }
         }
     }
-    "Unknown processor".into()
+    tr!("Unknown processor", "Procesador desconocido")
 }
 
 fn detect_gpu(apple_silicon: bool, cpu: &str) -> Option<Gpu> {

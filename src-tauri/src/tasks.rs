@@ -210,7 +210,7 @@ pub fn run(
     let started = std::time::Instant::now();
     let mut child = cmd.spawn().map_err(|e| {
         log::error!("{name}: could not start: {e}");
-        StepError::Failed(format!("Could not start {name}: {e}"))
+        StepError::Failed(tr!("Could not start {name}: {e}", "No se pudo iniciar {name}: {e}"))
     })?;
     crate::tools::contain(&child);
     let stdout = child.stdout.take();
@@ -249,7 +249,7 @@ pub fn run(
     let status = loop {
         let mut guard = task.child.lock().unwrap();
         let Some(child) = guard.as_mut() else {
-            return Err(StepError::Failed(format!("{name} disappeared")));
+            return Err(StepError::Failed(tr!("{name} disappeared", "{name} desapareció")));
         };
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -282,11 +282,11 @@ pub fn run(
         }
         Ok(s) => {
             failed(format!("failed ({s})"));
-            Err(StepError::Failed(format!("{name} failed ({s})")))
+            Err(StepError::Failed(tr!("{name} failed ({s})", "{name} falló ({s})")))
         }
         Err(e) => {
             failed(format!("stopped unexpectedly: {e}"));
-            Err(StepError::Failed(format!("{name} stopped unexpectedly: {e}")))
+            Err(StepError::Failed(tr!("{name} stopped unexpectedly: {e}", "{name} se detuvo inesperadamente: {e}")))
         }
     }
 }

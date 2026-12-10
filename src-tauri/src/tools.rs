@@ -19,7 +19,7 @@ pub struct ToolStatus {
     /// Human-readable name.
     pub name: &'static str,
     /// What the tool does in the pipeline.
-    pub purpose: &'static str,
+    pub purpose: String,
     pub path: Option<String>,
     pub version: Option<String>,
     /// What to do if it's missing.
@@ -130,25 +130,40 @@ fn bundled(binary: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// What a tool does, in the UI's language.
+fn purpose(spec: &ToolSpec) -> String {
+    if !crate::i18n::spanish() {
+        return spec.purpose.to_string();
+    }
+    match spec.id {
+        "ffmpeg" => "Corta los clips, los recorta a 9:16 e incrusta los subtítulos",
+        "ytdlp" => "Descarga VODs de Twitch, YouTube, Kick y más",
+        "whisper" => "Transcribe la voz con tiempos palabra por palabra",
+        "llama" => "Ejecuta la IA local gratuita que elige y titula los clips (opcional)",
+        _ => spec.purpose,
+    }
+    .to_string()
+}
+
 /// What to tell the user when a tool can't be found.
 pub fn missing(binary: &str) -> String {
     let spec = TOOLS.iter().find(|t| t.binary == binary);
     let name = spec.map_or(binary, |t| t.name);
-    format!("{name} is missing. {}", fix_hint(spec.map_or(binary, |t| t.install_hint)))
+    tr!("{name} is missing. {}", "Falta {name}. {}", fix_hint(spec.map_or(binary, |t| t.install_hint)))
 }
 
 /// What to tell the user when no FFmpeg can draw captions.
 pub fn no_captions() -> String {
-    format!("This FFmpeg can't burn in captions. {}", fix_hint("ffmpeg-full"))
+    tr!("This FFmpeg can't burn in captions. {}", "Este FFmpeg no puede incrustar subtítulos. {}", fix_hint("ffmpeg-full"))
 }
 
 /// A released app ships every tool, so a missing one means a damaged
 /// install. A development build uses the ones installed on the computer.
 fn fix_hint(formula: &str) -> String {
     if cfg!(debug_assertions) {
-        format!("Run scripts/fetch-tools.sh, or: brew install {formula}")
+        tr!("Run scripts/fetch-tools.sh, or: brew install {formula}", "Ejecuta scripts/fetch-tools.sh, o: brew install {formula}")
     } else {
-        "Reinstall CutStream to restore it.".to_string()
+        tr!("Reinstall CutStream to restore it.", "Reinstala CutStream para recuperarlo.")
     }
 }
 
@@ -374,7 +389,7 @@ fn check_one(spec: &ToolSpec) -> ToolStatus {
     ToolStatus {
         id: spec.id,
         name: spec.name,
-        purpose: spec.purpose,
+        purpose: purpose(spec),
         path: path.map(|p| p.display().to_string()),
         version,
         install_hint: fix_hint(spec.install_hint),

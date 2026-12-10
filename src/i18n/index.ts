@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { en, type Dict } from "./en";
 import { es } from "./es";
+import { api } from "../lib/api";
 
 export type { Dict } from "./en";
 export type Lang = "en" | "es";
@@ -20,6 +21,9 @@ export function systemLanguage(): Lang {
 
 let lang: Lang = systemLanguage();
 document.documentElement.lang = lang;
+/** Messages from Rust (errors, progress) follow the UI's language. */
+const tellBackend = (l: Lang) => api.setUiLanguage(l).catch(() => {});
+tellBackend(lang);
 const listeners = new Set<() => void>();
 
 /** Switch the UI to this setting's language; every useT() re-renders. */
@@ -28,6 +32,7 @@ export function setUiLanguage(setting: UiLanguage | string | undefined) {
   if (next === lang) return;
   lang = next;
   document.documentElement.lang = next;
+  tellBackend(next);
   for (const l of listeners) l();
 }
 

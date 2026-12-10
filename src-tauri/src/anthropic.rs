@@ -104,7 +104,7 @@ fn chat_json_at(url: &str, req: &Request) -> Result<Value, String> {
             Ok(v) => return Ok(v),
             // The fallback beta may not be enabled for every account: one
             // retry without it before giving up on a 400.
-            Err(f) if fallbacks && f.message.starts_with(BAD_REQUEST) => {
+            Err(f) if fallbacks && f.message.starts_with(&bad_request()) => {
                 fallbacks = false;
                 last = f.message;
             }
@@ -119,7 +119,9 @@ fn chat_json_at(url: &str, req: &Request) -> Result<Value, String> {
     Err(last)
 }
 
-const BAD_REQUEST: &str = "Claude rejected the request";
+fn bad_request() -> String {
+    tr!("Claude rejected the request", "Claude rechazó la solicitud")
+}
 
 fn send(client: &reqwest::blocking::Client, url: &str, req: &Request, fallbacks: bool) -> Result<Value, Failure> {
     let mut call = client
@@ -132,7 +134,7 @@ fn send(client: &reqwest::blocking::Client, url: &str, req: &Request, fallbacks:
         call = call.header("anthropic-beta", FALLBACK_BETA);
     }
     let resp = call.send().map_err(|e| Failure {
-        message: format!("Couldn't reach Claude: {e}. Check your internet connection."),
+        message: tr!("Couldn't reach Claude: {e}. Check your internet connection.", "No se pudo conectar con Claude: {e}. Revisa tu conexión a internet."),
         retry: true,
         wait: None,
     })?;
@@ -157,29 +159,32 @@ fn http_failure(status: u16, error: &Value, model: &str, wait: Option<u64>) -> F
     let retry = |message: String| Failure { message, retry: true, wait };
     match (status, kind) {
         (401, _) | (_, "authentication_error") => {
-            Failure::fatal("Claude rejected the API key. Check it in Settings → Clip picking.")
+            Failure::fatal(tr!("Claude rejected the API key. Check it in Settings → Clip picking.", "Claude rechazó la clave de API. Revísala en Ajustes → Selección de clips."))
         }
-        (402, _) | (_, "billing_error") => Failure::fatal(
+        (402, _) | (_, "billing_error") => Failure::fatal(tr!(
             "Your Anthropic account has a billing problem (out of credits?). Check console.anthropic.com → Billing.",
-        ),
-        (403, _) | (_, "permission_error") => {
-            Failure::fatal(format!("This API key isn't allowed to use {model}. Pick another model in Settings."))
-        }
-        (404, _) | (_, "not_found_error") => Failure::fatal(format!(
-            "The model {model} isn't available to your account. Pick another model in Settings."
+            "Tu cuenta de Anthropic tiene un problema de facturación (¿sin créditos?). Revisa console.anthropic.com → Billing.",
         )),
-        (413, _) | (_, "request_too_large") => Failure::fatal("This stream has too much text for one request."),
-        (429, _) if code == "enforced_spend_limit_reached" => Failure::fatal(
+        (403, _) | (_, "permission_error") => {
+            Failure::fatal(tr!("This API key isn't allowed to use {model}. Pick another model in Settings.", "Esta clave de API no tiene permiso para usar {model}. Elige otro modelo en Ajustes."))
+        }
+        (404, _) | (_, "not_found_error") => Failure::fatal(tr!(
+            "The model {model} isn't available to your account. Pick another model in Settings.",
+            "El modelo {model} no está disponible para tu cuenta. Elige otro modelo en Ajustes."
+        )),
+        (413, _) | (_, "request_too_large") => Failure::fatal(tr!("This stream has too much text for one request.", "Este stream tiene demasiado texto para una sola solicitud.")),
+        (429, _) if code == "enforced_spend_limit_reached" => Failure::fatal(tr!(
             "Your Anthropic account reached its monthly spend limit. Raise it at console.anthropic.com, or use free picking.",
-        ),
+            "Tu cuenta de Anthropic llegó a su límite de gasto mensual. Súbelo en console.anthropic.com, o usa la selección gratuita.",
+        )),
         (429, _) | (_, "rate_limit_error") => {
-            retry("Claude is rate limiting this key. Try again in a minute.".into())
+            retry(tr!("Claude is rate limiting this key. Try again in a minute.", "Claude está limitando las solicitudes de esta clave. Inténtalo de nuevo en un minuto."))
         }
         (500 | 502 | 503 | 504 | 529, _) | (_, "overloaded_error" | "api_error" | "timeout_error") => {
-            retry("Claude is overloaded or having trouble right now. Try again in a few minutes.".into())
+            retry(tr!("Claude is overloaded or having trouble right now. Try again in a few minutes.", "Claude está saturado o tiene problemas en este momento. Inténtalo de nuevo en unos minutos."))
         }
-        (400, _) | (_, "invalid_request_error") => Failure::fatal(format!("{BAD_REQUEST}: {detail}")),
-        _ => Failure::fatal(format!("Claude returned an error ({status}): {detail}")),
+        (400, _) | (_, "invalid_request_error") => Failure::fatal(format!("{}: {detail}", bad_request())),
+        _ => Failure::fatal(tr!("Claude returned an error ({status}): {detail}", "Claude devolvió un error ({status}): {detail}")),
     }
 }
 
@@ -191,7 +196,7 @@ fn read_stream(reader: impl BufRead, model: &str) -> Result<Value, Failure> {
     let mut block_is_text: Vec<bool> = Vec::new();
     for line in reader.lines() {
         let line = line.map_err(|e| Failure {
-            message: format!("The connection to Claude dropped: {e}"),
+            message: tr!("The connection to Claude dropped: {e}", "Se cortó la conexión con Claude: {e}"),
             retry: true,
             wait: None,
         })?;
@@ -249,17 +254,18 @@ fn finish(stop_reason: Option<&str>, stop_details: &Value, text: &str) -> Result
         Some("end_turn") | Some("stop_sequence") => {}
         Some("refusal") => {
             let why = stop_details["explanation"].as_str().map(|e| format!(" ({e})")).unwrap_or_default();
-            return Err(Failure::fatal(format!(
-                "Claude declined to pick clips from this stream{why}. The free picks are kept."
+            return Err(Failure::fatal(tr!(
+                "Claude declined to pick clips from this stream{why}. The free picks are kept.",
+                "Claude no quiso elegir clips de este stream{why}. Se conservan los de la selección gratuita."
             )));
         }
         Some("max_tokens") => {
-            return Err(Failure::fatal("Claude's answer was cut off before it finished. Try again."));
+            return Err(Failure::fatal(tr!("Claude's answer was cut off before it finished. Try again.", "La respuesta de Claude se cortó antes de terminar. Inténtalo de nuevo.")));
         }
-        Some(other) => return Err(Failure::fatal(format!("Claude stopped unexpectedly ({other})."))),
+        Some(other) => return Err(Failure::fatal(tr!("Claude stopped unexpectedly ({other}).", "Claude se detuvo inesperadamente ({other})."))),
         None => {
             return Err(Failure {
-                message: "The answer from Claude ended early. Try again.".into(),
+                message: tr!("The answer from Claude ended early. Try again.", "La respuesta de Claude terminó antes de tiempo. Inténtalo de nuevo."),
                 retry: true,
                 wait: None,
             })
@@ -358,7 +364,7 @@ mod tests {
         let f = http_failure(404, &json!({"type": "not_found_error"}), "claude-x", None);
         assert!(f.message.contains("claude-x"));
         let f = http_failure(400, &json!({"type": "invalid_request_error", "message": "bad"}), "m", None);
-        assert!(f.message.starts_with(BAD_REQUEST));
+        assert!(f.message.starts_with(&bad_request()));
     }
 
     fn stream_ok(text: &str) -> String {

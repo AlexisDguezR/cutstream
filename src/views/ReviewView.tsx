@@ -488,7 +488,7 @@ interface DetailProps {
 /** Why a frame couldn't be made, in a few words. */
 function frameReason(error: string): string {
   if (!navigator.onLine) return t().review.noInternet;
-  const msg = error.replace(/^Could not get a frame( of the video)?: /, "").trim();
+  const msg = error.replace(/^(Could not get a frame( of the video)?|No se pudo obtener un cuadro( del video)?): /, "").trim();
   if (/unable to download|getaddrinfo|nodename nor servname|timed out|connection/i.test(msg)) {
     return t().review.cantReach;
   }

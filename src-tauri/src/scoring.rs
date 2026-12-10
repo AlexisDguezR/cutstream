@@ -62,7 +62,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job) -> Result<(), StepError> {
         .clone()
         .or_else(|| job.video_path.clone())
         .filter(|p| Path::new(p).is_file())
-        .ok_or("The source file is missing.")?;
+        .ok_or_else(|| tr!("The source file is missing.", "Falta el archivo de origen."))?;
     let transcript = transcribe::load(app, &job.id)?;
     let duration_ms = job.duration_ms.unwrap_or(transcript.duration_ms);
 
@@ -93,7 +93,7 @@ pub fn more(app: &AppHandle, job_id: &str, extra: usize) -> Result<Vec<Clip>, St
     let loudness: Vec<f32> = fs::read_to_string(dir.join(LOUDNESS_FILE))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
-        .ok_or("The loudness data is missing. Retry the job to measure it again.")?;
+        .ok_or_else(|| tr!("The loudness data is missing. Retry the job to measure it again.", "Faltan los datos de volumen. Reintenta el trabajo para medirlos de nuevo."))?;
     let duration_ms = job.duration_ms.unwrap_or(transcript.duration_ms);
     let reaction_words = settings::load(app).unwrap_or_default().reaction_words;
     let words = transcribe::collapse_repeats(transcript.words);
@@ -106,13 +106,13 @@ pub fn more(app: &AppHandle, job_id: &str, extra: usize) -> Result<Vec<Clip>, St
 /// The stream's loudness (dB every 0.5 s), for the trim timeline.
 pub fn loudness(app: &AppHandle, job_id: &str) -> Result<Vec<f32>, String> {
     let path = jobs::job_dir(app, job_id)?.join(LOUDNESS_FILE);
-    let text = fs::read_to_string(path).map_err(|_| "The loudness data is missing.".to_string())?;
+    let text = fs::read_to_string(path).map_err(|_| tr!("The loudness data is missing.", "Faltan los datos de volumen."))?;
     serde_json::from_str(&text).map_err(|e| format!("loudness.json is invalid: {e}"))
 }
 
 pub fn load_clips(app: &AppHandle, job_id: &str) -> Result<Vec<Clip>, String> {
     let path = jobs::job_dir(app, job_id)?.join(CLIPS_FILE);
-    let text = fs::read_to_string(path).map_err(|e| format!("No clips yet: {e}"))?;
+    let text = fs::read_to_string(path).map_err(|e| tr!("No clips yet: {e}", "Todavía no hay clips: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("clips.json is invalid: {e}"))
 }
 
@@ -171,9 +171,9 @@ ametadata=print:key=lavfi.astats.Overall.RMS_level:file={raw_escaped}"
             last_error = Some(line.to_string());
         }
     })
-    .map_err(|e| e.with_detail(last_error.map(|l| format!("Could not measure loudness: {l}"))))?;
+    .map_err(|e| e.with_detail(last_error.map(|l| tr!("Could not measure loudness: {l}", "No se pudo medir el volumen: {l}"))))?;
 
-    let text = fs::read_to_string(&raw).map_err(|e| format!("Could not read loudness: {e}"))?;
+    let text = fs::read_to_string(&raw).map_err(|e| tr!("Could not read loudness: {e}", "No se pudo leer el volumen: {e}"))?;
     let _ = fs::remove_file(&raw);
     let levels = parse_loudness(&text);
     if let Ok(json) = serde_json::to_string(&levels.iter().map(|v| v.round()).collect::<Vec<_>>()) {

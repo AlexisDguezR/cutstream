@@ -1,3 +1,5 @@
+#[macro_use]
+mod i18n;
 mod ai;
 mod anthropic;
 mod captions;
@@ -68,7 +70,7 @@ fn save_settings(app: tauri::AppHandle, mut settings: Settings) -> Result<(), St
 #[tauri::command]
 fn set_api_key(provider: String, key: String) -> Result<(), String> {
     if key.trim().is_empty() {
-        return Err("API key is empty".into());
+        return Err(tr!("API key is empty", "La clave de API está vacía"));
     }
     settings::set_api_key(&provider, &key)
 }
@@ -259,8 +261,14 @@ fn notices_file(app: tauri::AppHandle) -> Result<String, String> {
     if file.is_file() {
         Ok(file.to_string_lossy().into_owned())
     } else {
-        Err("The license texts are missing from this copy of CutStream.".into())
+        Err(tr!("The license texts are missing from this copy of CutStream.", "Faltan los textos de las licencias en esta copia de CutStream."))
     }
+}
+
+/// The UI's language ("en" or "es"), for the backend's messages.
+#[tauri::command]
+fn set_ui_language(lang: String) {
+    i18n::set(&lang);
 }
 
 /// The log file (`<logs>/cutstream.log`), for Settings → About. It holds
@@ -271,7 +279,7 @@ fn log_file(app: tauri::AppHandle) -> Result<String, String> {
     if file.is_file() {
         Ok(file.to_string_lossy().into_owned())
     } else {
-        Err("There's no log file yet.".into())
+        Err(tr!("There's no log file yet.", "Todavía no hay archivo de registro."))
     }
 }
 
@@ -451,6 +459,10 @@ pub fn run() {
             // The app was called Clipper (com.clipper.app); move its jobs,
             // models and settings to the new folder before anything reads them.
             migrate_from_clipper(app.handle());
+            if let Ok(dir) = tauri::Manager::path(app).app_config_dir() {
+                let setting = settings::load(app.handle()).map(|s| s.ui_language).unwrap_or_default();
+                i18n::init(&setting, dir.join("ui-language"));
+            }
             if let Ok(dir) = tauri::Manager::path(app).app_data_dir() {
                 fonts::init(dir.join("fonts"));
                 ytdlp::init(dir.join("tools"));
@@ -470,6 +482,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            set_ui_language,
             check_tools,
             caption_fonts,
             caption_font,

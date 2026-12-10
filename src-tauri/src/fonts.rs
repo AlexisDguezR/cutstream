@@ -254,7 +254,7 @@ pub fn get(family: &str, bold: bool) -> Result<FontInfo, String> {
         return Ok(info(family, bold));
     }
     if !valid_name(family) {
-        return Err(format!("\"{family}\" isn't a font name: letters, numbers, spaces and dashes only."));
+        return Err(tr!("\"{family}\" isn't a font name: letters, numbers, spaces and dashes only.", "\"{family}\" no es un nombre de fuente: solo letras, números, espacios y guiones."));
     }
     if google_path(family, bold).is_some_and(|p| p.is_file()) {
         return Ok(info(family, bold));
@@ -280,7 +280,7 @@ fn css(client: &reqwest::blocking::Client, family: &str, weight: Option<u32>) ->
     if let Some(w) = weight {
         url += &format!(":wght@{w}");
     }
-    let res = client.get(&url).send().map_err(|_| "Couldn't reach Google Fonts. Check the internet connection.".to_string())?;
+    let res = client.get(&url).send().map_err(|_| tr!("Couldn't reach Google Fonts. Check the internet connection.", "No se pudo conectar con Google Fonts. Revisa la conexión a internet."))?;
     if res.status() == reqwest::StatusCode::BAD_REQUEST {
         return Ok(None);
     }
@@ -307,7 +307,7 @@ fn title_case(s: &str) -> String {
 
 /// Downloads one weight of a Google font; returns Google's spelling of it.
 fn download(family: &str, bold: bool) -> Result<String, String> {
-    let dir = DIR.get().ok_or("The fonts folder isn't set up.")?;
+    let dir = DIR.get().ok_or_else(|| tr!("The fonts folder isn't set up.", "La carpeta de fuentes no está configurada."))?;
     let client = http()?;
     // The name as typed, then capitalized like Google's names.
     let mut tries = vec![family.split_whitespace().collect::<Vec<_>>().join(" ")];
@@ -322,28 +322,28 @@ fn download(family: &str, bold: bool) -> Result<String, String> {
             break;
         }
     }
-    let name = found.ok_or_else(|| format!("Google Fonts has no font called \"{family}\". Check the spelling on fonts.google.com."))?;
+    let name = found.ok_or_else(|| tr!("Google Fonts has no font called \"{family}\". Check the spelling on fonts.google.com.", "Google Fonts no tiene una fuente llamada \"{family}\". Revisa cómo se escribe en fonts.google.com."))?;
     let weights = if bold { BOLD_WEIGHTS } else { REGULAR_WEIGHTS };
     for &w in weights {
         let Some(css) = css(&client, &name, Some(w))? else { continue };
         let google_name = css_value(&css, "font-family:", ';').unwrap_or(&name).to_string();
-        let url = css_value(&css, "url(", ')').ok_or("Google Fonts sent no font file.")?;
+        let url = css_value(&css, "url(", ')').ok_or_else(|| tr!("Google Fonts sent no font file.", "Google Fonts no envió ningún archivo de fuente."))?;
         let mut bytes = Vec::new();
         client
             .get(url)
             .send()
             .and_then(|r| r.error_for_status())
-            .map_err(|e| format!("Couldn't download the font: {e}"))?
+            .map_err(|e| tr!("Couldn't download the font: {e}", "No se pudo descargar la fuente: {e}"))?
             .take(MAX_FONT_BYTES)
             .read_to_end(&mut bytes)
-            .map_err(|e| format!("Couldn't download the font: {e}"))?;
+            .map_err(|e| tr!("Couldn't download the font: {e}", "No se pudo descargar la fuente: {e}"))?;
         if ttf_parser::Face::parse(&bytes, 0).is_err() {
-            return Err("Google Fonts sent a file that isn't a font.".into());
+            return Err(tr!("Google Fonts sent a file that isn't a font.", "Google Fonts envió un archivo que no es una fuente."));
         }
         if !valid_name(&google_name) {
-            return Err(format!("Unexpected font name from Google Fonts: {google_name}"));
+            return Err(tr!("Unexpected font name from Google Fonts: {google_name}", "Google Fonts envió un nombre de fuente inesperado: {google_name}"));
         }
-        let path = google_path(&google_name, bold).ok_or("The fonts folder isn't set up.")?;
+        let path = google_path(&google_name, bold).ok_or_else(|| tr!("The fonts folder isn't set up.", "La carpeta de fuentes no está configurada."))?;
         let folder = dir.join(&google_name);
         fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         // Written whole, then renamed: an interrupted download leaves no
@@ -351,11 +351,11 @@ fn download(family: &str, bold: bool) -> Result<String, String> {
         let tmp = path.with_extension("part");
         fs::write(&tmp, &bytes).and_then(|_| fs::rename(&tmp, &path)).map_err(|e| {
             let _ = fs::remove_file(&tmp);
-            format!("Couldn't save the font: {e}")
+            tr!("Couldn't save the font: {e}", "No se pudo guardar la fuente: {e}")
         })?;
         return Ok(google_name);
     }
-    Err(format!("Google Fonts has no usable weight of \"{name}\"."))
+    Err(tr!("Google Fonts has no usable weight of \"{name}\".", "Google Fonts no tiene un grosor utilizable de \"{name}\"."))
 }
 
 #[cfg(test)]

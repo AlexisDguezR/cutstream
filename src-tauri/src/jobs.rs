@@ -275,10 +275,10 @@ pub fn set_caption_language(app: &AppHandle, id: &str, language: &str) -> Result
     let language = language.trim();
     let valid = language == "auto" || (2..=3).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
     if !valid {
-        return Err(format!("Unknown language \"{language}\"."));
+        return Err(tr!("Unknown language \"{language}\".", "Idioma desconocido \"{language}\"."));
     }
     if app.state::<Tasks>().is_running(id) {
-        return Err("Wait until the job is done to change the caption language.".into());
+        return Err(tr!("Wait until the job is done to change the caption language.", "Espera a que el trabajo termine para cambiar el idioma de los subtítulos."));
     }
     let mut job = load(app, id)?;
     job.options.subtitle_language = language.to_string();
@@ -299,11 +299,11 @@ pub fn publish(app: &AppHandle, job: &Job) {
 /// Returns the bytes freed.
 pub fn delete(app: &AppHandle, id: &str) -> Result<u64, String> {
     if app.state::<Tasks>().is_running(id) {
-        return Err("Cancel this job before deleting it.".into());
+        return Err(tr!("Cancel this job before deleting it.", "Cancela este trabajo antes de eliminarlo."));
     }
     let dir = job_dir(app, id)?;
     let size = dir_size(&dir);
-    fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete the job: {e}"))?;
+    fs::remove_dir_all(&dir).map_err(|e| tr!("Could not delete the job: {e}", "No se pudo eliminar el trabajo: {e}"))?;
     Ok(size)
 }
 
@@ -385,7 +385,7 @@ pub fn layout_for(app: &AppHandle, job: &Job) -> Layout {
 /// Save the job's layout and, with `remember`, make it the channel's default.
 pub fn save_layout(app: &AppHandle, id: &str, layout: Layout, remember: bool) -> Result<Job, String> {
     if app.state::<Tasks>().is_running(id) {
-        return Err("Wait for this job to finish before changing its layout.".into());
+        return Err(tr!("Wait for this job to finish before changing its layout.", "Espera a que este trabajo termine para cambiar su diseño."));
     }
     let layout = layout.sanitized();
     let mut job = load(app, id)?;
@@ -405,9 +405,9 @@ pub fn clip_preview(app: &AppHandle, id: &str, start: u64, end: u64) -> Result<S
         .audio_path
         .or(job.video_path)
         .filter(|p| Path::new(p).is_file())
-        .ok_or("The source file is missing.")?;
+        .ok_or_else(|| tr!("The source file is missing.", "Falta el archivo de origen."))?;
     if end <= start {
-        return Err("The clip is empty.".into());
+        return Err(tr!("The clip is empty.", "El clip está vacío."));
     }
     let dir = job_dir(app, id)?.join("previews");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -427,11 +427,11 @@ pub fn clip_preview(app: &AppHandle, id: &str, start: u64, end: u64) -> Result<S
         .args(["-vn", "-ac", "2", "-c:a", "aac", "-b:a", "128k"])
         .arg(&tmp)
         .output()
-        .map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+        .map_err(|e| tr!("Could not start FFmpeg: {e}", "No se pudo iniciar FFmpeg: {e}"))?;
     if !result.status.success() {
         let _ = fs::remove_file(&tmp);
         let msg = String::from_utf8_lossy(&result.stderr);
-        return Err(format!("Could not cut the preview: {}", msg.lines().last().unwrap_or("unknown error")));
+        return Err(tr!("Could not cut the preview: {}", "No se pudo cortar la vista previa: {}", msg.lines().last().unwrap_or("unknown error")));
     }
     fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
     Ok(out.to_string_lossy().into_owned())
@@ -469,12 +469,18 @@ pub fn load(app: &AppHandle, id: &str) -> Result<Job, String> {
     if job.status == JobStatus::Rendering && !app.state::<Tasks>().is_running(id) {
         job.status = JobStatus::Review;
         job.render_only = None;
-        job.error = Some("Rendering was interrupted. Finished clips were kept; render again to continue.".into());
+        job.error = Some(tr!(
+            "Rendering was interrupted. Finished clips were kept; render again to continue.",
+            "El renderizado se interrumpió. Los clips terminados se conservaron; renderiza de nuevo para continuar."
+        ));
         save(app, &job)?;
     }
     if active && !app.state::<Tasks>().is_running(id) {
         job.status = JobStatus::Failed;
-        job.error = Some("This was interrupted when the app closed. Click Retry to continue.".into());
+        job.error = Some(tr!(
+            "This was interrupted when the app closed. Click Retry to continue.",
+            "Esto se interrumpió al cerrar la app. Haz clic en Reintentar para continuar."
+        ));
         remove_temp_files(&job_dir(app, id)?, &job);
         save(app, &job)?;
     }
@@ -519,7 +525,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
         Source::File { path } => {
             let p = PathBuf::from(&path);
             if !p.is_file() {
-                return Err(format!("File not found: {path}"));
+                return Err(tr!("File not found: {path}", "No se encontró el archivo: {path}"));
             }
             job.title = p.file_stem().map(|s| s.to_string_lossy().into_owned());
             job.video_path = Some(path);
@@ -528,7 +534,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
         Source::Url { url } => {
             let url = url.trim();
             if !(url.starts_with("http://") || url.starts_with("https://")) {
-                return Err("Enter a link that starts with http:// or https://".into());
+                return Err(tr!("Enter a link that starts with http:// or https://", "Escribe un enlace que empiece con http:// o https://"));
             }
             job.source = Source::Url { url: url.to_string() };
         }
@@ -542,7 +548,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
 pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
     let mut job = load(app, id)?;
     if !matches!(job.status, JobStatus::Failed | JobStatus::Cancelled | JobStatus::Transcribed) {
-        return Err("This job is already running or finished.".into());
+        return Err(tr!("This job is already running or finished.", "Este trabajo ya está en curso o terminó."));
     }
     // A source that disappeared since (moved file, cleaned folder) must be
     // fetched again, or reported.
@@ -550,7 +556,7 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
         job.audio_path = None;
     }
     if let Some(p) = job.video_path.as_ref().filter(|p| !Path::new(p).is_file()) {
-        return Err(format!("The video file is no longer there: {p}"));
+        return Err(tr!("The video file is no longer there: {p}", "El archivo de video ya no está ahí: {p}"));
     }
     job.error = None;
     job.status = if job.audio_path.is_none() && job.video_path.is_none() {
@@ -570,7 +576,7 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
 pub fn render(app: &AppHandle, id: &str, only: Option<Vec<String>>) -> Result<Job, String> {
     let mut job = load(app, id)?;
     if job.status != JobStatus::Review {
-        return Err("Clips can be rendered once the job is ready to review.".into());
+        return Err(tr!("Clips can be rendered once the job is ready to review.", "Los clips se pueden renderizar cuando el trabajo esté listo para revisar."));
     }
     job.status = JobStatus::Rendering;
     job.error = None;
@@ -593,7 +599,7 @@ where
     let task = app
         .state::<Tasks>()
         .start(&job.id)
-        .ok_or("This job is already running.")?;
+        .ok_or_else(|| tr!("This job is already running.", "Este trabajo ya está en curso."))?;
     let app = app.clone();
     log::info!("job {}: {:?} started ({:?})", job.id, job.status, job.source);
     std::thread::spawn(move || {
@@ -673,8 +679,17 @@ fn ai_step(app: &AppHandle, task: &Task, job: &mut Job, engine: ai::Engine) -> R
         Ok(()) => Ok(()),
         Err(StepError::Cancelled) => Err(StepError::Cancelled),
         Err(StepError::Failed(msg)) => {
-            let who = if engine == ai::Engine::Cloud { "Cloud AI" } else { "Local AI" };
-            job.error = Some(format!("{who} couldn't pick clips, so these come from free scoring. {msg}"));
+            job.error = Some(if engine == ai::Engine::Cloud {
+                tr!(
+                    "Cloud AI couldn't pick clips, so these come from free scoring. {msg}",
+                    "La IA en la nube no pudo elegir clips, así que estos vienen de la selección gratuita. {msg}"
+                )
+            } else {
+                tr!(
+                    "Local AI couldn't pick clips, so these come from free scoring. {msg}",
+                    "La IA local no pudo elegir clips, así que estos vienen de la selección gratuita. {msg}"
+                )
+            });
             Ok(())
         }
     }
@@ -685,7 +700,7 @@ fn ai_step(app: &AppHandle, task: &Task, job: &mut Job, engine: ai::Engine) -> R
 pub fn ai_pick(app: &AppHandle, id: &str) -> Result<Job, String> {
     let mut job = load(app, id)?;
     if job.status != JobStatus::Review {
-        return Err("The AI can pick clips once the job is ready to review.".into());
+        return Err(tr!("The AI can pick clips once the job is ready to review.", "La IA puede elegir clips cuando el trabajo esté listo para revisar."));
     }
     let engine = ai_engine(app).unwrap_or(ai::Engine::Local);
     job.status = JobStatus::Picking;
@@ -696,7 +711,7 @@ pub fn ai_pick(app: &AppHandle, id: &str) -> Result<Job, String> {
         let result = ai_step(app, task, job, engine);
         // Cancelling goes back to the clips as they were.
         if matches!(result, Err(StepError::Cancelled)) {
-            job.error = Some("The AI was cancelled; the clips are as they were.".into());
+            job.error = Some(tr!("The AI was cancelled; the clips are as they were.", "Se canceló la IA; los clips quedaron como estaban."));
         }
         job.status = JobStatus::Review;
         Ok(())
@@ -712,7 +727,7 @@ fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job, only: Option<&[S
     job.render_only = None;
     job.error = match result {
         Ok(note) => note,
-        Err(StepError::Cancelled) => Some("Rendering was cancelled. Finished clips were kept.".into()),
+        Err(StepError::Cancelled) => Some(tr!("Rendering was cancelled. Finished clips were kept.", "Se canceló el renderizado. Los clips terminados se conservaron.")),
         Err(StepError::Failed(msg)) => Some(msg),
     };
     if let Ok(dir) = job_dir(app, &job.id) {

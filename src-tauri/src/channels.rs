@@ -41,7 +41,12 @@ pub fn normalize(input: &str) -> Result<String, String> {
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
     let mut segs = path.split(['/', '?', '#']).filter(|p| !p.is_empty());
     let first = segs.next().unwrap_or("");
-    let err = || "Paste your channel link, like twitch.tv/yourname, youtube.com/@yourname or kick.com/yourname.".to_string();
+    let err = || {
+        tr!(
+            "Paste your channel link, like twitch.tv/yourname, youtube.com/@yourname or kick.com/yourname.",
+            "Pega el enlace de tu canal, como twitch.tv/tunombre, youtube.com/@tunombre o kick.com/tunombre."
+        )
+    };
     match host.to_lowercase().as_str() {
         "twitch.tv" if !first.is_empty() && first != "videos" => Ok(format!("https://www.twitch.tv/{}", first.to_lowercase())),
         "youtube.com" if first.starts_with('@') => Ok(format!("https://www.youtube.com/{first}")),
@@ -80,7 +85,7 @@ pub fn videos(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
 fn videos_once(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
     let channel = normalize(channel)?;
     let ytdlp = tools::find_binary("yt-dlp").ok_or_else(|| tools::missing("yt-dlp"))?;
-    let mut last_error = String::from("No videos found.");
+    let mut last_error = tr!("No videos found.", "No se encontraron videos.");
     for url in list_urls(&channel, tab) {
         let out = tools::command(&ytdlp)
             .args(["--flat-playlist", "-J", "--playlist-end", &LIMIT.to_string()])
@@ -89,7 +94,7 @@ fn videos_once(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
             .env("PYTHONUTF8", "1")
             .env("PYTHONIOENCODING", "utf-8")
             .output()
-            .map_err(|e| format!("Could not start yt-dlp: {e}"))?;
+            .map_err(|e| tr!("Could not start yt-dlp: {e}", "No se pudo iniciar yt-dlp: {e}"))?;
         if out.status.success() {
             if let Some(mut feed) = parse(&out.stdout) {
                 if channel.contains("youtube.com/") {
@@ -103,7 +108,7 @@ fn videos_once(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
             last_error = e.trim().to_string();
         }
     }
-    Err(format!("Could not list this channel's videos: {last_error}"))
+    Err(tr!("Could not list this channel's videos: {last_error}", "No se pudieron listar los videos de este canal: {last_error}"))
 }
 
 #[derive(Deserialize)]

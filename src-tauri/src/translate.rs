@@ -63,6 +63,28 @@ pub fn target(job: &Job) -> Option<String> {
     (!lang.is_empty() && lang != "auto" && Some(lang) != job.language.as_deref()).then(|| lang.to_string())
 }
 
+/// A language's name for messages to the user, in the UI's language
+/// (`language_name` is for prompts, always English).
+pub fn display_name(code: &str) -> String {
+    if !crate::i18n::spanish() {
+        return language_name(code);
+    }
+    match code {
+        "es" => "español",
+        "en" => "inglés",
+        "pt" => "portugués",
+        "fr" => "francés",
+        "de" => "alemán",
+        "it" => "italiano",
+        "ja" => "japonés",
+        "ko" => "coreano",
+        "zh" => "chino",
+        "ru" => "ruso",
+        other => return other.to_string(),
+    }
+    .to_string()
+}
+
 pub fn language_name(code: &str) -> String {
     match code {
         "es" => "Spanish",
@@ -186,8 +208,8 @@ pub fn ensure(app: &AppHandle, task: &Task, job: &Job, clips: &[&Clip], words: &
     let to = language_name(&lang);
     for (n, (clip, src)) in todo.iter().enumerate() {
         report(&match session.cloud_label() {
-            Some(name) => format!("Translating captions with {name} ({} of {})", n + 1, todo.len()),
-            None => format!("Translating captions ({} of {})", n + 1, todo.len()),
+            Some(name) => tr!("Translating captions with {name} ({} of {})", "Traduciendo subtítulos con {name} ({} de {})", n + 1, todo.len()),
+            None => tr!("Translating captions ({} of {})", "Traduciendo subtítulos ({} de {})", n + 1, todo.len()),
         });
         let texts: Vec<&str> = src.iter().map(|l| l.source.as_str()).collect();
         let words_in: usize = texts.iter().map(|t| t.split_whitespace().count()).sum();
@@ -198,7 +220,7 @@ pub fn ensure(app: &AppHandle, task: &Task, job: &Job, clips: &[&Clip], words: &
             &schema(None),
             (words_in as u32 * 6 + 300).min(4000),
         )?;
-        let out = parse(&answer, texts.len()).map_err(|e| format!("Couldn't translate the captions: {e}"))?;
+        let out = parse(&answer, texts.len()).map_err(|e| tr!("Couldn't translate the captions: {e}", "No se pudieron traducir los subtítulos: {e}"))?;
         let lines = src.iter().zip(out).map(|(l, text)| Line { text, ..l.clone() }).collect();
         t.clips.insert(clip.id.clone(), lines);
         save(app, &job.id, &t)?;
@@ -209,8 +231,8 @@ pub fn ensure(app: &AppHandle, task: &Task, job: &Job, clips: &[&Clip], words: &
 /// Fix one translated line by hand; returns the clip's lines.
 pub fn edit(app: &AppHandle, job_id: &str, clip_id: &str, index: usize, text: &str) -> Result<Vec<Line>, String> {
     let mut t = load(app, job_id);
-    let lines = t.clips.get_mut(clip_id).ok_or("This clip has no translation yet.")?;
-    let line = lines.get_mut(index).ok_or("That line doesn't exist.")?;
+    let lines = t.clips.get_mut(clip_id).ok_or_else(|| tr!("This clip has no translation yet.", "Este clip todavía no tiene traducción."))?;
+    let line = lines.get_mut(index).ok_or_else(|| tr!("That line doesn't exist.", "Esa línea no existe."))?;
     line.text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     line.edited = true;
     let out = lines.clone();
@@ -262,7 +284,7 @@ fn schema(count: Option<usize>) -> Value {
 fn parse(answer: &Value, count: usize) -> Result<Vec<String>, String> {
     let lines: Vec<String> = answer["lines"]
         .as_array()
-        .ok_or("the AI sent no lines")?
+        .ok_or_else(|| tr!("the AI sent no lines", "la IA no envió líneas"))?
         .iter()
         .map(|l| {
             let t = l.as_str().unwrap_or("").trim();
@@ -272,7 +294,7 @@ fn parse(answer: &Value, count: usize) -> Result<Vec<String>, String> {
         })
         .collect();
     if lines.len() != count {
-        return Err(format!("the AI sent {} lines for {count}", lines.len()));
+        return Err(tr!("the AI sent {} lines for {count}", "la IA envió {} líneas en lugar de {count}", lines.len()));
     }
     Ok(lines)
 }
