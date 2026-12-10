@@ -1,6 +1,7 @@
 import { PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Cta, CtaMode } from "../lib/api";
 import { Platform, PLATFORMS } from "../lib/platforms";
+import { useT } from "../i18n";
 
 // Keep in sync with cta.rs (clip pixels, 1080×1920).
 const PILL_H = 144;
@@ -14,10 +15,7 @@ const PILL_HANDLE_FS = 64;
 /** libass sizes fonts by ascent + descent; Arial Black's em is 0.709 of that. */
 export const ASS_EM = 2048 / 2888;
 
-const MODES: { id: CtaMode; label: string }[] = [
-  { id: "end", label: "End card" },
-  { id: "bar", label: "Whole clip" },
-];
+const MODES: CtaMode[] = ["end", "bar"];
 
 const LEADS: Record<string, string> = {
   es: "Sígueme en",
@@ -59,6 +57,7 @@ interface ControlsProps {
 /** Settings for the call to action. */
 export function CtaControls({ cta, language, channel, onChange }: ControlsProps) {
   const platform = platformOf(cta);
+  const c = useT().cta;
   return (
     <div className="cta-controls">
       <label className="check">
@@ -74,13 +73,13 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
           }
         />
         <span>
-          Call to action <span className="hint">· “{defaultLabel(cta, language)}” with your handle</span>
+          {c.title} <span className="hint">{c.withHandle(defaultLabel(cta, language))}</span>
         </span>
       </label>
 
       {cta.enabled && (
         <>
-          <div className="platforms" role="radiogroup" aria-label="Platform">
+          <div className="platforms" role="radiogroup" aria-label={c.platform}>
             {PLATFORMS.map((p) => (
               <button
                 key={p.id}
@@ -97,11 +96,11 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
           </div>
           <div className="grid2">
             <label>
-              Handle
-              <input value={cta.handle} placeholder="@yourname" onChange={(e) => onChange({ handle: e.target.value })} />
+              {c.handle}
+              <input value={cta.handle} placeholder={c.handlePlaceholder} onChange={(e) => onChange({ handle: e.target.value })} />
             </label>
             <label>
-              Text
+              {c.text}
               <input
                 value={cta.text}
                 placeholder={defaultLabel(cta, language)}
@@ -110,11 +109,11 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
             </label>
           </div>
           <div className="field">
-            <span>When</span>
+            <span>{c.when}</span>
             <div className="segmented">
               {MODES.map((m) => (
-                <button key={m.id} className={cta.mode === m.id ? "active" : ""} onClick={() => onChange({ mode: m.id })}>
-                  {m.label}
+                <button key={m} className={cta.mode === m ? "active" : ""} onClick={() => onChange({ mode: m })}>
+                  {c.modes[m]}
                 </button>
               ))}
             </div>
@@ -122,7 +121,7 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
           <div className="layout-toggles">
             {cta.mode === "end" && (
               <label className="border-width">
-                <span>Hold the last frame {cta.seconds} s</span>
+                <span>{c.hold(cta.seconds)}</span>
                 <input
                   type="range"
                   min={1}
@@ -132,12 +131,12 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
                 />
               </label>
             )}
-            <div className="swatches" aria-label="Color">
+            <div className="swatches" aria-label={c.color}>
               <button
                 className={`swatch ${cta.color === "" ? "active" : ""}`}
                 style={{ background: platform.color }}
-                title={`${platform.name} color`}
-                aria-label={`${platform.name} color`}
+                title={c.platformColor(platform.name)}
+                aria-label={c.platformColor(platform.name)}
                 onClick={() => onChange({ color: "" })}
               />
               <ColorPicker
@@ -148,10 +147,8 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
             </div>
           </div>
           <span className="hint">
-            {cta.mode === "end"
-              ? "The clip ends, then its last frame stays on screen with this. "
-              : ""}
-            Drag it in the preview to move it.
+            {cta.mode === "end" ? c.endHint : ""}
+            {c.dragHint}
           </span>
         </>
       )}
@@ -169,20 +166,21 @@ export function ColorPicker({
   active: boolean;
   onChange: (hex: string) => void;
 }) {
+  const c = useT().cta;
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const valid = /^#[0-9a-f]{6}$/i;
   return (
     <>
-      <label className={`swatch picker ${active ? "active" : ""}`} title="Pick any color">
-        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Pick any color" />
+      <label className={`swatch picker ${active ? "active" : ""}`} title={c.pickAny}>
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={c.pickAny} />
       </label>
       <input
         className={`hex ${valid.test(text) ? "" : "invalid"}`}
         value={text}
         maxLength={7}
         spellCheck={false}
-        aria-label="Hex color"
+        aria-label={c.hex}
         onChange={(e) => {
           let v = e.target.value.trim();
           if (v && !v.startsWith("#")) v = `#${v}`;
@@ -222,6 +220,7 @@ export function CtaOverlay({
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   // Width in clip pixels, measured, so the pill stays inside like the render.
   const [w, setW] = useState(0);
+  const dragTitle = useT().cta.dragToMove;
   useLayoutEffect(() => {
     if (pill.current) setW(pill.current.offsetWidth / k);
   });
@@ -262,7 +261,7 @@ export function CtaOverlay({
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      title={onMove ? "Drag to move" : undefined}
+      title={onMove ? dragTitle : undefined}
     >
       <div
         ref={pill}

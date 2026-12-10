@@ -1,6 +1,7 @@
 import { CaptionStyle } from "../lib/api";
 import FontPicker from "./FontPicker";
 import { ColorPicker } from "./CtaEditor";
+import { useT } from "../i18n";
 
 /** How captions look: font, size, colors, highlight and placement. */
 export default function CaptionControls({
@@ -10,35 +11,36 @@ export default function CaptionControls({
   style: CaptionStyle;
   onChange: (patch: Partial<CaptionStyle>) => void;
 }) {
+  const c = useT().captions;
   return (
     <div className="caption-controls">
       <FontPicker value={style.font} bold={style.bold} onChange={(font) => onChange({ font })} />
       <label>
-        Size · {style.size}
+        {c.size(style.size)}
         <input type="range" min={40} max={160} value={style.size} onChange={(e) => onChange({ size: Number(e.target.value) })} />
       </label>
       <div className="layout-toggles">
         {style.font !== "Arial Black" && style.font !== "Impact" && (
           <label className="check">
             <input type="checkbox" checked={style.bold} onChange={(e) => onChange({ bold: e.target.checked })} />
-            Bold
+            {c.bold}
           </label>
         )}
         <label className="check">
           <input type="checkbox" checked={style.uppercase} onChange={(e) => onChange({ uppercase: e.target.checked })} />
-          UPPERCASE
+          {c.uppercase}
         </label>
         <label className="check">
           <input type="checkbox" checked={style.shadow} onChange={(e) => onChange({ shadow: e.target.checked })} />
-          Shadow
+          {c.shadow}
         </label>
       </div>
       <div className="color-rows">
         {(
           [
-            ["color", "Text"],
-            ["highlight", "Spoken word"],
-            ["outlineColor", "Outline"],
+            ["color", c.text],
+            ["highlight", c.spokenWord],
+            ["outlineColor", c.outline],
           ] as const
         ).map(([key, label]) => (
           <div key={key} className="color-row">
@@ -50,14 +52,14 @@ export default function CaptionControls({
         ))}
       </div>
       <div className="field">
-        <span>Spoken word</span>
+        <span>{c.spokenWord}</span>
         <div className="segmented">
           {(
             [
-              ["color", "Color"],
-              ["pop", "Color + pop"],
-              ["box", "Box"],
-              ["none", "No highlight"],
+              ["color", c.modes.color],
+              ["pop", c.modes.pop],
+              ["box", c.modes.box],
+              ["none", c.modes.none],
             ] as const
           ).map(([id, label]) => (
             <button key={id} className={style.highlightMode === id ? "active" : ""} onClick={() => onChange({ highlightMode: id })}>
@@ -67,7 +69,7 @@ export default function CaptionControls({
         </div>
       </div>
       <div className="field">
-        <span>Words at a time</span>
+        <span>{c.wordsAtATime}</span>
         <div className="segmented">
           {[1, 2, 3, 4, 5].map((n) => (
             <button key={n} className={style.maxWords === n ? "active" : ""} onClick={() => onChange({ maxWords: n })}>
@@ -78,11 +80,11 @@ export default function CaptionControls({
       </div>
       <div className="grid2">
         <label>
-          Outline · {style.outline}px
+          {c.outlinePx(style.outline)}
           <input type="range" min={0} max={16} value={style.outline} onChange={(e) => onChange({ outline: Number(e.target.value) })} />
         </label>
         <label>
-          Height · {Math.round(style.position * 100)}% from the bottom
+          {c.height(Math.round(style.position * 100))}
           <input
             type="range"
             min={5}

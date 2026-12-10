@@ -4,6 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip } from "../lib/api";
 import { formatTime } from "../lib/format";
 import { revealLabel } from "../lib/platform";
+import { useT } from "../i18n";
 
 interface Props {
   jobId: string;
@@ -16,6 +17,7 @@ interface Props {
 
 /** Clips appear here as they finish rendering. */
 export default function RenderGrid({ jobId, currentId, only, onError }: Props) {
+  const text = useT().renderGrid;
   const [clips, setClips] = useState<Clip[]>([]);
 
   // The backend saves clips.json after each clip; check for new ones.
@@ -40,10 +42,8 @@ export default function RenderGrid({ jobId, currentId, only, onError }: Props) {
   return (
     <section className="card">
       <div className="row spread">
-        <h2>
-          Clips · {done} of {kept.length} ready
-        </h2>
-        <span className="hint">Play them here while the rest render.</span>
+        <h2>{text.ready(done, kept.length)}</h2>
+        <span className="hint">{text.playHint}</span>
       </div>
       <div className="render-grid">
         {kept.map((clip) => {
@@ -57,7 +57,7 @@ export default function RenderGrid({ jobId, currentId, only, onError }: Props) {
                 <video key={clip.renderedKey} src={`${convertFileSrc(clip.output!)}?v=${clip.renderedKey}#t=0.5`} controls preload="metadata" />
               ) : (
                 <div className="render-placeholder">
-                  <span>{state === "rendering" ? "Rendering…" : "Waiting"}</span>
+                  <span>{state === "rendering" ? text.rendering : text.waiting}</span>
                 </div>
               )}
               <div className="render-meta">
@@ -72,7 +72,7 @@ export default function RenderGrid({ jobId, currentId, only, onError }: Props) {
                     className="link-btn"
                     onClick={() => revealItemInDir(clip.output!).catch((e) => onError(String(e)))}
                   >
-                    {revealLabel}
+                    {revealLabel()}
                   </button>
                 )}
               </div>

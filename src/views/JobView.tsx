@@ -7,6 +7,7 @@ import ReviewView from "./ReviewView";
 import { toast } from "../lib/toast";
 import { isWindows, revealLabel } from "../lib/platform";
 import RenderGrid from "./RenderGrid";
+import { t, useT } from "../i18n";
 
 interface Props {
   initial: Job;
@@ -32,17 +33,6 @@ function toLines(words: Word[]): { start: number; text: string }[] {
   return lines;
 }
 
-const STAGE_TITLES: Record<Stage, string> = {
-  download: "Downloading audio",
-  model: "Downloading a model (first time only)",
-  prepare: "Preparing audio",
-  speech: "Finding speech in the audio",
-  transcribe: "Transcribing",
-  analyze: "Finding the best moments",
-  render: "Rendering clips",
-  ai: "Picking clips with AI",
-};
-
 /** Which progress stages belong to each running status. */
 const STATUS_STAGES: Record<string, Stage[]> = {
   downloading: ["download"],
@@ -52,22 +42,23 @@ const STATUS_STAGES: Record<string, Stage[]> = {
 };
 
 const STEPS = [
-  { label: "Audio", statuses: ["downloading"] },
-  { label: "Transcript", statuses: ["transcribing", "transcribed"] },
-  { label: "Moments", statuses: ["picking"] },
-  { label: "Review", statuses: ["review"] },
-  { label: "Clips", statuses: ["rendering"] },
-];
+  { id: "audio", statuses: ["downloading"] },
+  { id: "transcript", statuses: ["transcribing", "transcribed"] },
+  { id: "moments", statuses: ["picking"] },
+  { id: "review", statuses: ["review"] },
+  { id: "clips", statuses: ["rendering"] },
+] as const;
 
 /** "20261205" → "Dec 5, 2026" */
 function formatDate(d: string | null): string | null {
   if (!d || d.length !== 8) return null;
   const date = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
-  return date.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
+  return date.toLocaleDateString(t().locale, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function StepTracker({ job }: { job: Job }) {
-  const current = STEPS.findIndex((s) => s.statuses.includes(job.status));
+  const steps = useT().job.steps;
+  const current = STEPS.findIndex((s) => (s.statuses as readonly string[]).includes(job.status));
   // Failed/cancelled: show how far it got from what exists.
   const reached = current >= 0 ? current : job.wordCount != null ? 2 : job.audioPath || job.videoPath ? 1 : 0;
   const stopped = current < 0;
@@ -76,9 +67,9 @@ function StepTracker({ job }: { job: Job }) {
       {STEPS.map((s, i) => {
         const state = i < reached ? "done" : i === reached ? (stopped ? "stopped" : "current") : "todo";
         return (
-          <li key={s.label} className={state}>
+          <li key={s.id} className={state}>
             <span className="step-dot">{state === "done" ? "✓" : i + 1}</span>
-            {s.label}
+            {steps[s.id]}
           </li>
         );
       })}
@@ -87,6 +78,8 @@ function StepTracker({ job }: { job: Job }) {
 }
 
 export default function JobView({ initial, onNew, onDeleted }: Props) {
+  const text = useT();
+  const jt = text.job;
   const [job, setJob] = useState(initial);
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
@@ -184,7 +177,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [running]);
-  const elapsed = current?.startedAt ? `${formatDuration(now - current.startedAt)} elapsed` : null;
+  const elapsed = current?.startedAt ? text.time.elapsed(formatDuration(now - current.startedAt)) : null;
   // Rendering reports no time left; estimate it from the pace so far.
   const renderEta =
     stage === "render" && current?.startedAt && current.percent != null && current.percent > 2
@@ -230,11 +223,11 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   }
 
   async function cancel() {
-    const ok = await ask("Stop this job? You can retry it later.", {
-      title: "Cancel job",
+    const ok = await ask(jt.cancelAsk, {
+      title: jt.cancelTitle,
       kind: "warning",
-      okLabel: "Stop job",
-      cancelLabel: "Keep going",
+      okLabel: jt.stopJob,
+      cancelLabel: jt.keepGoing,
     });
     if (ok) await run(() => api.cancelJob(job.id));
   }
@@ -242,11 +235,12 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   async function remove() {
     await run(async () => {
       const size = await api.jobsDiskUsage([job.id]);
-      const ok = await ask(
-        `Delete this job? Its downloaded audio, transcript and clips (${formatBytes(size)}) are removed.` +
-          (job.videoPath ? " Your original video file is not touched." : ""),
-        { title: "Delete job", kind: "warning", okLabel: "Delete" },
-      );
+      const ok = await ask(jt.deleteAsk(formatBytes(size), !!job.videoPath), {
+        title: jt.deleteTitle,
+        kind: "warning",
+        okLabel: jt.delete,
+        cancelLabel: text.common.notNow,
+      });
       if (!ok) return;
       await api.deleteJob(job.id);
       onDeleted();
@@ -259,7 +253,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
         {job.thumbnail && <img className="thumb" src={job.thumbnail} alt="" />}
         <div className="job-heading">
           <h1 className="clamp2" title={job.title ?? undefined}>
-            {job.title ?? "New job"}
+            {job.title ?? jt.newJob}
           </h1>
           {meta.length > 0 ? (
             <p className="muted" title={source}>
@@ -274,10 +268,10 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
         {!running && (
           <div className="job-header-actions">
             <button className="small-btn" onClick={onNew}>
-              New clips
+              {text.common.newClips}
             </button>
             <button className="small-btn danger" onClick={remove}>
-              Delete job
+              {jt.deleteJob}
             </button>
           </div>
         )}
@@ -287,17 +281,17 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
 
       {job.status === "failed" && (
         <div className="banner error banner-action">
-          <span>{job.error ?? "Something went wrong."}</span>
+          <span>{job.error ?? jt.somethingWrong}</span>
           <button className="primary small-btn" onClick={retry}>
-            Retry
+            {jt.retry}
           </button>
         </div>
       )}
       {job.status === "cancelled" && (
         <div className="banner warn banner-action">
-          <span>Cancelled.</span>
+          <span>{jt.cancelled}</span>
           <button className="primary small-btn" onClick={retry}>
-            Retry
+            {jt.retry}
           </button>
         </div>
       )}
@@ -305,9 +299,9 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
       {running && stage && (
         <section className="card">
           <div className="row spread">
-            <h2>{STAGE_TITLES[stage]}</h2>
+            <h2>{jt.stages[stage]}</h2>
             <span className="muted">
-              {percent != null ? `${percent.toFixed(stage === "transcribe" ? 0 : 1)}%` : stage === "speech" || stage === "ai" ? "" : "Starting…"}
+              {percent != null ? `${percent.toFixed(stage === "transcribe" ? 0 : 1)}%` : stage === "speech" || stage === "ai" ? "" : text.common.starting}
             </span>
           </div>
           {percent == null ? (
@@ -325,29 +319,29 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
             <span className="muted small">
               {stage === "download" || stage === "model"
                 ? current?.downloadedBytes != null
-                  ? `${formatBytes(current.downloadedBytes)} of ${formatBytes(current.totalBytes)}` +
+                  ? jt.downloaded(formatBytes(current.downloadedBytes), formatBytes(current.totalBytes)) +
                     (current.speed ? ` · ${formatBytes(current.speed)}/s` : "") +
                     (current.detail ? ` · ${current.detail}` : "")
-                  : "Connecting…"
+                  : jt.connecting
                 : stage === "prepare"
-                  ? (current?.detail ? `${current.detail}…` : "Converting the audio for transcription…")
+                  ? (current?.detail ? `${current.detail}…` : jt.converting)
                   : stage === "speech"
-                    ? "Scanning the whole video for speech before transcribing."
+                    ? jt.scanning
                   : stage === "analyze"
-                    ? "Listening for loud reactions and bursts of speech…"
+                    ? jt.listening
                     : stage === "render"
-                      ? (current?.detail ?? "Starting…")
+                      ? (current?.detail ?? text.common.starting)
                     : stage === "ai"
-                      ? `${current?.detail ?? "Starting"}…`
-                    : "Runs on this computer; nothing is uploaded."}
+                      ? (current?.detail ? `${current.detail}…` : text.common.starting)
+                    : jt.localOnly}
             </span>
             <span className="muted small">
               {[
                 elapsed,
                 stage === "speech" && speechEstimate != null
-                  ? `usually about ${formatDuration(speechEstimate * 1000)}`
+                  ? jt.usuallyAbout(formatDuration(speechEstimate * 1000))
                   : stage === "ai"
-                    ? "usually about a minute"
+                    ? jt.usuallyMinute
                     : formatEta(displayEta),
               ]
                 .filter(Boolean)
@@ -355,7 +349,7 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
             </span>
           </div>
           <div className="actions">
-            <button onClick={cancel}>Cancel</button>
+            <button onClick={cancel}>{jt.cancel}</button>
           </div>
         </section>
       )}
@@ -367,8 +361,8 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
       {liveWords && job.status === "transcribing" && liveLines.length > 0 && (
         <section className="card">
           <div className="row spread">
-            <h2>Live transcript</h2>
-            <span className="hint">Misheard words? Add word fixes in Settings.</span>
+            <h2>{jt.liveTitle}</h2>
+            <span className="hint">{jt.liveHint}</span>
           </div>
           <div
             className="transcript"
@@ -393,24 +387,24 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
           <div className="stats">
             <div>
               <span className="stat-value">{job.durationMs != null ? formatTime(job.durationMs) : "?"}</span>
-              <span className="hint">Length</span>
+              <span className="hint">{jt.length}</span>
             </div>
             <div>
               <span className="stat-value">{languageName(job.language)}</span>
-              <span className="hint">Language</span>
+              <span className="hint">{jt.language}</span>
             </div>
             <div>
-              <span className="stat-value">{job.wordCount?.toLocaleString("en") ?? "?"}</span>
-              <span className="hint">Words</span>
+              <span className="stat-value">{job.wordCount?.toLocaleString(text.locale) ?? "?"}</span>
+              <span className="hint">{jt.words}</span>
             </div>
           </div>
           <div className="actions">
             {job.status === "transcribed" && (
               <button className="primary" onClick={() => run(async () => setJob(await api.retryJob(job.id)))}>
-                Find moments
+                {jt.findMoments}
               </button>
             )}
-            {media && <button onClick={() => run(() => revealItemInDir(media))}>{revealLabel}</button>}
+            {media && <button onClick={() => run(() => revealItemInDir(media))}>{revealLabel()}</button>}
           </div>
         </section>
       )}
@@ -422,12 +416,12 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
       {done && (
         <details className="card">
           <summary>
-            <h2>Full transcript</h2>
+            <h2>{jt.fullTranscript}</h2>
           </summary>
           {!transcript ? (
-            <p className="muted">Loading…</p>
+            <p className="muted">{text.common.loading}</p>
           ) : lines.length === 0 ? (
-            <p className="muted">No speech was found in this video.</p>
+            <p className="muted">{jt.noSpeech}</p>
           ) : (
             <div className="transcript">
               {lines.map((l, i) => (

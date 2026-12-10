@@ -160,7 +160,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
                     {formatTime(c.durationMs)} · {h.openStream}
                   </button>
                   <button className="link-btn" onClick={() => revealItemInDir(c.output).catch((e) => toast.error(e))}>
-                    {fileManagerName}
+                    {fileManagerName()}
                   </button>
                 </span>
               </div>

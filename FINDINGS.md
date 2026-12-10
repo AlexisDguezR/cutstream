@@ -21,10 +21,9 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 
 ## 3. Roadmap: Multilingual Support (English + Español)
 
-**Phase 1 is done** (`src/i18n/`, see CLAUDE.md): the `uiLanguage` setting (Auto / English / Español, in the Settings header and on the Welcome screen); the sidebar, Welcome, Home, New clips, My channels, the Look page header, all of Settings (About included), the update banner, and the busy and clear-jobs dialogs.
+**Phases 1 and 2 are done** (`src/i18n/`, see CLAUDE.md): the `uiLanguage` setting (Auto / English / Español, in the Settings header and on the Welcome screen) and every screen: sidebar, Welcome, Home, New clips, My channels, Settings (About included), the update banner, dialogs, the job screen, review, rendered clips and the Look editor.
 
 ### Still to do
-1. **Phase 2 (job screens):** `JobView` (stages, status, `~5m left` in `src/lib/format.ts`), `ReviewView`, `RenderGrid`, and the Look editor (`LayoutEditor`, `CaptionControls`, `CtaEditor`, `FontPicker`, `Timeline`). Dates and numbers there still use `"en"` explicitly; switch them to `t().locale`.
-2. **Phase 3 (messages from Rust):** errors, progress details and tool descriptions from `download.rs`, `transcribe.rs`, `models.rs`, `render.rs`, `tools.rs`, `ytdlp.rs` and `lib.rs` are English. Either send structured keys the frontend translates, or pass the UI language to the backend.
-3. **Third-party notes** in `src/lib/licenses.ts` (Settings → About) are English.
-4. **Installer (Windows NSIS):** add `languages: ["English", "SpanishInternational"]` in `src-tauri/tauri.windows.conf.json` (NSIS picks the Windows UI language) and a `src-tauri/windows/SpanishInternational.nsh` like `English.nsh`: Tauri's own Spanish strings plus our wording, listed under `customLanguageFiles`.
+1. **Phase 3 (messages from Rust):** errors, progress details and tool descriptions from `download.rs`, `transcribe.rs`, `models.rs`, `render.rs`, `tools.rs`, `ytdlp.rs` and `lib.rs` are English. Either send structured keys the frontend translates, or pass the UI language to the backend.
+2. **Third-party notes** in `src/lib/licenses.ts` (Settings → About) are English.
+3. **Installer (Windows NSIS):** add `languages: ["English", "SpanishInternational"]` in `src-tauri/tauri.windows.conf.json` (NSIS picks the Windows UI language) and a `src-tauri/windows/SpanishInternational.nsh` like `English.nsh`: Tauri's own Spanish strings plus our wording, listed under `customLanguageFiles`.

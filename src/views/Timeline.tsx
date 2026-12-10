@@ -1,5 +1,6 @@
 import { PointerEvent, useEffect, useRef, useState } from "react";
 import { formatTime } from "../lib/format";
+import { useT } from "../i18n";
 
 /** Loudness is measured every this many ms (scoring.rs FRAME_MS). */
 const FRAME_MS = 500;
@@ -30,6 +31,7 @@ function barHeight(db: number) {
 
 /** The stream's loudness around a clip, with handles to drag its edges. */
 export default function Timeline({ start, end, durationMs, loudness, playhead, onChange, onDraft }: Props) {
+  const tl = useT().timeline;
   // The visible window follows the clip, but not while dragging (it would
   // slide under the pointer).
   const [view, setView] = useState(() => window_(start, end, durationMs));
@@ -122,7 +124,7 @@ export default function Timeline({ start, end, durationMs, loudness, playhead, o
             onPointerDown={(ev) => down(ev, edge)}
             role="slider"
             tabIndex={0}
-            aria-label={edge === "start" ? "Clip start" : "Clip end"}
+            aria-label={edge === "start" ? tl.clipStart : tl.clipEnd}
             aria-valuetext={formatTime(edge === "start" ? s : e)}
             onKeyDown={(ev) => {
               // Arrows nudge 1 s; with Shift, 5 s.
@@ -135,21 +137,21 @@ export default function Timeline({ start, end, durationMs, loudness, playhead, o
       </div>
       <div className="timeline-labels">
         <span className="timeline-edge">
-          <button type="button" className="nudge-btn" onClick={() => nudge("start", -1000)} title="Start 1 s earlier" aria-label="Start 1 second earlier">
+          <button type="button" className="nudge-btn" onClick={() => nudge("start", -1000)} title={tl.startEarlier} aria-label={tl.startEarlier}>
             −1s
           </button>
           <span>{formatTime(s)}</span>
-          <button type="button" className="nudge-btn" onClick={() => nudge("start", 1000)} title="Start 1 s later" aria-label="Start 1 second later">
+          <button type="button" className="nudge-btn" onClick={() => nudge("start", 1000)} title={tl.startLater} aria-label={tl.startLater}>
             +1s
           </button>
         </span>
         <span className="timeline-length">{((e - s) / 1000).toFixed(draft ? 1 : 0)} s</span>
         <span className="timeline-edge">
-          <button type="button" className="nudge-btn" onClick={() => nudge("end", -1000)} title="End 1 s earlier" aria-label="End 1 second earlier">
+          <button type="button" className="nudge-btn" onClick={() => nudge("end", -1000)} title={tl.endEarlier} aria-label={tl.endEarlier}>
             −1s
           </button>
           <span>{formatTime(e)}</span>
-          <button type="button" className="nudge-btn" onClick={() => nudge("end", 1000)} title="End 1 s later" aria-label="End 1 second later">
+          <button type="button" className="nudge-btn" onClick={() => nudge("end", 1000)} title={tl.endLater} aria-label={tl.endLater}>
             +1s
           </button>
         </span>

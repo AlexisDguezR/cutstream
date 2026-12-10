@@ -6,6 +6,7 @@ import { api, Clip, cloudName, Job, LANGUAGES, Transcript, TranslationLine, Word
 import { toast } from "../lib/toast";
 import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
+import { Dict, t, useT } from "../i18n";
 import LayoutEditor from "./LayoutEditor";
 import Timeline from "./Timeline";
 
@@ -23,6 +24,8 @@ type Tab = "clips" | "look";
 const lastSelected = new Map<string, string>();
 
 export default function ReviewView({ job, transcript, onTranscript, onError }: Props) {
+  const text = useT();
+  const rv = text.review;
   const [tab, setTab] = useState<Tab>("clips");
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [selected, setSelected] = useState<string | null>(() => lastSelected.get(job.id) ?? null);
@@ -118,7 +121,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       await el.play();
       setPlaying(clip.id);
     } catch (e) {
-      onError(`Could not play the audio: ${e}`);
+      onError(rv.playFailed(String(e)));
     } finally {
       setLoadingAudio(false);
     }
@@ -153,23 +156,18 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       onError(String(e));
     }
   }
-  const [aiLabel, setAiLabel] = useState({
-    text: "Pick with local AI",
-    hint: "Free and private: a model on this computer picks and titles the best moments. Downloads 2.5 GB the first time.",
-  });
   useEffect(() => {
     api
       .getSettings()
       .then((s) => {
         setAiIsCloud(s.pickMode === "cloud");
-        if (s.pickMode === "cloud") {
-          const name = cloudName(s);
-          setAiName(name);
-          setAiLabel({ text: `Pick with ${name}`, hint: `Sends the moments' text to ${name} with your key.` });
-        }
+        if (s.pickMode === "cloud") setAiName(cloudName(s));
       })
       .catch(() => {});
   }, []);
+  const aiLabel = aiName
+    ? { text: rv.pickCloud(aiName), hint: rv.pickCloudHint(aiName) }
+    : { text: rv.pickLocal, hint: rv.pickLocalHint };
 
   async function pickWithAi() {
     if (!clips) return;
@@ -193,7 +191,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       await api.saveClips(job.id, clips);
       const next = await api.moreClips(job.id, 12);
       if (next.length === clips.length) setNoMore(true);
-      else toast.ok(`Found ${next.length - clips.length} more moments.`);
+      else toast.ok(rv.foundMore(next.length - clips.length));
       setClips(next);
     } catch (e) {
       onError(String(e));
@@ -202,7 +200,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     }
   }
 
-  if (!clips) return <p className="muted">Loading moments…</p>;
+  if (!clips) return <p className="muted">{rv.loading}</p>;
 
   const kept = clips.filter((c) => c.keep).length;
   // Until the check answers, assume every kept clip needs rendering.
@@ -249,18 +247,18 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       <div className="review-head">
         <div className="segmented review-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "clips"} className={tab === "clips" ? "active" : ""} onClick={() => setTab("clips")}>
-            Clips · {kept} of {clips.length}
+            {rv.clipsTab(kept, clips.length)}
           </button>
           <button role="tab" aria-selected={tab === "look"} className={tab === "look" ? "active" : ""} onClick={() => setTab("look")}>
-            Look
+            {text.nav.look}
           </button>
         </div>
         <span className="hint review-hint">
           {tab === "clips"
             ? clips.some((c) => c.aiNote)
-              ? "AI picks first, then by score."
-              : "Ranked by score."
-            : "Layout, captions and call to action, for every clip."}
+              ? rv.aiFirst
+              : rv.ranked
+            : rv.lookHint}
         </span>
         {tab === "clips" && clips.length > 0 && (
           <button onClick={pickWithAi} title={aiLabel.hint}>
@@ -273,19 +271,19 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       <div hidden={tab !== "look"}>
         <section className="card caption-language">
           <label>
-            Caption language
+            {text.newJob.captionLanguage}
             <select value={captionLang} onChange={(e) => changeCaptionLanguage(e.target.value)}>
               {LANGUAGES.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.id === "auto" && job.language ? `As spoken (${languageLabel(job.language)})` : l.label}
+                  {l.id === "auto" && job.language ? rv.asSpoken(languageLabel(job.language)) : languageLabel(l.id)}
                 </option>
               ))}
             </select>
           </label>
           <span className="hint">
             {translating(job, captionLang)
-              ? `Captions are translated when you render, by ${aiName ?? "the free local AI on this computer (downloads 2.5 GB once)"}. Fix any line in the clip's details.`
-              : "Captions show what was said."}
+              ? rv.translatedBy(aiName ?? rv.localAiWho)
+              : rv.showsSaid}
           </span>
         </section>
         {clips.length > 0 && (
@@ -302,10 +300,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
       {tab === "clips" && clips.length === 0 && (
         <section className="card">
-          <p className="muted">
-            No moments stood out. This happens with very quiet streams; try lowering the minimum clip length or
-            adding reaction words in Settings.
-          </p>
+          <p className="muted">{rv.noMoments}</p>
         </section>
       )}
 
@@ -313,22 +308,22 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
         <div className="review-split">
           <div className="clip-list-col">
             <div className="bulk-bar">
-              <span className="hint">Keep</span>
+              <span className="hint">{rv.keep}</span>
               <button className="small-btn" onClick={() => keepWhere(() => true)} disabled={kept === clips.length}>
-                All
+                {rv.all}
               </button>
               <button
                 className="small-btn"
                 onClick={() => keepWhere((_, rank) => rank < 5)}
-                title="Keep the 5 highest-scoring moments, drop the rest"
+                title={rv.top5Title}
               >
-                Top 5
+                {rv.top5}
               </button>
               <button className="small-btn" onClick={() => keepWhere(() => false)} disabled={kept === 0}>
-                None
+                {rv.none}
               </button>
             </div>
-            <ul className="clip-list" role="listbox" aria-label="Moments" tabIndex={0} onKeyDown={onListKey}>
+            <ul className="clip-list" role="listbox" aria-label={rv.momentsAria} tabIndex={0} onKeyDown={onListKey}>
               {clips.map((c, i) => {
                 const stale = outdated?.includes(c.id) && !!c.output;
                 const done = !!c.output && !!c.renderedKey && !stale;
@@ -344,7 +339,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
                     <input
                       type="checkbox"
                       checked={c.keep}
-                      aria-label={`Keep ${c.title}`}
+                      aria-label={rv.keepAria(c.title)}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => edit(c.id, { keep: e.target.checked })}
                     />
@@ -355,11 +350,11 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
                       <span className="clip-row-meta">
                         {c.aiNote && <span className="badge ai">AI</span>}
                         <span>{Math.round((c.end - c.start) / 1000)} s</span>
-                        <span className="mini-score" title={`Score ${c.score}`}>
+                        <span className="mini-score" title={rv.score(c.score)}>
                           <span style={{ width: `${c.score}%` }} />
                         </span>
-                        {done && <span className="dot-label ok">Rendered</span>}
-                        {stale && <span className="dot-label warn">Out of date</span>}
+                        {done && <span className="dot-label ok">{rv.rendered}</span>}
+                        {stale && <span className="dot-label warn">{rv.outOfDate}</span>}
                       </span>
                     </div>
                   </li>
@@ -368,14 +363,14 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
             </ul>
             <span className="hint shortcut-hint">
               <kbd>↑</kbd>
-              <kbd>↓</kbd> move · <kbd>Space</kbd> play · <kbd>K</kbd> keep · <kbd>X</kbd> drop
+              <kbd>↓</kbd> {rv.keyMove} · <kbd>{rv.keySpace}</kbd> {rv.keyPlay} · <kbd>K</kbd> {rv.keyKeep} · <kbd>X</kbd> {rv.keyDrop}
             </span>
             <div className="clip-list-foot">
               {noMore ? (
-                <span className="hint">No more moments stand out in this stream.</span>
+                <span className="hint">{rv.noMore}</span>
               ) : (
                 <button className="small-btn" onClick={findMore} disabled={finding}>
-                  {finding ? "Finding…" : "Find 12 more moments"}
+                  {finding ? rv.finding : rv.findMore}
                 </button>
               )}
             </div>
@@ -417,23 +412,23 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
         <div className="render-bar">
           <button className="primary" disabled={kept === 0 || todo === 0} onClick={() => render()}>
             {todo === 0
-              ? "All clips are up to date"
+              ? rv.upToDate
               : rerender > 0
-                ? `Re-render ${todo} clip${todo === 1 ? "" : "s"} with your changes`
-                : `Render ${todo} clip${todo === 1 ? "" : "s"}`}
+                ? rv.rerender(todo)
+                : rv.render(todo)}
           </button>
           <span className="muted">
             {kept === 0
-              ? "Tick the clips you want."
+              ? rv.tick
               : todo === 0
-                ? `${kept} clip${kept === 1 ? "" : "s"} rendered with the current layout and captions.`
+                ? rv.renderedAll(kept)
                 : rerender > 0
-                  ? `${rerender} already rendered clip${rerender === 1 ? "" : "s"} changed. Up-to-date clips are skipped.`
-                  : "Vertical 1080×1920 with captions."}
+                  ? rv.changed(rerender)
+                  : rv.vertical}
           </span>
           {tab === "clips" && (
             <button className="link-btn" onClick={() => setTab("look")}>
-              Check layout and captions first
+              {rv.checkFirst}
             </button>
           )}
         </div>
@@ -443,7 +438,22 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 }
 
 function languageLabel(code: string): string {
-  return LANGUAGES.find((l) => l.id === code)?.label ?? code;
+  return t().captionLanguages[code] ?? LANGUAGES.find((l) => l.id === code)?.label ?? code;
+}
+
+/** A clip's reason (saved in English by scoring.rs and ai.rs) in the UI's language. */
+function reasonText(reason: string, text: Dict): string {
+  const r = text.reasons;
+  if (reason === "AI pick") return r.aiPick;
+  if (reason === "Exclamations") return r.exclamations;
+  if (reason === "Steady talking") return r.steady;
+  let m = reason.match(/^Loud reaction \(\+(\d+) dB over normal voice\)$/);
+  if (m) return r.loud(m[1]);
+  m = reason.match(/^Talking fast \((\d+) words\/min\)$/);
+  if (m) return r.fast(m[1]);
+  m = reason.match(/^Says (.+)$/);
+  if (m) return r.says(m[1]);
+  return reason;
 }
 
 /** Captions are translated: a language other than the spoken one is set. */
@@ -477,10 +487,10 @@ interface DetailProps {
 
 /** Why a frame couldn't be made, in a few words. */
 function frameReason(error: string): string {
-  if (!navigator.onLine) return "no internet connection.";
+  if (!navigator.onLine) return t().review.noInternet;
   const msg = error.replace(/^Could not get a frame( of the video)?: /, "").trim();
   if (/unable to download|getaddrinfo|nodename nor servname|timed out|connection/i.test(msg)) {
-    return "couldn't reach the video site. Check the internet connection.";
+    return t().review.cantReach;
   }
   const short = msg.length > 140 ? `${msg.slice(0, 140)}…` : msg;
   return short.endsWith(".") || short.endsWith("…") ? short : `${short}.`;
@@ -489,6 +499,8 @@ function frameReason(error: string): string {
 /** Everything about the selected clip. */
 function ClipDetail(p: DetailProps) {
   const { job, clip } = p;
+  const text = useT();
+  const rv = text.review;
   // The edges while one is being dragged, so the text follows them.
   const [dragged, setDragged] = useState<{ start: number; end: number } | null>(null);
   const range = dragged ?? clip;
@@ -575,18 +587,18 @@ function ClipDetail(p: DetailProps) {
           <img src={frame} alt="" className="clip-frame" />
         ) : (
           frameError ? (
-            <button className="clip-frame empty" onClick={() => setFrameTry((n) => n + 1)} title="Try again">
+            <button className="clip-frame empty" onClick={() => setFrameTry((n) => n + 1)} title={rv.tryAgain}>
               <span className="hint">
-                No preview frame: {frameError}
+                {rv.noFrame(frameError)}
                 <br />
-                Click to try again.
+                {rv.clickRetry}
               </span>
             </button>
           ) : (
             <div className="clip-frame skeleton-block" />
           )
         )}
-        <button className="play-btn" onClick={p.onPlay} disabled={p.loadingAudio} aria-label={p.playing ? "Stop" : "Play"}>
+        <button className="play-btn" onClick={p.onPlay} disabled={p.loadingAudio} aria-label={p.playing ? rv.stop : rv.play}>
           {p.loadingAudio ? <span className="spinner" aria-hidden="true" /> : p.playing ? "■" : "▶"}
         </button>
       </div>
@@ -604,22 +616,22 @@ function ClipDetail(p: DetailProps) {
       <div className="row spread">
         <label className="check">
           <input type="checkbox" checked={clip.keep} onChange={(e) => p.onEdit({ keep: e.target.checked })} />
-          Keep clip {p.number}
+          {rv.keepClip(p.number)}
         </label>
-        <span className="score" title="How strongly this moment stands out compared with the best one in the stream (100).">
-          <span className="score-label">Score {clip.score}</span>
+        <span className="score" title={rv.scoreTitle}>
+          <span className="score-label">{rv.score(clip.score)}</span>
           <span className="score-bar">
             <span style={{ width: `${clip.score}%` }} />
           </span>
         </span>
       </div>
 
-      <label className="title-field" title="Click to rename this clip">
+      <label className="title-field" title={rv.renameTitle}>
         <input
           className="title"
           value={clip.title}
           onChange={(e) => p.onEdit({ title: e.target.value })}
-          aria-label="Clip title"
+          aria-label={rv.clipTitle}
         />
         <span className="title-pencil" aria-hidden="true">✎</span>
       </label>
@@ -627,7 +639,7 @@ function ClipDetail(p: DetailProps) {
       <div className="chips">
         {clip.reasons.map((r) => (
           <span key={r} className={`chip ${r === "AI pick" ? "ai" : ""}`}>
-            {r}
+            {reasonText(r, text)}
           </span>
         ))}
       </div>
@@ -637,8 +649,8 @@ function ClipDetail(p: DetailProps) {
         <div className="clip-text-row">
           <p className="clip-text">{words.length === 0 ? "…" : clipText}</p>
           {words.length > 0 && (
-            <button className="small-btn" onClick={() => setDraft(clipText)} title="Fix what the speech recognition got wrong">
-              Edit text
+            <button className="small-btn" onClick={() => setDraft(clipText)} title={rv.editTextTitle}>
+              {rv.editText}
             </button>
           )}
         </div>
@@ -660,23 +672,23 @@ function ClipDetail(p: DetailProps) {
                 setDraft(null);
               }
             }}
-            aria-label="Clip text"
+            aria-label={rv.clipText}
           />
           <div className="row">
             <button className="primary small-btn" onClick={saveText} disabled={savingText}>
-              {savingText ? "Saving…" : "Save"}
+              {savingText ? rv.saving : rv.save}
             </button>
             <button className="small-btn" onClick={() => setDraft(null)} disabled={savingText}>
-              Cancel
+              {text.job.cancel}
             </button>
-            <span className="hint">Enter to save · Esc to cancel. Words keep their timing.</span>
+            <span className="hint">{rv.enterHint}</span>
           </div>
         </div>
       )}
 
       {p.translateTo && (
         <div className="translation">
-          <span className="field-label">{languageLabel(p.translateTo)} captions</span>
+          <span className="field-label">{rv.captionsIn(languageLabel(p.translateTo))}</span>
           {p.translation ? (
             <ol className="translation-lines">
               {p.translation.map((l, i) => (
@@ -696,24 +708,24 @@ function ClipDetail(p: DetailProps) {
                           setFixingLine(null);
                         }
                       }}
-                      aria-label={`Fix the translation of "${l.source}"`}
+                      aria-label={rv.fixTranslation(l.source)}
                     />
                   ) : (
                     <button className={`line ${l.text ? "" : "removed"}`} onClick={() => {
                         cancelLine.current = false;
                         setFixingLine({ index: i, text: l.text });
                       }}>
-                      {l.text || "(no caption)"}
+                      {l.text || rv.noCaption}
                     </button>
                   )}
                 </li>
               ))}
             </ol>
           ) : (
-            <span className="hint">Translated when you render this clip.</span>
+            <span className="hint">{rv.translatedOnRender}</span>
           )}
           {p.translation && !fixingLine && (
-            <span className="hint">Click a line to fix it; hover to see what was said. Empty removes it.</span>
+            <span className="hint">{rv.lineHint}</span>
           )}
         </div>
       )}
@@ -732,9 +744,9 @@ function ClipDetail(p: DetailProps) {
           )}
           <div className="rendered-info">
             {p.stale && clip.output ? (
-              <span className="pill warn-pill">Out of date · re-render to apply your changes</span>
+              <span className="pill warn-pill">{rv.outOfDatePill}</span>
             ) : (
-              rendered && <span className="pill ok">Rendered</span>
+              rendered && <span className="pill ok">{rv.rendered}</span>
             )}
             {clip.output && (
               <span className="muted small path" title={clip.output}>
@@ -744,12 +756,12 @@ function ClipDetail(p: DetailProps) {
             <div className="row">
               {clip.keep && p.stale && (
                 <button className="primary" onClick={p.onRender}>
-                  {clip.output ? "Re-render this clip" : "Render this clip"}
+                  {clip.output ? rv.rerenderThis : rv.renderThis}
                 </button>
               )}
               {clip.output && (
                 <button onClick={() => revealItemInDir(clip.output!).catch((e) => p.onError(String(e)))}>
-                  {revealLabel}
+                  {revealLabel()}
                 </button>
               )}
             </div>

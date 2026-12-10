@@ -17,9 +17,9 @@ export function formatEta(s: number | null): string {
   if (s == null) return "";
   const m = Math.floor(s / 60);
   const h = Math.floor(m / 60);
-  if (h > 0) return `~${h}h ${m % 60}m left`;
-  if (m > 0) return `~${m}m ${s % 60}s left`;
-  return `~${s}s left`;
+  if (h > 0) return t().time.leftH(h, m % 60);
+  if (m > 0) return t().time.leftM(m, s % 60);
+  return t().time.leftS(s);
 }
 
 /** 3725000 → "1:02:05", 65000 → "1:05" */

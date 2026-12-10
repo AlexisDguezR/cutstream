@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, FontInfo } from "../lib/api";
 import { loadCaptionFont } from "../lib/fonts";
 import { toast } from "../lib/toast";
+import { t, useT } from "../i18n";
 
 interface Props {
   value: string;
@@ -14,6 +15,8 @@ interface Props {
  * first time they're picked), and any other Google font added by name.
  */
 export default function FontPicker({ value, bold, onChange }: Props) {
+  const text = useT();
+  const ft = text.fonts;
   const [fonts, setFonts] = useState<FontInfo[]>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export default function FontPicker({ value, bold, onChange }: Props) {
       .then((f) => {
         onChange(f.family);
         setName("");
-        toast.ok(`${f.family} added`);
+        toast.ok(t().fonts.added(f.family));
         return refresh();
       })
       .catch(toast.error)
@@ -72,21 +75,21 @@ export default function FontPicker({ value, bold, onChange }: Props) {
 
   return (
     <div className="field font-picker">
-      <span>Font{busy ? ` · downloading ${busy}…` : ""}</span>
+      <span>{ft.font}{busy ? ft.downloading(busy) : ""}</span>
       <select value={value} onChange={(e) => pick(e.target.value)} disabled={!!busy}>
         {!known && <option value={value}>{value}</option>}
-        <optgroup label="On every computer">
+        <optgroup label={ft.everyComputer}>
           {system.map((f) => (
             <option key={f.family} value={f.family}>
               {f.family}
             </option>
           ))}
         </optgroup>
-        <optgroup label="Google Fonts">
+        <optgroup label={ft.google}>
           {google.map((f) => (
             <option key={f.family} value={f.family}>
               {f.family}
-              {f.ready ? "" : " (downloads once)"}
+              {f.ready ? "" : ft.downloadsOnce}
             </option>
           ))}
         </optgroup>
@@ -94,26 +97,24 @@ export default function FontPicker({ value, bold, onChange }: Props) {
       <div className="row">
         <input
           value={name}
-          placeholder="Another Google font, e.g. Poppins"
+          placeholder={ft.anotherPlaceholder}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && add()}
           disabled={!!busy}
         />
         <button onClick={add} disabled={!name.trim() || !!busy}>
-          Add
+          {text.common.add}
         </button>
       </div>
       {failed?.family === value && (
         <div className="font-warning" role="alert">
-          <span>
-            {value} isn't downloaded yet. {failed.reason} Until it is, the preview and rendered clips use Arial Black.
-          </span>
+          <span>{ft.notDownloaded(value, failed.reason)}</span>
           <button className="small-btn" onClick={() => fetchFont(value)} disabled={!!busy}>
-            Try again
+            {text.review.tryAgain}
           </button>
         </div>
       )}
-      <span className="hint">Any font from fonts.google.com, free to use. Downloaded once, then works offline.</span>
+      <span className="hint">{ft.hint}</span>
     </div>
   );
 }
