@@ -17,7 +17,6 @@ use crate::tools;
 /// Prefixes for our `--print` / `--progress-template` lines so they can't be
 /// confused with yt-dlp's other output.
 const TAG_PROGRESS: &str = "CLIPPER_PROGRESS ";
-const TAG_TITLE: &str = "CLIPPER_TITLE ";
 const TAG_META: &str = "CLIPPER_META ";
 const TAG_FILE: &str = "CLIPPER_FILE ";
 
@@ -113,12 +112,12 @@ fn attempt(
 %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s \
 %(progress.fragment_index)s %(progress.fragment_count)s"
         ))
+        // JSON output escapes non-ASCII as \uXXXX, so Windows codepages can't
+        // mangle titles or file paths with accented characters.
         .arg("--print")
-        .arg(format!("before_dl:{TAG_TITLE}%(title)s"))
+        .arg(format!("before_dl:{TAG_META}%(.{{title,uploader,upload_date,duration,thumbnail,filesize_approx,tbr}})j"))
         .arg("--print")
-        .arg(format!("before_dl:{TAG_META}%(.{{uploader,upload_date,duration,thumbnail,filesize_approx,tbr}})j"))
-        .arg("--print")
-        .arg(format!("after_move:{TAG_FILE}%(filepath)s"))
+        .arg(format!("after_move:{TAG_FILE}%(filepath)j"))
         .arg("-o")
         .arg(dir.join("audio.%(ext)s"));
     // Apps opened from Finder don't get the shell PATH, so point yt-dlp at
@@ -127,7 +126,7 @@ fn attempt(
         cmd.arg("--ffmpeg-location").arg(ff);
     }
     cmd.arg("--").arg(url);
-    cmd.env("PYTHONUTF8", "1");
+    cmd.env("PYTHONUTF8", "1").env("PYTHONIOENCODING", "utf-8");
 
     let mut file: Option<String> = None;
     let mut last_error: Option<String> = None;
@@ -143,12 +142,6 @@ fn attempt(
                 if let Some(p) = parse_progress(&job.id, rest) {
                     p.emit(app);
                 }
-            } else if let Some(title) = line.strip_prefix(TAG_TITLE) {
-                let title = title.trim();
-                if !title.is_empty() && title != "NA" {
-                    job.title = Some(title.to_string());
-                    jobs::publish(app, job);
-                }
             } else if let Some(meta) = line.strip_prefix(TAG_META) {
                 if let Some(size) = serde_json::from_str::<serde_json::Value>(meta).ok().and_then(|v| size_estimate_of(&v)) {
                     size_estimate.store(size as u64, std::sync::atomic::Ordering::Relaxed);
@@ -157,7 +150,9 @@ fn attempt(
                     jobs::publish(app, job);
                 }
             } else if let Some(f) = line.strip_prefix(TAG_FILE) {
-                file = Some(f.trim().to_string());
+                if let Some(path) = parse_filepath(f) {
+                    file = Some(path);
+                }
             } else if let Some(err) = line.strip_prefix("ERROR:") {
                 last_error = Some(err.trim().to_string());
             }
@@ -221,13 +216,14 @@ fn watch_growth(
     }
 }
 
-/// Fill channel, date, length and thumbnail from yt-dlp's JSON. True if
+/// Fill title, channel, date, length and thumbnail from yt-dlp's JSON. True if
 /// anything changed.
 fn apply_meta(job: &mut Job, json: &str) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
     };
     let text = |k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    job.title = text("title").filter(|t| t != "NA").or(job.title.take());
     job.channel = text("uploader").or(job.channel.take());
     job.upload_date = text("upload_date").or(job.upload_date.take());
     job.thumbnail = text("thumbnail").filter(|t| t.starts_with("https://")).or(job.thumbnail.take());
@@ -236,6 +232,20 @@ fn apply_meta(job: &mut Job, json: &str) -> bool {
         job.duration_ms = v["duration"].as_f64().map(|d| (d * 1000.0) as u64);
     }
     true
+}
+
+/// Decode a JSON-encoded file path from yt-dlp's `%(filepath)j` (ASCII-safe
+/// `\uXXXX` escapes), ignoring `null` or empty values.
+fn parse_filepath(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if let Ok(path) = serde_json::from_str::<String>(s) {
+        let path = path.trim();
+        return (!path.is_empty() && path != "NA").then(|| path.to_string());
+    }
+    if s.is_empty() || s == "null" || s == "NA" {
+        return None;
+    }
+    Some(s.to_string())
 }
 
 /// Parse "downloaded total total_estimate speed eta fragment_index
@@ -306,12 +316,24 @@ mod tests {
             "status": "downloading", "title": null, "videoPath": null, "error": null
         }))
         .unwrap();
-        let meta = r#"{"uploader": "T1MK1LL3R4LL", "upload_date": "20261205", "duration": 22010, "thumbnail": "https://static-cdn.jtvnw.net/x.jpg"}"#;
+        let meta = r#"{"title": "T-3 Ep. #081 \u00bfse acaba hoy el acto 2?", "uploader": "T1MK1LL3R4LL", "upload_date": "20261205", "duration": 22010, "thumbnail": "https://static-cdn.jtvnw.net/x.jpg"}"#;
         assert!(apply_meta(&mut job, meta));
+        assert_eq!(job.title.as_deref(), Some("T-3 Ep. #081 ¿se acaba hoy el acto 2?"));
         assert_eq!(job.channel.as_deref(), Some("T1MK1LL3R4LL"));
         assert_eq!(job.upload_date.as_deref(), Some("20261205"));
         assert_eq!(job.duration_ms, Some(22_010_000));
         assert!(job.thumbnail.is_some());
+    }
+
+    #[test]
+    fn decodes_json_filepath() {
+        assert_eq!(
+            parse_filepath(r#""C:\\Users\\Jos\u00e9\\AppData\\audio.m4a""#).as_deref(),
+            Some(r"C:\Users\José\AppData\audio.m4a")
+        );
+        assert_eq!(parse_filepath("null"), None);
+        assert_eq!(parse_filepath("NA"), None);
+        assert_eq!(parse_filepath(r#""""#), None);
     }
 
     #[test]

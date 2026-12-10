@@ -87,6 +87,7 @@ fn videos_once(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
             .arg("--")
             .arg(&url)
             .env("PYTHONUTF8", "1")
+            .env("PYTHONIOENCODING", "utf-8")
             .output()
             .map_err(|e| format!("Could not start yt-dlp: {e}"))?;
         if out.status.success() {

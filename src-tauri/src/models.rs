@@ -73,7 +73,7 @@ fn ensure(app: &AppHandle, task: &Task, job_id: &str, file: &str, url: &str) -> 
         return Ok(path); // another job just finished it
     }
     let part = path.with_extension("bin.part");
-    let result = fetch(app, task, job_id, url, &part);
+    let result = fetch(app, task, job_id, url, &part, None);
     match result {
         Ok(()) => {
             fs::rename(&part, &path).map_err(|e| e.to_string())?;
@@ -86,7 +86,126 @@ fn ensure(app: &AppHandle, task: &Task, job_id: &str, file: &str, url: &str) -> 
     }
 }
 
-fn fetch(app: &AppHandle, task: &Task, job_id: &str, url: &str, dest: &PathBuf) -> Result<(), StepError> {
+/// On Windows with an NVIDIA GPU, download the CUDA build of `whisper-cli`
+/// once into `<app data>/tools/whisper-cli-cuda/` so transcription runs on
+/// the GPU instead of CPU (keeping the installer small for everyone else).
+#[cfg(not(windows))]
+pub fn whisper_cuda(_app: &AppHandle, _task: &Task, _job_id: &str) -> Result<Option<PathBuf>, StepError> {
+    Ok(None)
+}
+
+#[cfg(windows)]
+pub fn whisper_cuda(app: &AppHandle, task: &Task, job_id: &str) -> Result<Option<PathBuf>, StepError> {
+    const TAG: &str = "b5907";
+    const URL: &str = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip";
+
+    if !crate::system::info().gpu.as_ref().is_some_and(|g| g.vendor == "nvidia") {
+        return Ok(None);
+    }
+    let tools_dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("tools");
+    let dir = tools_dir.join("whisper-cli-cuda");
+    let exe = dir.join("whisper-cli.exe");
+    let marker = dir.join(".version");
+    let ready = || exe.is_file() && fs::read_to_string(&marker).ok().as_deref() == Some(TAG);
+    if ready() {
+        return Ok(Some(exe));
+    }
+
+    let _guard = DOWNLOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if ready() {
+        return Ok(Some(exe));
+    }
+    fs::create_dir_all(&tools_dir).map_err(|e| e.to_string())?;
+    let zip_part = tools_dir.join("whisper-cli-cuda.zip.part");
+    let staging = tools_dir.join("whisper-cli-cuda-new");
+    let _ = fs::remove_dir_all(&staging);
+
+    let dl = fetch(
+        app,
+        task,
+        job_id,
+        URL,
+        &zip_part,
+        Some("Downloading NVIDIA GPU support for transcription"),
+    );
+    if let Err(e) = dl {
+        let _ = fs::remove_file(&zip_part);
+        return Err(e);
+    }
+
+    let extracted = extract_whisper_cuda(&zip_part, &staging);
+    let _ = fs::remove_file(&zip_part);
+    let staged_exe = match extracted {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e.into());
+        }
+    };
+    // Smoke-check that the CUDA DLLs load on this driver before swapping in.
+    let ok = crate::tools::command(&staged_exe)
+        .arg("--help")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !ok {
+        let _ = fs::remove_dir_all(&staging);
+        return Err("CUDA whisper-cli could not start on this driver.".into());
+    }
+    let _ = fs::write(staging.join(".version"), TAG);
+    let old = tools_dir.join("whisper-cli-cuda-old");
+    let _ = fs::remove_dir_all(&old);
+    if dir.exists() {
+        let _ = fs::rename(&dir, &old);
+    }
+    if let Err(e) = fs::rename(&staging, &dir) {
+        let _ = fs::rename(&old, &dir);
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e.to_string().into());
+    }
+    let _ = fs::remove_dir_all(&old);
+    Ok(Some(exe))
+}
+
+/// Extract `whisper-cli.exe` and the runtime DLLs (skipping SDL2 and other
+/// example binaries) flat into `dest`.
+#[cfg(any(windows, test))]
+fn extract_whisper_cuda(zip_path: &std::path::Path, dest: &std::path::Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    let file = File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid CUDA zip: {e}"))?;
+    let mut found_exe = None;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(name) = entry.enclosed_name().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())) else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        let keep = lower == "whisper-cli.exe" || (lower.ends_with(".dll") && lower != "sdl2.dll");
+        if !keep {
+            continue;
+        }
+        let target = dest.join(&name);
+        let mut out = File::create(&target).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        if lower == "whisper-cli.exe" {
+            found_exe = Some(target);
+        }
+    }
+    found_exe.ok_or_else(|| "whisper-cli.exe was not found in the CUDA archive.".into())
+}
+
+fn fetch(
+    app: &AppHandle,
+    task: &Task,
+    job_id: &str,
+    url: &str,
+    dest: &PathBuf,
+    detail: Option<&str>,
+) -> Result<(), StepError> {
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(30))
         .timeout(None) // a 1.6 GB file can take a while
@@ -121,6 +240,7 @@ fn fetch(app: &AppHandle, task: &Task, job_id: &str, url: &str, dest: &PathBuf) 
             p.downloaded_bytes = Some(done);
             p.total_bytes = total;
             p.speed = Some(speed);
+            p.detail = detail.map(String::from);
             if let Some(t) = total.filter(|t| *t > 0) {
                 p.percent = Some((done as f64 / t as f64 * 100.0).min(100.0));
                 p.eta = Some((t.saturating_sub(done) as f64 / speed.max(1.0)) as u64);
@@ -135,4 +255,44 @@ fn fetch(app: &AppHandle, task: &Task, job_id: &str, url: &str, dest: &PathBuf) 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_only_whisper_cli_and_runtime_dlls() {
+        let dir = std::env::temp_dir().join(format!("cutstream-cuda-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("cuda.zip");
+        {
+            let f = File::create(&zip_path).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            for name in [
+                "Release/whisper-cli.exe",
+                "Release/whisper.dll",
+                "Release/ggml-cuda.dll",
+                "Release/cublas64_12.dll",
+                "Release/SDL2.dll",
+                "Release/whisper-bench.exe",
+            ] {
+                w.start_file(name, opts).unwrap();
+                w.write_all(b"stub").unwrap();
+            }
+            w.finish().unwrap();
+        }
+        let out = dir.join("out");
+        let exe = extract_whisper_cuda(&zip_path, &out).unwrap();
+        assert_eq!(exe, out.join("whisper-cli.exe"));
+        assert!(out.join("whisper-cli.exe").is_file());
+        assert!(out.join("whisper.dll").is_file());
+        assert!(out.join("ggml-cuda.dll").is_file());
+        assert!(out.join("cublas64_12.dll").is_file());
+        assert!(!out.join("SDL2.dll").exists());
+        assert!(!out.join("whisper-bench.exe").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

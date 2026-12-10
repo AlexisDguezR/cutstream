@@ -72,6 +72,11 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     let model_name = crate::system::effective(&settings).whisper_model;
     let model = models::whisper(app, task, &job.id, &model_name)?;
     let vad = models::vad(app, task, &job.id)?;
+    let whisper = match models::whisper_cuda(app, task, &job.id) {
+        Ok(Some(cuda)) => cuda,
+        Err(StepError::Cancelled) => return Err(StepError::Cancelled),
+        _ => whisper,
+    };
 
     // Waits if other heavy steps leave too little memory (tasks::heavy).
     let _heavy = tasks::heavy(task, transcribe_gb(&model_name), || {

@@ -41,6 +41,13 @@ say() { printf '\n==> %s\n' "$*"; }
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
 fetch() { curl -fL --retry 3 --progress-bar -o "$2" "$1"; }
 gh_asset() { echo "https://github.com/$1/releases/download/$2/$3"; }
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$@"
+  else
+    shasum -a 256 "$@"
+  fi
+}
 
 # A Mac binary must only link system libraries, or it breaks on other Macs.
 check_self_contained() {
@@ -62,7 +69,7 @@ fetch_ytdlp() { # asset program-in-zip out-dir work-dir
   local asset=$1 prog=$2 out=$3 w=$4
   fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" "$asset")" "$w/$asset"
   fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" SHA2-256SUMS)" "$w/SHA2-256SUMS"
-  (cd "$w" && grep " $asset\$" SHA2-256SUMS | shasum -a 256 -c -) || fail "yt-dlp checksum mismatch"
+  (cd "$w" && grep " $asset\$" SHA2-256SUMS | sha256 -c -) || fail "yt-dlp checksum mismatch"
   rm -rf "$out" && mkdir -p "$out"
   unzip -q -o "$w/$asset" -d "$out"
   local exe=yt-dlp
@@ -126,14 +133,14 @@ windows() {
   say "yt-dlp (Windows)"
   fetch_ytdlp yt-dlp_win.zip yt-dlp.exe "$out/yt-dlp" "$w"
 
-  say "whisper.cpp $WHISPER_TAG (Windows)"
+  say "whisper.cpp $WHISPER_TAG (Windows CPU fallback; NVIDIA GPUs fetch CUDA on first run)"
   fetch "$(gh_asset ggml-org/whisper.cpp "$WHISPER_TAG" whisper-bin-x64.zip)" "$w/whisper.zip"
   unzip -q -o "$w/whisper.zip" -d "$w/whisper"
   # whisper-cli and the libraries it loads; not the other examples' DLLs.
   (cd "$w/whisper/Release" && cp whisper-cli.exe whisper.dll ggml*.dll "$out/whisper-cli/")
 
-  say "llama.cpp $LLAMA_TAG (Windows)"
-  fetch "$(gh_asset ggml-org/llama.cpp "$LLAMA_TAG" "llama-$LLAMA_TAG-bin-win-cpu-x64.zip")" "$w/llama.zip"
+  say "llama.cpp $LLAMA_TAG (Windows Vulkan GPU + CPU fallback)"
+  fetch "$(gh_asset ggml-org/llama.cpp "$LLAMA_TAG" "llama-$LLAMA_TAG-bin-win-vulkan-x64.zip")" "$w/llama.zip"
   unzip -q -o "$w/llama.zip" -d "$w/llama"
   # llama-server and its libraries; not the other tools' *-impl.dll.
   (cd "$w/llama" && cp llama-server.exe llama-server-impl.dll LICENSE* "$out/llama-server/" \
@@ -155,7 +162,7 @@ esac
   echo "FFmpeg macOS: $FFMPEG_MAC_URL"
   echo "FFmpeg Windows: $FFMPEG_WIN_URL"
   echo
-  (cd "$BIN" && find . -type f ! -name VERSIONS.txt ! -path '*/_internal/*' | sort | xargs shasum -a 256)
+  (cd "$BIN" && find . -type f ! -name VERSIONS.txt ! -path '*/_internal/*' | sort | while IFS= read -r f; do sha256 "$f"; done)
 } > "$BIN/VERSIONS.txt"
 say "Done. Sizes:"
 du -sh "$BIN"/* | sed "s|$BIN/||"

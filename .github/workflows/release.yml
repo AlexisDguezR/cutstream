@@ -1,0 +1,218 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      include_macos:
+        description: "Also build macOS Apple Silicon (.dmg) — uses 10x Actions minutes"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    # Skip the version-bump commit pushed by this workflow itself.
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next version and bump manifests
+        id: bump
+        run: |
+          node -e '
+            const fs = require("fs");
+            const { execSync } = require("child_process");
+
+            const parse = (v) => v.replace(/^v/, "").split(".").map(Number);
+            const cmp = (a, b) => {
+              for (let i = 0; i < 3; i++) {
+                if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) - (b[i] || 0);
+              }
+              return 0;
+            };
+
+            const tags = execSync("git tag --list \"v*.*.*\" --sort=-v:refname", { encoding: "utf8" })
+              .split(/\r?\n/)
+              .map((t) => t.trim())
+              .filter((t) => /^v\d+\.\d+\.\d+$/.test(t));
+
+            const confPath = "src-tauri/tauri.conf.json";
+            const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+            const confVer = parse(conf.version);
+            const latestTag = tags.length ? parse(tags[0]) : null;
+
+            let next;
+            if (!latestTag || cmp(confVer, latestTag) > 0) {
+              // Use the manually bumped version in tauri.conf.json (e.g. 1.0.1, 1.1.0, 2.0.0).
+              next = confVer;
+            } else {
+              // Auto-increment patch from the latest tag (e.g. 1.0.1 -> 1.0.2).
+              next = [latestTag[0], latestTag[1], latestTag[2] + 1];
+            }
+
+            const version = next.join(".");
+            const tag = `v${version}`;
+
+            // Update tauri.conf.json
+            conf.version = version;
+            fs.writeFileSync(confPath, JSON.stringify(conf, null, 2) + "\n");
+
+            // Update package.json
+            const pkgPath = "package.json";
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+            pkg.version = version;
+            fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+
+            // Update src-tauri/Cargo.toml (package version only)
+            const cargoPath = "src-tauri/Cargo.toml";
+            const cargo = fs.readFileSync(cargoPath, "utf8")
+              .replace(/^version = "[^"]+"/m, `version = "${version}"`);
+            fs.writeFileSync(cargoPath, cargo);
+
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ntag=${tag}\n`);
+            console.log(`Releasing ${tag}`);
+          '
+
+      - name: Commit version bump, tag, and create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
+            git commit -m "Release ${TAG} [skip ci]"
+            git push origin HEAD:main
+          fi
+          git tag "${TAG}"
+          git push origin "${TAG}"
+          gh release create "${TAG}" --title "CutStream ${TAG}" --generate-notes
+
+  build-windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Cache bundled Windows tools
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries/windows
+          key: win-tools-${{ hashFiles('scripts/fetch-tools.sh') }}
+
+      - name: Fetch bundled Windows tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash scripts/fetch-tools.sh windows
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Windows installer (NSIS)
+        run: pnpm tauri build --config src-tauri/tauri.windows.conf.json --bundles nsis
+
+      - name: Upload Windows installer to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(src-tauri/target/release/bundle/nsis/*.exe)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No NSIS installer found!" >&2
+            exit 1
+          fi
+          gh release upload "${TAG}" "${files[@]}" --clobber
+
+  build-macos:
+    needs: version
+    if: github.event_name == 'workflow_dispatch' && inputs.include_macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Cache bundled macOS tools
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            src-tauri/binaries/ffmpeg-aarch64-apple-darwin
+            src-tauri/binaries/whisper-cli-aarch64-apple-darwin
+            src-tauri/binaries/llama-server-aarch64-apple-darwin
+            src-tauri/binaries/macos
+          key: mac-tools-${{ hashFiles('scripts/fetch-tools.sh') }}
+
+      - name: Fetch and build bundled macOS tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        run: bash scripts/fetch-tools.sh mac
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build macOS DMG
+        run: pnpm tauri build --config src-tauri/tauri.macos.conf.json --bundles dmg
+
+      - name: Upload macOS DMG to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          files=(src-tauri/target/release/bundle/dmg/*.dmg)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No DMG found!" >&2
+            exit 1
+          fi
+          gh release upload "${TAG}" "${files[@]}" --clobber

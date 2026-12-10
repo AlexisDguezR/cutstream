@@ -20,6 +20,7 @@
   --bad: #ff5f5f;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
   font-size: 14px;
+  color-scheme: dark;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -27,6 +28,19 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
+
+/* Dark, slim scrollbars (Windows WebView2 defaults to a bright white bar). */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: #2f323f;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: #464a5e; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:active { background: #5a6078; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-corner { background: transparent; }
 
 .shell { display: grid; grid-template-columns: 200px 1fr; height: 100vh; }
 

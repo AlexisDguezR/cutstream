@@ -397,7 +397,7 @@ fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path
     if let Some(ffmpeg) = tools::find_binary("ffmpeg") {
         cmd.arg("--ffmpeg-location").arg(ffmpeg);
     }
-    cmd.arg("--").arg(url).env("PYTHONUTF8", "1");
+    cmd.arg("--").arg(url).env("PYTHONUTF8", "1").env("PYTHONIOENCODING", "utf-8");
     let mut last_error = None;
     tasks::run(task, cmd, "yt-dlp", |line| {
         if let Some(t) = ffmpeg_time_ms(line) {
