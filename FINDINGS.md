@@ -5,10 +5,10 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 ---
 
 ## 0. FFmpeg error when editing/rendering a clip (`ffmpeg exited with code 3436169992`)
-- **What happened:** Editing/rendering a clip on Windows failed with `ffmpeg exited with code 3436169992` (`0xCCCF0B08` / `-858797304` signed 32-bit).
+- **What happened:** Editing/rendering a clip on Windows failed with `ffmpeg exited with code 3436169992` (`0xCCCF_CB08` = `AVERROR_HTTP_FORBIDDEN` / **HTTP 403 Forbidden** — server rejected FFmpeg's HTTP fetch, e.g. expired stream URL, rate-limit, or missing headers).
 - **What to check:**
-  - Inspect `src-tauri/src/render.rs`, `src-tauri/src/jobs.rs` (`clip_preview`), and `src-tauri/src/layout.rs` (frame extraction / NVENC encoder / ASS filter / Windows path escaping).
-  - Ensure FFmpeg's last `stderr` error line is always surfaced in the error message instead of only the raw Windows exit code so failures are immediately diagnosable.
+  - Inspect `src-tauri/src/render.rs`, `src-tauri/src/jobs.rs` (`clip_preview`), and `src-tauri/src/layout.rs` (where FFmpeg fetches video/frames over HTTP).
+  - Surface FFmpeg's actual `stderr` error line in user-friendly form instead of only the raw Windows exit code.
 
 ## 1. "Render this clip" UX issues
 - **Shows all selected clips on the render screen:** Clicking **"Render this clip"** (e.g., on clip 6) shows `Clip 1 of 1` on the progress bar, but the grid below says `Clips · 1 of 6 ready` and marks clips 2–5 as `Waiting` even though they aren't queued to render.
@@ -31,6 +31,7 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
   - Support **multiple CTAs / CTA profiles** (e.g. save reusable CTA presets or show multiple platforms like Twitch + YouTube/TikTok instead of being limited to just 1).
   - Optional: subtle `"Saved ✓"` indicator in `LayoutEditor.tsx` so auto-save feels reassuring.
 - **Platform safe-area overlays in Look preview (TikTok / Instagram Reels / YouTube Shorts):** Toggleable translucent overlay in the 9:16 preview showing where each platform's right-side action buttons and bottom caption/UI live, so subtitles and CTAs never overlap buttons or get clipped.
+- **Developer / Debug mode (in Settings):** Toggle in Settings to show raw subprocess commands, exit codes, and full `stderr`/`stdout` logs in error banners (plus a quick "Copy debug info" / "Open logs" action) for easy debugging on production builds.
 
 ## 4. Windows polish & nice-to-haves
 - **Install directory (`Program Files` vs `AppData\Local`):** Tauri NSIS defaults to `"installMode": "currentUser"` (`AppData\Local\CutStream`, no UAC prompt). Switch `bundle.windows.nsis.installMode` in `src-tauri/tauri.windows.conf.json` to `"perMachine"` (`C:\Program Files\CutStream`, asks for Admin) or `"both"` (lets the user choose).
