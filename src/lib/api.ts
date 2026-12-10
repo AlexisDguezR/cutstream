@@ -142,6 +142,12 @@ export interface Cta {
   more: CtaLink[];
 }
 
+/** A call to action saved under a name (presets.rs). */
+export interface CtaPreset {
+  name: string;
+  cta: Cta;
+}
+
 /** Another platform for the call to action. */
 export interface CtaLink {
   platform: PlatformId;
@@ -417,6 +423,9 @@ export const api = {
   /** The layout new jobs from `channel` start with ("" = local files). */
   getChannelLayout: (channel: string) => invoke<Layout>("get_channel_layout", { channel }),
   saveChannelLayout: (channel: string, layout: Layout) => invoke<void>("save_channel_layout", { channel, layout }),
+  ctaPresets: () => invoke<CtaPreset[]>("cta_presets"),
+  saveCtaPreset: (name: string, cta: Cta) => invoke<CtaPreset[]>("save_cta_preset", { name, cta }),
+  deleteCtaPreset: (name: string) => invoke<CtaPreset[]>("delete_cta_preset", { name }),
   /** How captions look, for every clip. */
   saveCaptionStyle: (style: CaptionStyle) => invoke<void>("save_caption_style", { style }),
   /** Path to a JPEG of the stream at `at` ms (downloads a few seconds for VOD links). */

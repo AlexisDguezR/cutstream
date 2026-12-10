@@ -275,6 +275,13 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .cta-more select { flex: none; width: 120px; }
 .cta-more input { flex: 1; min-width: 0; }
 .cta-add { align-self: flex-start; font-size: 12px; }
+.cta-presets .row input { flex: 1; min-width: 0; }
+.preset-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset-chip { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.preset-chip button { border: none; background: transparent; padding: 4px 10px; font-size: 12px; color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+.preset-chip .preset-x { padding: 4px 9px 4px 4px; color: var(--muted); }
+.preset-chip .preset-x:hover { color: var(--text); }
+.preset-chip.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel-2)); }
 .cta-pill-pos.movable { cursor: grab; touch-action: none; }
 .cta-pill-pos.movable:active { cursor: grabbing; }
 .cta-pill { display: flex; align-items: center; box-sizing: border-box; }

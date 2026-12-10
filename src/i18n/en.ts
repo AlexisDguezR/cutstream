@@ -640,6 +640,15 @@ export const en = {
     animations: { pop: "Pop", slide: "Slide up", fade: "Fade" },
     addPlatform: "+ Add another platform",
     removePlatform: "Remove",
+    presets: "Presets",
+    presetsNone: "None yet. Set up a call to action, then save it here to use it on other channels.",
+    presetUse: "Use this preset here",
+    presetName: "Name this call to action, e.g. Main channels",
+    presetSave: "Save as preset",
+    presetSaved: (name: string) => `Saved preset “${name}”`,
+    presetDeleteTitle: "Delete preset",
+    presetDeleteAsk: (name: string) => `Delete the preset “${name}”? Calls to action already using it stay as they are.`,
+    presetDelete: "Delete",
   },
 
   fonts: {

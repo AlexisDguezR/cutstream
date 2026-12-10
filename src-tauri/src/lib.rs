@@ -13,6 +13,7 @@ mod layout;
 mod llm;
 mod models;
 mod platforms;
+mod presets;
 mod render;
 mod scoring;
 mod settings;
@@ -395,6 +396,27 @@ fn save_channel_layout(app: tauri::AppHandle, channel: String, layout: layout::L
     jobs::save_channel_layout(&app, &channel, layout)
 }
 
+fn config_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    tauri::Manager::path(app).app_config_dir().map_err(|e| e.to_string())
+}
+
+/// Saved call-to-action presets.
+#[tauri::command]
+fn cta_presets(app: tauri::AppHandle) -> Result<Vec<presets::Preset>, String> {
+    Ok(presets::load(&config_dir(&app)?))
+}
+
+/// Save a call to action as a preset (replacing one of the same name).
+#[tauri::command]
+fn save_cta_preset(app: tauri::AppHandle, name: String, cta: cta::Cta) -> Result<Vec<presets::Preset>, String> {
+    presets::save(&config_dir(&app)?, &name, cta)
+}
+
+#[tauri::command]
+fn delete_cta_preset(app: tauri::AppHandle, name: String) -> Result<Vec<presets::Preset>, String> {
+    presets::delete(&config_dir(&app)?, &name)
+}
+
 /// Save how captions look, for every clip.
 #[tauri::command]
 fn save_caption_style(app: tauri::AppHandle, style: captions::CaptionStyle) -> Result<(), String> {
@@ -483,6 +505,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             set_ui_language,
+            cta_presets,
+            save_cta_preset,
+            delete_cta_preset,
             check_tools,
             caption_fonts,
             caption_font,

@@ -1,5 +1,7 @@
 import { PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Cta, CtaAnimation, CtaLink, CtaMode, CtaStyle } from "../lib/api";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { api, Cta, CtaAnimation, CtaLink, CtaMode, CtaPreset, CtaStyle } from "../lib/api";
+import { toast } from "../lib/toast";
 import { Platform, PLATFORMS } from "../lib/platforms";
 import { useT } from "../i18n";
 
@@ -92,6 +94,78 @@ interface ControlsProps {
   onChange: (patch: Partial<Cta>) => void;
 }
 
+/** A call to action as a comparable string (key order and `enabled` aside). */
+function ctaKey(cta: Cta) {
+  return JSON.stringify({ ...cta, enabled: true }, [...Object.keys(cta), "platform", "handle"].sort());
+}
+
+/** Saved calls to action: click one to use it here; save this one under a name. */
+function Presets({ cta, onChange }: { cta: Cta; onChange: (patch: Partial<Cta>) => void }) {
+  const c = useT().cta;
+  const [presets, setPresets] = useState<CtaPreset[]>([]);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.ctaPresets().then(setPresets).catch(() => {});
+  }, []);
+  const current = ctaKey(cta);
+  const save = () => {
+    const n = name.trim();
+    if (!n || busy) return;
+    setBusy(true);
+    api
+      .saveCtaPreset(n, cta)
+      .then((list) => {
+        setPresets(list);
+        setName("");
+        toast.ok(c.presetSaved(n));
+      })
+      .catch(toast.error)
+      .finally(() => setBusy(false));
+  };
+  const remove = async (p: CtaPreset) => {
+    const ok = await ask(c.presetDeleteAsk(p.name), { title: c.presetDeleteTitle, kind: "warning", okLabel: c.presetDelete });
+    if (ok) api.deleteCtaPreset(p.name).then(setPresets).catch(toast.error);
+  };
+  return (
+    <div className="field cta-presets">
+      <span>{c.presets}</span>
+      {presets.length > 0 ? (
+        <div className="preset-chips">
+          {presets.map((p) => (
+            <span key={p.name} className={`preset-chip ${cta.enabled && ctaKey(p.cta) === current ? "active" : ""}`}>
+              <button onClick={() => onChange({ ...p.cta, enabled: true })} title={c.presetUse}>
+                <Logo platform={platformOf(p.cta)} size={12} color="currentColor" />
+                {p.name}
+              </button>
+              <button className="preset-x" onClick={() => remove(p)} aria-label={c.presetDeleteTitle} title={c.presetDeleteTitle}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <span className="hint">{c.presetsNone}</span>
+      )}
+      {cta.enabled && cta.handle.trim() && (
+        <div className="row">
+          <input
+            value={name}
+            maxLength={40}
+            placeholder={c.presetName}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+            disabled={busy}
+          />
+          <button onClick={save} disabled={!name.trim() || busy}>
+            {c.presetSave}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Settings for the call to action. */
 export function CtaControls({ cta, language, channel, onChange }: ControlsProps) {
   const platform = platformOf(cta);
@@ -114,6 +188,8 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
           {c.title} <span className="hint">{c.withHandle(defaultLabel(cta, language))}</span>
         </span>
       </label>
+
+      <Presets cta={cta} onChange={onChange} />
 
       {cta.enabled && (
         <>

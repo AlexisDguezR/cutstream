@@ -638,6 +638,15 @@ export const es: Dict = {
     animations: { pop: "Salto", slide: "Deslizar", fade: "Aparecer" },
     addPlatform: "+ Agregar otra plataforma",
     removePlatform: "Quitar",
+    presets: "Presets",
+    presetsNone: "Ninguno todavía. Arma un llamado a la acción y guárdalo aquí para usarlo en otros canales.",
+    presetUse: "Usar este preset aquí",
+    presetName: "Nombre para este llamado a la acción, p. ej. Canales principales",
+    presetSave: "Guardar como preset",
+    presetSaved: (name: string) => `Preset “${name}” guardado`,
+    presetDeleteTitle: "Borrar preset",
+    presetDeleteAsk: (name: string) => `¿Borrar el preset “${name}”? Los llamados a la acción que ya lo usan se quedan como están.`,
+    presetDelete: "Borrar",
   },
 
   fonts: {
