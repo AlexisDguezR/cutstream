@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, CaptionStyle, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 import { toast } from "../lib/toast";
-import CaptionPreview, { CAPTION_FONTS } from "./CaptionPreview";
+import CaptionPreview from "./CaptionPreview";
+import FontPicker from "./FontPicker";
 import { ColorPicker } from "./CtaEditor";
 import HardwarePicks from "./HardwarePicks";
 
@@ -322,22 +323,11 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
         </div>
         <div className="caption-settings">
           <div className="caption-controls">
-            <div className="grid2">
-              <label>
-                Font
-                <select value={cs.font} onChange={(e) => updateStyle({ font: e.target.value })}>
-                  {CAPTION_FONTS.map((f) => (
-                    <option key={f} value={f} style={{ fontFamily: f }}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Size · {cs.size}
-                <input type="range" min={40} max={160} value={cs.size} onChange={(e) => updateStyle({ size: Number(e.target.value) })} />
-              </label>
-            </div>
+            <FontPicker value={cs.font} bold={cs.bold} onChange={(font) => updateStyle({ font })} />
+            <label>
+              Size · {cs.size}
+              <input type="range" min={40} max={160} value={cs.size} onChange={(e) => updateStyle({ size: Number(e.target.value) })} />
+            </label>
             <div className="layout-toggles">
               {cs.font !== "Arial Black" && cs.font !== "Impact" && (
                 <label className="check">

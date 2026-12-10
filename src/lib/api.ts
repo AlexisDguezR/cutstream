@@ -34,6 +34,19 @@ export interface CaptionStyle {
   maxWords: number;
 }
 
+/** A caption font (fonts.rs FontInfo). */
+export interface FontInfo {
+  /** The family as Google Fonts writes it, or the system font's name. */
+  family: string;
+  google: boolean;
+  /** Downloaded (always true for system fonts). */
+  ready: boolean;
+  /** The downloaded file, for the preview to load. */
+  file: string | null;
+  /** em ÷ the height libass sizes the font by. */
+  em: number | null;
+}
+
 export interface ChannelVideo {
   url: string;
   title: string;
@@ -297,6 +310,9 @@ export const events = {
 
 export const api = {
   checkTools: () => invoke<ToolStatus[]>("check_tools"),
+  captionFonts: () => invoke<FontInfo[]>("caption_fonts"),
+  /** Downloads a Google font the first time. */
+  captionFont: (family: string, bold: boolean) => invoke<FontInfo>("caption_font", { family, bold }),
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   setApiKey: (provider: Provider, key: string) => invoke<void>("set_api_key", { provider, key }),

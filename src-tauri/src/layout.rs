@@ -226,12 +226,12 @@ pub fn filter(l: &Layout) -> String {
     let c = l.cam;
     let cam_crop = format!("crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4}", c.w, c.h, c.x, c.y);
     match l.kind.as_str() {
-        "center" => format!("[0:v]{},ass=captions.ass[v]", fill(OUT_W, OUT_H)),
+        "center" => format!("[0:v]{},ass=captions.ass:fontsdir=fonts[v]", fill(OUT_W, OUT_H)),
         "stacked" => {
             let cam_h = even(OUT_H as f64 * l.cam_height);
             let game_h = OUT_H - cam_h;
             format!(
-                "[0:v]split[a][b];[a]{cam_crop},{}[cam];[b]{}[game];[cam][game]vstack,ass=captions.ass[v]",
+                "[0:v]split[a][b];[a]{cam_crop},{}[cam];[b]{}[game];[cam][game]vstack,ass=captions.ass:fontsdir=fonts[v]",
                 fill(OUT_W, cam_h),
                 fill(OUT_W, game_h)
             )
@@ -249,13 +249,13 @@ pub fn filter(l: &Layout) -> String {
             format!(
                 "[0:v]{split};{bg}[bg];\
 [c]{cam_crop},{},format=yuva420p[cam];[2:v]format=gray[mask];[cam][mask]alphamerge[camr];\
-[bg][1:v]overlay={dx}:{dy}[deco];[deco][camr]overlay={}:{},ass=captions.ass[v]",
+[bg][1:v]overlay={dx}:{dy}[deco];[deco][camr]overlay={}:{},ass=captions.ass:fontsdir=fonts[v]",
                 fill(f.size, f.size),
                 f.x,
                 f.y
             )
         }
-        _ => format!("[0:v]split[a][b];{blur_bg},ass=captions.ass[v]"),
+        _ => format!("[0:v]split[a][b];{blur_bg},ass=captions.ass:fontsdir=fonts[v]"),
     }
 }
 
@@ -335,7 +335,7 @@ mod tests {
     fn every_filter_ends_in_captions() {
         for kind in ["blur", "center", "stacked", "circle", "rounded"] {
             let l = Layout { kind: kind.into(), ..Layout::default() };
-            assert!(filter(&l).ends_with("ass=captions.ass[v]"), "{kind}");
+            assert!(filter(&l).ends_with("ass=captions.ass:fontsdir=fonts[v]"), "{kind}");
         }
     }
 
@@ -386,6 +386,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("clipper-ffmpeg-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("captions.ass"), crate::captions::build(&[], 0, 1000, &Default::default())).unwrap();
+        fs::create_dir_all(dir.join("fonts")).unwrap();
         for kind in ["blur", "center", "stacked", "circle", "rounded"] {
             for background in ["blur", "center"] {
                 for (border, shadow) in [(true, true), (false, false)] {

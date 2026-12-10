@@ -52,6 +52,14 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let layout = jobs::layout_for(app, job);
     let style = settings.caption_style.clone().sanitized();
     let encoder = crate::system::effective(&settings).encoder;
+    // A Google font downloads on first use. Offline, captions are drawn in
+    // the fallback font rather than failing the render.
+    if !crate::fonts::is_system(&style.font) {
+        if let Err(e) = crate::fonts::get(&style.font, style.bold) {
+            eprintln!("caption font {}: {e}", style.font);
+        }
+    }
+    let font_file = crate::fonts::render_file(&style.font, style.bold);
 
     // Files are numbered by position among all kept clips, so rendering
     // one clip doesn't renumber it.
@@ -83,6 +91,12 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let work = work_root.join(&clip.id);
         fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         fs::write(work.join("captions.ass"), &ass).map_err(|e| e.to_string())?;
+        // libass loads the Google font from here (`fontsdir=fonts`).
+        let fonts_dir = work.join("fonts");
+        fs::create_dir_all(&fonts_dir).map_err(|e| e.to_string())?;
+        if let Some(f) = &font_file {
+            fs::copy(f, fonts_dir.join("caption.ttf")).map_err(|e| format!("Could not copy the caption font: {e}"))?;
+        }
         let overlays = layout::prepare(&layout, &work)?;
 
         // 1. The video for this clip, and where the clip starts inside it.

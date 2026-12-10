@@ -24,7 +24,8 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$APPDATA/jobs/**"
+          "$APPDATA/jobs/**",
+          "$APPDATA/fonts/**"
         ]
       }
     }

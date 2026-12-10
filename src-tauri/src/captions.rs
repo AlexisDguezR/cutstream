@@ -17,7 +17,8 @@ use crate::transcribe::Word;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CaptionStyle {
-    /// A font installed on both macOS and Windows (see `FONTS`).
+    /// A font installed on both macOS and Windows, or a Google Fonts family
+    /// (downloaded on first use; see `fonts.rs`).
     pub font: String,
     pub bold: bool,
     /// ASS font size on the 1080×1920 clip.
@@ -58,14 +59,11 @@ impl Default for CaptionStyle {
     }
 }
 
-/// Fonts that ship with both macOS and Windows.
-pub const FONTS: &[&str] =
-    &["Arial Black", "Impact", "Arial", "Verdana", "Trebuchet MS", "Georgia", "Comic Sans MS", "Tahoma"];
-
 impl CaptionStyle {
     pub fn sanitized(mut self) -> Self {
         let d = Self::default();
-        if !FONTS.contains(&self.font.as_str()) {
+        self.font = self.font.trim().to_string();
+        if !crate::fonts::is_system(&self.font) && !crate::fonts::valid_name(&self.font) {
             self.font = d.font.clone();
         }
         for (c, def) in [
@@ -124,15 +122,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 /// The ASS style line for `style`.
 fn style_line(style: &CaptionStyle) -> String {
+    let (font, bold) = crate::fonts::ass_name(&style.font, style.bold);
     let c = |hex: &str| hex_to_ass(hex).unwrap_or("&HFFFFFF&".into()).replace("&H", "&H00").trim_end_matches('&').to_string();
     format!(
         "Style: Caption,{},{},{},{},{},&H80000000,{},0,0,0,100,100,0,0,1,{},{},2,60,60,{},1\n",
-        style.font,
+        font,
         style.size,
         c(&style.color),
         c(&style.color),
         c(&style.outline_color),
-        if style.bold { -1 } else { 0 },
+        if bold { -1 } else { 0 },
         style.outline,
         if style.shadow { 3 } else { 0 },
         (style.position * 1920.0).round() as u32,
@@ -394,7 +393,9 @@ mod tests {
         let style = CaptionStyle { highlight_mode: "none".into(), ..CaptionStyle::default() };
         let ass = build(&[w(0, 300, "hola")], 0, 1000, &style);
         assert!(!ass.contains("\\c&H"), "{ass}");
-        let bad = CaptionStyle { font: "Wingdings".into(), color: "red".into(), size: 5, max_words: 0, ..CaptionStyle::default() }.sanitized();
+        let google = CaptionStyle { font: " Montserrat ".into(), ..CaptionStyle::default() }.sanitized();
+        assert_eq!(google.font, "Montserrat");
+        let bad = CaptionStyle { font: "../Wingdings".into(), color: "red".into(), size: 5, max_words: 0, ..CaptionStyle::default() }.sanitized();
         assert_eq!((bad.font.as_str(), bad.color.as_str(), bad.size, bad.max_words), ("Arial Black", "#ffffff", 40, 1));
     }
 

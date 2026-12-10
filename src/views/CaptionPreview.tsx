@@ -1,24 +1,7 @@
 import { Fragment } from "react";
 import { CaptionStyle } from "../lib/api";
+import { useCaptionFont } from "../lib/fonts";
 
-
-/**
- * libass sizes a font by its full ascent + descent, not its em; these are
- * em / (winAscent + winDescent) for each font in captions.rs FONTS, so the
- * preview matches the render.
- */
-const FONT_EM: Record<string, number> = {
-  "Arial Black": 0.709,
-  Impact: 0.82,
-  Arial: 0.895,
-  Verdana: 0.823,
-  "Trebuchet MS": 0.861,
-  Georgia: 0.88,
-  "Comic Sans MS": 0.718,
-  Tahoma: 0.828,
-};
-
-export const CAPTION_FONTS = Object.keys(FONT_EM);
 
 /** The "box" style's geometry, as shares of the font size (captions.rs). */
 const BOX_PAD_X = 0.16;
@@ -56,10 +39,13 @@ interface Props {
 
 /** One caption chunk drawn with CSS the way captions.rs renders it. */
 export default function CaptionPreview({ style, words, active, k }: Props) {
+  const font = useCaptionFont(style.font, style.bold);
   if (words.length === 0) return null;
-  const heavy = style.font === "Arial Black" || style.font === "Impact";
-  const weight = heavy ? 900 : style.bold ? 700 : 400;
-  const fontSize = style.size * (FONT_EM[style.font] ?? 0.8) * k;
+  const family = font.css;
+  const heavy = family === "Arial Black" || family === "Impact";
+  // A Google font file is one weight already; CSS bold would thicken it.
+  const weight = font.google ? 400 : heavy ? 900 : style.bold ? 700 : 400;
+  const fontSize = style.size * font.em * k;
   const box = style.highlightMode === "box";
   // libass's size: the font's full height, one line tall.
   const fs = style.size * k;
@@ -79,10 +65,10 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
       className="pv-caption"
       style={{
         bottom: style.position * 1920 * k,
-        fontFamily: `"${style.font}", sans-serif`,
+        fontFamily: `"${family}", sans-serif`,
         fontWeight: weight,
         fontSize,
-        wordSpacing: box ? boxWordSpacing(spaceWidth(`${weight} ${fontSize}px "${style.font}"`), fs, style.outline * k) : undefined,
+        wordSpacing: box ? boxWordSpacing(spaceWidth(`${weight} ${fontSize}px "${family}"`), fs, style.outline * k) : undefined,
         color: style.color,
         // libass draws the outline around the glyph; CSS strokes centered on
         // the edge, so twice as wide with the fill painted on top.

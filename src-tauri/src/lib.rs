@@ -33,6 +33,19 @@ async fn check_tools() -> Vec<ToolStatus> {
         .unwrap_or_default()
 }
 
+/// Fonts for captions: system fonts, the Google list and any Google font
+/// added before.
+#[tauri::command]
+async fn caption_fonts() -> Result<Vec<fonts::FontInfo>, String> {
+    tauri::async_runtime::spawn_blocking(fonts::list).await.map_err(|e| e.to_string())
+}
+
+/// One caption font, downloading it from Google Fonts if needed.
+#[tauri::command]
+async fn caption_font(family: String, bold: bool) -> Result<fonts::FontInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || fonts::get(&family, bold)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn get_settings(app: tauri::AppHandle) -> Result<Settings, String> {
     settings::load(&app)
@@ -317,6 +330,9 @@ pub fn run() {
             // The app was called Clipper (com.clipper.app); move its jobs,
             // models and settings to the new folder before anything reads them.
             migrate_from_clipper(app.handle());
+            if let Ok(dir) = tauri::Manager::path(app).app_data_dir() {
+                fonts::init(dir.join("fonts"));
+            }
             // Detecting the hardware runs test encodes; keep startup instant.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -330,6 +346,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             check_tools,
+            caption_fonts,
+            caption_font,
             get_settings,
             save_settings,
             set_api_key,
