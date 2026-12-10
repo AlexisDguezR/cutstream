@@ -54,6 +54,7 @@ export const es: Dict = {
     clearAsk: (n: number, size: string) =>
       `¿Borrar ${plural(n, "trabajo fallido o cancelado", "trabajos fallidos o cancelados")}? Se liberan ${size}.`,
     delete: "Borrar",
+    myClips: "Mis clips",
   },
 
   welcome: {
@@ -108,6 +109,7 @@ export const es: Dict = {
     tagline: "Convierte tus streams en clips verticales con subtítulos.",
     inProgress: "En curso",
     recentClips: "Clips recientes",
+    seeAllClips: (n: number) => `Ver los ${n}`,
     hoverToPlay: "Pasa el cursor para reproducir",
     openStream: "abrir stream",
     recentProjects: "Proyectos recientes",
@@ -548,6 +550,22 @@ export const es: Dict = {
     steady: "Habla constante",
   },
 
+  myClips: {
+    intro: "Aquí aparece cada clip que renderizas, de todos tus streams.",
+    summary: (n: number, size: string) => `${n === 1 ? "1 clip" : `${n} clips`} de todos tus streams · ${size}`,
+    empty: "Todavía no hay clips. Haz clips de un stream, revísalos y renderízalos: todos aparecerán aquí.",
+    search: "Buscar por título o stream",
+    allChannels: "Todos los canales",
+    all: "Todos",
+    outdated: (n: number) => `Desactualizados · ${n}`,
+    outdatedPill: "Desactualizado",
+    outdatedTitle: "Se editó, o cambiaron el diseño, los subtítulos o el llamado a la acción desde que se renderizó.",
+    noMatch: "Ningún clip coincide.",
+    edit: "Editar",
+    editTitle: "Ábrelo en la revisión de su stream para recortarlo, cambiar el título o corregir el texto",
+    rerender: "Volver a renderizar",
+    jobGone: "El stream de este clip ya no está en la lista.",
+  },
   layout: {
     sections: { layout: "Diseño", captions: "Subtítulos", cta: "Llamado a la acción" },
     whatToChange: "Qué cambiar",

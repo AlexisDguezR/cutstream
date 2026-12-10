@@ -23,6 +23,11 @@ type Tab = "clips" | "look";
  * replaces it), so the user comes back to the clip they were on. */
 const lastSelected = new Map<string, string>();
 
+/** Open `clipId` selected the next time the review screen of `jobId` shows (My Clips → Edit). */
+export function selectClipOnOpen(jobId: string, clipId: string) {
+  lastSelected.set(jobId, clipId);
+}
+
 export default function ReviewView({ job, transcript, onTranscript, onError }: Props) {
   const text = useT();
   const rv = text.review;

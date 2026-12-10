@@ -97,17 +97,24 @@ export type Performance = "light" | "balanced" | "max";
 /** Home: projects with clip counts, and the latest rendered clips. */
 export interface Home {
   projects: { job: Job; moments: number; kept: number; rendered: number }[];
-  clips: {
-    jobId: string;
-    jobTitle: string | null;
-    clipId: string;
-    title: string;
-    output: string;
-    durationMs: number;
-    /** ms since 1970. */
-    renderedAt: number;
-  }[];
+  clips: RenderedClip[];
   totalRendered: number;
+}
+
+/** A rendered clip on disk (home.rs). */
+export interface RenderedClip {
+  jobId: string;
+  jobTitle: string | null;
+  clipId: string;
+  title: string;
+  output: string;
+  durationMs: number;
+  /** ms since 1970. */
+  renderedAt: number;
+  channel: string | null;
+  bytes: number;
+  /** Changed since it was rendered (only from myClips). */
+  outdated: boolean;
 }
 
 /** Friendly names for ffmpeg's H.264 encoders. */
@@ -415,6 +422,7 @@ export const api = {
   /** Loudness in dB for every 0.5 s of the stream. */
   systemInfo: () => invoke<SystemInfo>("system_info"),
   getHome: (limit: number) => invoke<Home>("get_home", { limit }),
+  myClips: () => invoke<RenderedClip[]>("my_clips"),
   /** Detect the hardware again (new graphics card or driver). */
   redetectSystem: () => invoke<SystemInfo>("redetect_system"),
   getLoudness: (id: string) => invoke<number[]>("get_loudness", { id }),

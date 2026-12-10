@@ -52,6 +52,7 @@ export const en = {
     clearAsk: (n: number, size: string) =>
       `Delete ${plural(n, "failed or cancelled job", "failed or cancelled jobs")}? This frees ${size}.`,
     delete: "Delete",
+    myClips: "My clips",
   },
 
   welcome: {
@@ -106,6 +107,7 @@ export const en = {
     tagline: "Turn your streams into vertical clips with captions.",
     inProgress: "In progress",
     recentClips: "Recent clips",
+    seeAllClips: (n: number) => `See all ${n}`,
     hoverToPlay: "Hover to play",
     openStream: "open stream",
     recentProjects: "Recent projects",
@@ -551,6 +553,22 @@ export const en = {
     steady: "Steady talking",
   },
 
+  myClips: {
+    intro: "Every clip you render shows up here, from all your streams.",
+    summary: (n: number, size: string) => `${plural(n, "clip", "clips")} from all your streams · ${size}`,
+    empty: "No clips yet. Make clips from a stream, review them and render: they'll all be here.",
+    search: "Search by title or stream",
+    allChannels: "All channels",
+    all: "All",
+    outdated: (n: number) => `Out of date · ${n}`,
+    outdatedPill: "Out of date",
+    outdatedTitle: "Edited, or the layout, captions or call to action changed since it was rendered.",
+    noMatch: "No clips match.",
+    edit: "Edit",
+    editTitle: "Open it in its stream's review to trim, retitle or fix the text",
+    rerender: "Re-render",
+    jobGone: "This clip's stream isn't in the list any more.",
+  },
   layout: {
     sections: { layout: "Layout", captions: "Captions", cta: "Call to action" },
     whatToChange: "What to change",

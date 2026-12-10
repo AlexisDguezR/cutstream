@@ -331,6 +331,14 @@ async fn get_loudness(app: tauri::AppHandle, id: String) -> Result<Vec<f32>, Str
         .map_err(|e| e.to_string())?
 }
 
+/// Every rendered clip, for My Clips.
+#[tauri::command]
+async fn my_clips(app: tauri::AppHandle) -> Result<Vec<home::RenderedClip>, String> {
+    tauri::async_runtime::spawn_blocking(move || home::all_clips(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Projects with clip counts and the latest rendered clips, for Home.
 #[tauri::command]
 async fn get_home(app: tauri::AppHandle, limit: usize) -> Result<home::Home, String> {
@@ -505,6 +513,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             set_ui_language,
+            my_clips,
             cta_presets,
             save_cta_preset,
             delete_cta_preset,

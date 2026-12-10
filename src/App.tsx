@@ -6,6 +6,7 @@ import NewJob from "./views/NewJob";
 import JobView from "./views/JobView";
 import SettingsView from "./views/Settings";
 import ChannelsView from "./views/ChannelsView";
+import MyClipsView from "./views/MyClipsView";
 import LookView from "./views/LookView";
 import Welcome from "./views/Welcome";
 import HomeView from "./views/HomeView";
@@ -17,7 +18,7 @@ import { setUiLanguage, useT } from "./i18n";
 import logo from "./assets/logo.png";
 import "./App.css";
 
-type View = "home" | "new" | "channels" | "look" | "job" | "settings";
+type View = "home" | "new" | "channels" | "clips" | "look" | "job" | "settings";
 
 export default function App() {
   const text = useT();
@@ -133,6 +134,9 @@ export default function App() {
           >
             {text.nav.channels}
           </button>
+          <button className={view === "clips" ? "active" : ""} onClick={() => setView("clips")}>
+            {text.nav.myClips}
+          </button>
           <button
             className={view === "look" ? "active" : ""}
             onClick={() => {
@@ -219,6 +223,15 @@ export default function App() {
               setPrefillUrl("");
               setView("new");
             }}
+            onOpenJob={(j) => {
+              setJob(j);
+              setView("job");
+            }}
+            onSeeAllClips={() => setView("clips")}
+          />
+        ) : view === "clips" ? (
+          <MyClipsView
+            jobs={recent}
             onOpenJob={(j) => {
               setJob(j);
               setView("job");

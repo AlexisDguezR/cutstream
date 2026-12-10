@@ -1,5 +1,5 @@
 //! The home screen: every project with its clip counts, and the most
-//! recently rendered clips across all of them.
+//! recently rendered clips across all of them. My Clips lists them all.
 
 use serde::Serialize;
 use std::path::Path;
@@ -32,6 +32,12 @@ pub struct RenderedClip {
     pub duration_ms: u64,
     /// When the file was written, ms since 1970.
     pub rendered_at: u64,
+    pub channel: Option<String>,
+    /// File size.
+    pub bytes: u64,
+    /// Edited, or the layout, captions or call to action changed since it
+    /// was rendered (only worked out for My Clips).
+    pub outdated: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,10 +51,27 @@ pub struct Home {
 }
 
 pub fn load(app: &AppHandle, clip_limit: usize) -> Result<Home, String> {
+    let (projects, mut clips) = collect(app, false)?;
+    let total_rendered = clips.len();
+    clips.truncate(clip_limit);
+    Ok(Home { projects, clips, total_rendered })
+}
+
+/// Every rendered clip still on disk, newest first, with whether it's out of date.
+pub fn all_clips(app: &AppHandle) -> Result<Vec<RenderedClip>, String> {
+    Ok(collect(app, true)?.1)
+}
+
+fn collect(app: &AppHandle, with_outdated: bool) -> Result<(Vec<Project>, Vec<RenderedClip>), String> {
     let mut projects = Vec::new();
     let mut clips = Vec::new();
     for job in jobs::list(app)? {
         let list = scoring::load_clips(app, &job.id).unwrap_or_default();
+        let outdated = if with_outdated && list.iter().any(|c| c.output.is_some()) {
+            crate::render::outdated(app, &job.id, &list).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let mut rendered = 0;
         for c in &list {
             let Some(output) = c.output.as_deref().filter(|_| c.rendered_key.is_some()) else { continue };
@@ -70,12 +93,13 @@ pub fn load(app: &AppHandle, clip_limit: usize) -> Result<Home, String> {
                 output: output.to_string(),
                 duration_ms: c.end.saturating_sub(c.start),
                 rendered_at,
+                channel: job.channel.clone(),
+                bytes: meta.len(),
+                outdated: outdated.contains(&c.id),
             });
         }
         projects.push(Project { moments: list.len(), kept: list.iter().filter(|c| c.keep).count(), rendered, job });
     }
     clips.sort_by(|a, b| b.rendered_at.cmp(&a.rendered_at));
-    let total_rendered = clips.len();
-    clips.truncate(clip_limit);
-    Ok(Home { projects, clips, total_rendered })
+    Ok((projects, clips))
 }

@@ -15,6 +15,7 @@ interface Props {
   statusLabels: Record<JobStatus, string>;
   onNewClips: () => void;
   onOpenJob: (job: Job) => void;
+  onSeeAllClips: () => void;
 }
 
 const RUNNING: JobStatus[] = ["downloading", "transcribing", "picking", "rendering"];
@@ -26,7 +27,7 @@ function shortDate(d: string | null, createdAt: number) {
   return date.toLocaleDateString(t().locale, { month: "short", day: "numeric" });
 }
 
-export default function HomeView({ settings, jobs, statusLabels, onNewClips, onOpenJob }: Props) {
+export default function HomeView({ settings, jobs, statusLabels, onNewClips, onOpenJob, onSeeAllClips }: Props) {
   const text = useT();
   const h = text.home;
   const [home, setHome] = useState<Home | null>(null);
@@ -128,7 +129,12 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
         <section className="home-section">
           <div className="row spread">
             <h2>{h.recentClips}</h2>
-            <span className="hint">{h.hoverToPlay}</span>
+            <span className="hint">
+              {h.hoverToPlay} ·{" "}
+              <button className="link-btn" onClick={onSeeAllClips}>
+                {h.seeAllClips(home.totalRendered)}
+              </button>
+            </span>
           </div>
           <div className="clip-shelf">
             {home.clips.map((c) => (
