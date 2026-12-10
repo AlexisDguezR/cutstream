@@ -41,6 +41,14 @@ pub enum Engine {
     Cloud,
 }
 
+/// Who picks with `engine`, for notifications: "Claude", "OpenAI", "the local AI"…
+pub fn engine_label(settings: &settings::Settings, engine: Engine) -> String {
+    match engine {
+        Engine::Cloud => Cloud::from_settings(settings).map(|c| c.label()).unwrap_or_else(|_| tr!("Cloud AI", "La IA en la nube")),
+        Engine::Local => tr!("The local AI", "La IA local"),
+    }
+}
+
 /// Pick and title clips with the chosen engine; rewrites `clips.json`.
 pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<(), StepError> {
     let report = |detail: &str| {

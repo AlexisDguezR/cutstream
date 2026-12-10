@@ -335,6 +335,8 @@ export const es: Dict = {
     appHint: " · Al abrir CutStream. No se instala nada hasta que tú lo decidas.",
     debugMode: "Modo de depuración",
     debugHint: " · Debajo de un error, muestra lo que dijo el programa que falló (comando, código de salida, últimas líneas).",
+    notifications: "Notificaciones",
+    notificationsHint: " · Cuando termina una descarga, empieza y termina la transcripción, la IA elige momentos o falla un trabajo. Solo mientras CutStream no está al frente.",
     checkUpdates: "Buscar actualizaciones",
     upToDate: "CutStream está actualizado.",
     updateFound: (v: string) => `CutStream ${v} está disponible: instálalo desde el aviso de arriba.`,

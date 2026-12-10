@@ -13,6 +13,7 @@ mod jobs;
 mod layout;
 mod llm;
 mod models;
+mod notify;
 mod platforms;
 mod posts;
 mod presets;
@@ -569,6 +570,7 @@ pub fn run() {
         })
         .plugin(log_plugin())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![

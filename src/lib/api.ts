@@ -235,6 +235,8 @@ export interface Settings {
   appAutoUpdate: boolean;
   /** Show what failed helpers said in error banners. */
   debugMode: boolean;
+  /** System notifications for long steps while CutStream isn't in front. */
+  notifications: boolean;
   /** "auto" follows the system language (src/i18n). */
   uiLanguage: "auto" | "en" | "es";
   cloudProvider: Provider;

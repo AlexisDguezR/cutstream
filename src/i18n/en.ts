@@ -338,6 +338,8 @@ export const en = {
     appHint: " · When CutStream opens. Nothing installs until you choose to.",
     debugMode: "Debug mode",
     debugHint: " · Under an error, show what the program that failed said (command, exit code, last output).",
+    notifications: "Notifications",
+    notificationsHint: " · When a download finishes, transcription starts and ends, the AI picks moments, or a job fails. Only while CutStream isn't in front.",
     checkUpdates: "Check for updates",
     upToDate: "CutStream is up to date.",
     updateFound: (v: string) => `CutStream ${v} is available: install it from the banner at the top.`,

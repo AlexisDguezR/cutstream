@@ -14,6 +14,7 @@ import Toaster from "./components/Toaster";
 import UpdateBanner from "./components/UpdateBanner";
 import { checkForUpdate } from "./lib/updates";
 import { warn as logWarn } from "@tauri-apps/plugin-log";
+import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
 import { setUiLanguage, useT } from "./i18n";
 import logo from "./assets/logo.png";
 import "./App.css";
@@ -57,6 +58,13 @@ export default function App() {
 
   // The UI language follows the setting ("auto": the system's).
   useEffect(() => setUiLanguage(settings?.uiLanguage), [settings?.uiLanguage]);
+  // Notifications (notify.rs) need the system's permission, asked once.
+  useEffect(() => {
+    if (!settings?.notifications) return;
+    isPermissionGranted()
+      .then((ok) => (ok ? undefined : requestPermission()))
+      .catch(() => {});
+  }, [settings?.notifications]);
 
   // A new version of CutStream, looked for once at startup (Settings → Tools
   // turns it off). Offline or not published yet: just logged.

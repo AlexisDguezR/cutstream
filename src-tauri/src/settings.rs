@@ -48,6 +48,9 @@ pub struct Settings {
     pub app_auto_update: bool,
     /// Show what failed helpers said in error banners (Settings → About).
     pub debug_mode: bool,
+    /// System notifications for long steps (download, transcription, AI
+    /// picking, failures) while CutStream isn't in front.
+    pub notifications: bool,
     /// UI language: "auto" (the system's: Spanish for any es-* locale,
     /// else English), "en" or "es" (src/i18n).
     pub ui_language: String,
@@ -113,6 +116,7 @@ impl Default for Settings {
             ytdlp_auto_update: true,
             app_auto_update: true,
             debug_mode: false,
+            notifications: true,
             ui_language: "auto".into(),
             cloud_provider: "anthropic".into(),
             claude_model: "claude-opus-5-5".into(),

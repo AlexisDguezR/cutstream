@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::tasks::{StepError, Task, Tasks};
 use crate::layout::Layout;
-use crate::{ai, download, render, scoring, settings, transcribe};
+use crate::{ai, download, notify, render, scoring, settings, transcribe};
 
 /// Emitted with a `Job` whenever its status or fields change.
 pub const EVENT_JOB_UPDATED: &str = "job-updated";
@@ -617,6 +617,7 @@ where
                 job.error = None;
             }
             Err(StepError::Failed(msg)) => {
+                notify::send(&app, &tr!("Failed: {}", "Falló: {}", notify::job_name(&job)), &msg);
                 job.status = JobStatus::Failed;
                 job.error = Some(msg);
                 job.error_detail = task.take_failure();
@@ -641,26 +642,54 @@ fn has_file(app: &AppHandle, id: &str, name: &str) -> bool {
 }
 
 fn run_pipeline(app: &AppHandle, task: &Arc<Task>, job: &mut Job) -> Result<(), StepError> {
+    // Steps that finish and start at the same moment share one notification.
+    let mut downloaded = false;
     if job.audio_path.is_none() && job.video_path.is_none() {
         job.status = JobStatus::Downloading;
         publish(app, job);
         download::run(app, task, job)?;
+        downloaded = true;
     }
     task.check()?;
+    let mut transcribed = false;
     if !has_file(app, &job.id, transcribe::TRANSCRIPT_FILE) {
+        let name = notify::job_name(job);
+        if downloaded {
+            notify::send(app, &tr!("Audio downloaded", "Audio descargado"), &tr!("{name} · Transcribing now", "{name} · Transcribiendo"));
+        } else {
+            notify::send(app, &tr!("Transcribing", "Transcribiendo"), &name);
+        }
         job.status = JobStatus::Transcribing;
         publish(app, job);
         transcribe::run(app, task, job)?;
+        transcribed = true;
+    } else if downloaded {
+        notify::send(app, &tr!("Audio downloaded", "Audio descargado"), &notify::job_name(job));
     }
     task.check()?;
     // Never re-score a job that has clips: it would discard the user's edits.
     if !has_file(app, &job.id, scoring::CLIPS_FILE) {
+        let engine = ai_engine(app);
+        let name = notify::job_name(job);
+        match (engine, transcribed) {
+            (Some(e), true) => {
+                let who = ai::engine_label(&settings::load(app).unwrap_or_default(), e);
+                notify::send(app, &tr!("Transcript ready", "Transcripción lista"), &tr!("{name} · {who} is picking moments", "{name} · {who} está eligiendo momentos"));
+            }
+            (Some(e), false) => {
+                let who = ai::engine_label(&settings::load(app).unwrap_or_default(), e);
+                notify::send(app, &tr!("Picking moments", "Eligiendo momentos"), &tr!("{name} · {who}", "{name} · {who}"));
+            }
+            (None, true) => notify::send(app, &tr!("Transcript ready", "Transcripción lista"), &name),
+            (None, false) => {}
+        }
         job.status = JobStatus::Picking;
         publish(app, job);
         scoring::run(app, task, job)?;
-        if let Some(engine) = ai_engine(app) {
+        if let Some(engine) = engine {
             ai_step(app, task, job, engine)?;
         }
+        notify::send(app, &tr!("Moments ready to review", "Momentos listos para revisar"), &name);
     }
     job.status = JobStatus::Review;
     Ok(())
@@ -720,6 +749,9 @@ pub fn ai_pick(app: &AppHandle, id: &str) -> Result<Job, String> {
         // Cancelling goes back to the clips as they were.
         if matches!(result, Err(StepError::Cancelled)) {
             job.error = Some(tr!("The AI was cancelled; the clips are as they were.", "Se canceló la IA; los clips quedaron como estaban."));
+        } else {
+            // Started by hand, so only the end is announced.
+            notify::send(app, &tr!("AI picks ready", "Selección de la IA lista"), &notify::job_name(job));
         }
         job.status = JobStatus::Review;
         Ok(())
