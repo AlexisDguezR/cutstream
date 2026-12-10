@@ -26,3 +26,28 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 - **"Show in Finder" hardcoded in RenderGrid:** [`src/views/RenderGrid.tsx:70`](src/views/RenderGrid.tsx#L70) still hardcodes `Show in Finder` — swap to `revealLabel` from `src/lib/platform.ts` (already used everywhere else).
 - **Windows child process cleanup:** Put spawned helpers (`whisper-cli.exe`, `ffmpeg.exe`, `llama-server.exe`) in a Win32 Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` so force-closing CutStream in Task Manager never leaves background workers orphaned.
 - **CI Node 20 deprecation annotation:** Bump `actions/checkout`, `actions/setup-node`, and `actions/cache` in `.github/workflows/release.yml` when ready to clear the yellow Node 20 warning.
+
+---
+
+## 5. Roadmap: Multilingual Support (English + Español)
+
+### Goal
+Support **English (`en`)** and **Spanish (`es`)** across the app (and installer), defaulting to the OS language on both macOS and Windows:
+- **Spanish (`es`)** when the OS locale starts with `es` (all Spanish-speaking LATAM locales like `es-MX`, `es-AR`, `es-CO`, `es-CL`, `es-PE`, `es-419`, plus `es-ES`).
+- **English (`en`)** for English locales, Brazil (`pt-BR`), and any other locale.
+- Manual override in **Settings** (`Auto` / `English` / `Español`) that updates the UI immediately without restarting.
+
+### Implementation Steps
+1. **Setting & OS detection:**
+   - Add `uiLanguage` (`"auto" | "en" | "es"`, default `"auto"`) to `Settings` in `src-tauri/src/settings.rs` and `src/lib/api.ts`.
+   - Resolve `"auto"` via `navigator.languages` / `navigator.language` (works natively in both Windows WebView2 and macOS WKWebView): `lang.toLowerCase().startsWith("es") ? "es" : "en"`.
+   - Add a **Language** selector in Settings → General (`Auto (System)`, `English`, `Español`).
+2. **Typed i18n dictionary (lightweight, zero bloat):**
+   - Add `src/i18n/en.ts`, `src/i18n/es.ts`, and `src/i18n/index.tsx` (`I18nProvider` + `useI18n()` with `t(key, vars?)`).
+   - Type `es.ts` against `typeof en` so TypeScript catches any missing or mismatched translation keys at build time.
+3. **Migrate UI strings (phased):**
+   - **Phase 1:** Sidebar, Home, New Job, Settings, Look page, buttons, toasts, and confirmation dialogs.
+   - **Phase 2:** `JobView` stages/status text, `ReviewView`, `RenderGrid`, and `src/lib/format.ts` (`~5m left` / `~5m restantes`, dates, `Show in Explorer` / `Mostrar en el Explorador`).
+   - **Phase 3 (Backend messages):** Convert user-facing status/detail strings from Rust (`download.rs`, `transcribe.rs`, `models.rs`, `render.rs`, `tools.rs`) to structured keys (or pass the active locale) so progress details and error banners translate cleanly too.
+4. **Installer localization (Windows NSIS):**
+   - Enable `languages: ["English", "SpanishInternational"]` in `src-tauri/tauri.windows.conf.json` (NSIS auto-picks the user's Windows UI language) and include friendly `appRunning` overrides for both EN and ES.
