@@ -24,6 +24,7 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
   - Build a gallery of multiple CTA templates (e.g., dark glass pill, neon-bordered card, minimal lower-third bar, compact badge) and entrance/exit animations (slide-in, pop/bounce, fade).
   - Support **multiple CTAs / CTA profiles** (e.g. save reusable CTA presets or show multiple platforms like Twitch + YouTube/TikTok instead of being limited to just 1).
   - Optional: subtle `"Saved ✓"` indicator in `LayoutEditor.tsx` so auto-save feels reassuring.
+- **Platform safe-area overlays in Look preview (TikTok / Instagram Reels / YouTube Shorts):** Toggleable translucent overlay in the 9:16 preview showing where each platform's right-side action buttons and bottom caption/UI live, so subtitles and CTAs never overlap buttons or get clipped.
 
 ## 4. Windows polish & nice-to-haves
 - **Install directory (`Program Files` vs `AppData\Local`):** Tauri NSIS defaults to `"installMode": "currentUser"` (`AppData\Local\CutStream`, no UAC prompt). Switch `bundle.windows.nsis.installMode` in `src-tauri/tauri.windows.conf.json` to `"perMachine"` (`C:\Program Files\CutStream`, asks for Admin) or `"both"` (lets the user choose).
