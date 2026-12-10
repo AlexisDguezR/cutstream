@@ -341,6 +341,7 @@ export default function LayoutEditor({ job, frameTimes, caption, flushRef, onSav
             captionStyle={captionStyle}
             replay={replay}
             onMove={(camX, camY) => change({ camX, camY })}
+            onMoveCta={(x, y) => change({ cta: { ...layout.cta, x, y } })}
           />
           {layout.cta.enabled && (
             <button className="link-btn" onClick={() => setReplay((n) => n + 1)}>
@@ -418,6 +419,7 @@ function Preview({
   captionStyle,
   replay,
   onMove,
+  onMoveCta,
 }: {
   layout: Layout;
   frame: { src: string; w: number; h: number } | null;
@@ -426,6 +428,7 @@ function Preview({
   captionStyle: CaptionStyle | null;
   replay: number;
   onMove: (camX: number, camY: number) => void;
+  onMoveCta: (x: number, y: number) => void;
 }) {
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   if (!frame) return <div className="layout-preview placeholder" style={{ width: PREVIEW_W, height: PREVIEW_H }} />;
@@ -503,7 +506,13 @@ function Preview({
         <CaptionPreview style={captionStyle} words={words} active={Math.min(1, words.length - 1)} k={K} />
       )}
       {/* A new key replays the pop (not on every keystroke in the handle). */}
-      <CtaOverlay key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.position}`} cta={layout.cta} language={language} k={K} />
+      <CtaOverlay
+        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}`}
+        cta={layout.cta}
+        language={language}
+        k={K}
+        onMove={onMoveCta}
+      />
     </div>
   );
 }

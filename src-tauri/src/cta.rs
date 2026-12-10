@@ -3,8 +3,11 @@
 //! no extra ffmpeg work.
 //!
 //! - `bar`: a pill with the platform's logo for the whole clip.
-//! - `start`: the same pill over the first seconds.
-//! - `end`: an end card over the last seconds (dimmed video, big logo).
+//! - `end`: the same pill on the clip's last frame, held still for
+//!   `seconds` after the clip ends (`hold_ms`), so it never covers speech.
+//!
+//! The pill goes where the user dragged it (`x`, `y`: its center, in
+//! fractions of the clip), kept inside the frame.
 //!
 //! Logos are SVG paths (`platforms.rs`) converted to ASS drawings. Text is
 //! measured with the caption font so the pill fits it; the editor's CSS
@@ -25,11 +28,15 @@ pub struct Cta {
     pub handle: String,
     /// Line above the handle; empty = "Sígueme en Twitch" in the stream's language.
     pub text: String,
-    /// "bar" (whole clip) | "start" (first seconds) | "end" (end card)
+    /// "bar" (whole clip) | "end" (last frame held after the clip)
     pub mode: String,
-    /// How long `start` and `end` stay up.
+    /// How long `end` holds the last frame.
     pub seconds: u32,
-    /// Where the pill goes: "top" | "bottom".
+    /// Center of the pill, in fractions of the clip's width and height.
+    pub x: f64,
+    pub y: f64,
+    /// Before `x`/`y`: "top" | "bottom". Read from older settings only.
+    #[serde(skip_serializing)]
     pub position: String,
     /// "#rrggbb"; empty = the platform's color.
     pub color: String,
@@ -44,7 +51,9 @@ impl Default for Cta {
             text: String::new(),
             mode: "end".into(),
             seconds: 3,
-            position: "bottom".into(),
+            x: 0.5,
+            y: DEFAULT_Y,
+            position: String::new(),
             color: String::new(),
         }
     }
@@ -55,12 +64,15 @@ impl Cta {
         if !platforms::PLATFORMS.iter().any(|p| p.id == self.platform) {
             self.platform = "twitch".into();
         }
-        if !matches!(self.mode.as_str(), "bar" | "start" | "end") {
+        // "start" (first seconds) is gone: a pill up front sat on the speech.
+        if !matches!(self.mode.as_str(), "bar" | "end") {
             self.mode = "end".into();
         }
-        if self.position != "top" {
-            self.position = "bottom".into();
+        if std::mem::take(&mut self.position) == "top" && self.y == DEFAULT_Y {
+            self.y = TOP_Y;
         }
+        self.x = if self.x.is_finite() { self.x.clamp(0.0, 1.0) } else { 0.5 };
+        self.y = if self.y.is_finite() { self.y.clamp(0.0, 1.0) } else { DEFAULT_Y };
         self.seconds = self.seconds.clamp(1, 10);
         if !self.color.is_empty() && parse_hex(&self.color).is_none() {
             self.color.clear();
@@ -68,6 +80,15 @@ impl Cta {
         self.handle = self.handle.trim().chars().take(40).collect();
         self.text = self.text.trim().chars().take(40).collect();
         self
+    }
+}
+
+/// How long the end card holds the clip's last frame, or 0.
+pub fn hold_ms(cta: &Cta) -> u64 {
+    if cta.enabled && !cta.handle.is_empty() && cta.mode == "end" {
+        cta.seconds as u64 * 1000
+    } else {
+        0
     }
 }
 
@@ -96,20 +117,14 @@ const PILL_LABEL_FS: f64 = 40.0;
 const PILL_LABEL_Y: f64 = 50.0;
 const PILL_HANDLE_Y: f64 = 96.0;
 const PILL_HANDLE_FS: f64 = 64.0;
-const PILL_TOP_Y: f64 = 150.0;
-const PILL_BOTTOM_Y: f64 = 1512.0;
 const PILL_MAX_W: f64 = 1000.0;
-const END_CIRCLE_D: f64 = 240.0;
-const END_ICON: f64 = 132.0;
-const END_CIRCLE_Y: f64 = 640.0;
-const END_LABEL_Y: f64 = 944.0;
-const END_LABEL_FS: f64 = 52.0;
-const END_HANDLE_Y: f64 = 1024.0;
-const END_HANDLE_FS: f64 = 96.0;
-const END_MAX_W: f64 = 980.0;
+/// Where the pill used to sit at the bottom and top (its top at 1512 / 150).
+const DEFAULT_Y: f64 = (1512.0 + PILL_H / 2.0) / 1920.0;
+const TOP_Y: f64 = (150.0 + PILL_H / 2.0) / 1920.0;
 const FONT: &str = "Arial Black";
 
-/// ASS events for the call to action in a clip `duration_ms` long, or "".
+/// ASS events for the call to action in a clip `duration_ms` long (before
+/// the end card's hold), or "".
 pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     if !cta.enabled || cta.handle.is_empty() || duration_ms < 1000 {
         return String::new();
@@ -122,41 +137,12 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     let label = if cta.text.is_empty() { follow_text(language, platform.name) } else { cta.text.clone() }.to_uppercase();
     let handle = escape(&cta.handle);
     let label = escape(&label);
-    let secs = cta.seconds as u64 * 1000;
 
-    if cta.mode == "end" {
-        let from = duration_ms.saturating_sub(secs);
-        let to = duration_ms;
-        let mut out = format!(
-            "Dialogue: 10,{},{},Caption,,0,0,0,,{{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a&H59&\\fad(300,0)\\p1}}{}\n",
-            timestamp(from),
-            timestamp(to),
-            rect(1080.0, 1920.0, 0.0)
-        );
-        let circle = rect(END_CIRCLE_D, END_CIRCLE_D, END_CIRCLE_D / 2.0);
-        let edge = if luminance(r, g, b) < 0.15 { "\\bord4\\3c&HFFFFFF&\\3a&H90&" } else { "\\bord0" };
-        let ccy = END_CIRCLE_Y + END_CIRCLE_D / 2.0;
-        let draw = icon(platform.path, END_ICON);
-        let label_fs = fit(&label, END_LABEL_FS, END_MAX_W);
-        let handle_fs = fit(&cta.handle, END_HANDLE_FS, END_MAX_W);
-        let els = [
-            El { layer: 11, cx: 540.0, cy: ccy + 10.0, tags: "\\bord0\\shad0\\blur14\\1c&H000000&\\1a&H70&\\p1".into(), content: circle.clone() },
-            El { layer: 12, cx: 540.0, cy: ccy, tags: format!("{edge}\\shad0\\1c{bg}\\p1"), content: circle },
-            El { layer: 13, cx: 540.0, cy: ccy, tags: format!("\\bord0\\shad0\\1c{fg}\\p3"), content: draw },
-            El { layer: 13, cx: 540.0, cy: END_LABEL_Y, tags: format!("\\fn{FONT}\\fs{label_fs:.0}\\bord0\\shad2\\4a&H60&\\1c&HFFFFFF&\\1a&H20&"), content: label },
-            El { layer: 13, cx: 540.0, cy: END_HANDLE_Y, tags: format!("\\fn{FONT}\\fs{handle_fs:.0}\\bord0\\shad3\\4a&H60&\\1c&HFFFFFF&"), content: handle },
-        ];
-        let center = (540.0, (END_CIRCLE_Y + END_HANDLE_Y + 50.0) / 2.0);
-        for e in &els {
-            out += &pop(e, center, from, to, 0);
-        }
-        return out;
-    }
-
-    // Pill: logo in a white circle, then the two lines of text.
-    let (from, to, fade_out) = match cta.mode.as_str() {
-        "start" => (300, (300 + secs).min(duration_ms), 300),
-        _ => (400, duration_ms, 0),
+    // Pill: logo in a white circle, then the two lines of text. The end card
+    // pops in on the held last frame.
+    let (from, to) = match hold_ms(cta) {
+        0 => (400, duration_ms),
+        hold => (duration_ms, duration_ms + hold),
     };
     let text_x = PILL_PAD + PILL_ICON_D + PILL_GAP;
     let room = PILL_MAX_W - text_x - PILL_RIGHT;
@@ -165,8 +151,8 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     let label_w = text_width(&label, label_fs);
     let handle_w = text_width(&cta.handle, handle_fs);
     let w = (text_x + label_w.max(handle_w) + PILL_RIGHT).round();
-    let x = ((1080.0 - w) / 2.0).round();
-    let y = if cta.position == "top" { PILL_TOP_Y } else { PILL_BOTTOM_Y };
+    let x = (cta.x * 1080.0 - w / 2.0).clamp(0.0, 1080.0 - w).round();
+    let y = (cta.y * 1920.0 - PILL_H / 2.0).clamp(0.0, 1920.0 - PILL_H).round();
     let pill = rect(w, PILL_H, PILL_H / 2.0);
     // A dark pill gets a light outline so it shows on dark games.
     let edge = if luminance(r, g, b) < 0.15 { "\\bord3\\3c&HFFFFFF&\\3a&H90&" } else { "\\bord0" };
@@ -184,7 +170,7 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     ];
     let mut out = String::new();
     for e in &els {
-        out += &pop(e, (pcx, pcy), from, to, fade_out);
+        out += &pop(e, (pcx, pcy), from, to);
     }
     out
 }
@@ -209,7 +195,7 @@ const POP_SETTLE: u64 = 120;
 /// scales each event around its own anchor, so every piece is anchored at
 /// its center and moved to where the scaled group puts it; each phase is
 /// linear in both scale and position, so the pieces stay together.
-fn pop(e: &El, center: (f64, f64), from: u64, to: u64, fade_out: u64) -> String {
+fn pop(e: &El, center: (f64, f64), from: u64, to: u64) -> String {
     let at = |s: f64| (center.0 + (e.cx - center.0) * s, center.1 + (e.cy - center.1) * s);
     let mid = (from + POP_GROW).min(to);
     let ((x0, y0), (x1, y1), (x2, y2)) = (at(POP_FROM), at(POP_PEAK), at(1.0));
@@ -226,7 +212,7 @@ fn pop(e: &El, center: (f64, f64), from: u64, to: u64, fade_out: u64) -> String 
         out += &line(
             mid,
             to,
-            format!("\\move({x1:.1},{y1:.1},{x2:.1},{y2:.1},0,{POP_SETTLE})\\fscx{s1:.0}\\fscy{s1:.0}\\t(0,{POP_SETTLE},\\fscx100\\fscy100)\\fad(0,{fade_out})"),
+            format!("\\move({x1:.1},{y1:.1},{x2:.1},{y2:.1},0,{POP_SETTLE})\\fscx{s1:.0}\\fscy{s1:.0}\\t(0,{POP_SETTLE},\\fscx100\\fscy100)"),
         );
     }
     out
@@ -545,17 +531,21 @@ mod tests {
     }
 
     #[test]
-    fn end_card_covers_the_last_seconds() {
-        let ev = events(&on("end"), 30_000, Some("es"));
-        // Pops in at 27 s; every piece is up until the end.
-        assert!(ev.lines().all(|l| l.contains("0:00:27.") || l.contains(",0:00:30.00,")), "{ev}");
-        assert!(ev.lines().filter(|l| l.contains(",0:00:30.00,")).count() >= 6);
+    fn end_card_comes_after_the_clip() {
+        let cta = on("end");
+        assert_eq!(hold_ms(&cta), 3000);
+        let ev = events(&cta, 30_000, Some("es"));
+        // Pops in when the clip ends, on its held last frame; no dimming.
+        assert!(ev.lines().all(|l| l.contains(",0:00:30.") && l.contains(",0:00:3")), "{ev}");
+        assert!(ev.lines().filter(|l| l.contains(",0:00:33.00,")).count() == 6);
+        assert!(!ev.contains("\\1a&H59&"));
         assert!(ev.contains("SÍGUEME EN TWITCH"));
         assert!(ev.contains("@t1mk1ll3r4ll"));
     }
 
     #[test]
     fn bar_stays_for_the_whole_clip() {
+        assert_eq!(hold_ms(&on("bar")), 0);
         let ev = events(&on("bar"), 30_000, Some("en"));
         assert!(ev.lines().all(|l| l.contains(",0:00:00.40,") || l.contains(",0:00:30.00,")), "{ev}");
         // Two phases (grow, settle) for each of the six pieces.
@@ -565,10 +555,36 @@ mod tests {
 
     #[test]
     fn custom_text_and_color() {
-        let cta = Cta { text: "Sub en Kick".into(), platform: "kick".into(), color: "#112233".into(), ..on("start") };
+        let cta = Cta { text: "Sub en Kick".into(), platform: "kick".into(), color: "#112233".into(), ..on("end") };
         let ev = events(&cta, 30_000, Some("es"));
         assert!(ev.contains("SUB EN KICK"));
         assert!(ev.contains("\\1c&H332211&"));
+    }
+
+    #[test]
+    fn pill_goes_where_dragged_and_stays_inside() {
+        let at = |x: f64, y: f64| {
+            let ev = events(&Cta { x, y, ..on("bar") }, 30_000, None);
+            // The pill's settled center: the end of its second-phase \\move.
+            let l = ev.lines().nth(3).unwrap();
+            let m = &l[l.find("\\move(").unwrap() + 6..];
+            let n: Vec<f64> = m[..m.find(')').unwrap()].split(',').map(|v| v.parse().unwrap()).collect();
+            (n[2], n[3])
+        };
+        let (cx, cy) = at(0.5, 0.5);
+        assert!((cx - 540.0).abs() < 1.0 && (cy - 960.0).abs() < 1.0, "{cx},{cy}");
+        let (cx, cy) = at(0.0, 1.0);
+        assert!(cx > 200.0 && (cy - (1920.0 - PILL_H / 2.0)).abs() < 1.0, "{cx},{cy}");
+    }
+
+    #[test]
+    fn reads_old_positions() {
+        let old: Cta = serde_json::from_str(r#"{"enabled":true,"mode":"start","position":"top"}"#).unwrap();
+        let c = old.sanitized();
+        assert_eq!((c.mode.as_str(), c.y), ("end", TOP_Y));
+        assert!(!serde_json::to_string(&c).unwrap().contains("position"));
+        let c = Cta::default().sanitized();
+        assert_eq!((c.x, c.y), (0.5, DEFAULT_Y));
     }
 
     #[test]

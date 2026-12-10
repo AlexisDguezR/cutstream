@@ -164,6 +164,10 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let output = out_dir.join(&name);
         let tmp = work.join("output.mp4");
         let duration_ms = clip.end - clip.start;
+        // The end card holds the last frame for a few seconds after the clip.
+        let hold_ms = cta::hold_ms(&layout.cta);
+        let total_ms = duration_ms + hold_ms;
+        let graph = hold_last_frame(&layout::filter(&layout), hold_ms);
         // Hardware encoding when it works here; if it fails on this clip
         // (a driver hiccup), the clip is encoded again in software.
         let mut encoders = vec![encoder.clone()];
@@ -175,15 +179,21 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             let mut cmd = tools::heavy_command(&ffmpeg);
             cmd.current_dir(&work) // so the ass filter gets a plain relative path
                 .args(["-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1"])
-                .args(["-ss", &secs(offset_ms)])
+                .args(["-ss", &secs(offset_ms), "-t", &secs(duration_ms)])
                 .arg("-i")
                 .arg(&input);
             for image in &overlays {
                 cmd.args(["-loop", "1", "-i"]).arg(image);
             }
-            cmd.args(["-t", &secs(duration_ms)])
-                .args(["-filter_complex", &layout::filter(&layout)])
-                .args(["-map", "[v]", "-map", "0:a?"])
+            cmd.args(["-t", &secs(total_ms)])
+                .args(["-filter_complex", &graph])
+                .args(["-map", "[v]", "-map", "0:a?"]);
+            if hold_ms > 0 {
+                // Silence under the held frame, after a short fade.
+                let fade = duration_ms.min(250);
+                cmd.args(["-af", &format!("afade=t=out:st={}:d={},apad", secs(duration_ms - fade), secs(fade))]);
+            }
+            cmd
                 .args(crate::system::encoder_args(enc, tools::heavy_threads()))
                 .args(["-pix_fmt", "yuv420p"])
                 .args(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
@@ -191,7 +201,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             let mut last_error = None;
             result = tasks::run(task, cmd, "ffmpeg", |line| {
                 if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<u64>().ok()) {
-                    let done = (us as f64 / 1000.0 / duration_ms as f64).min(1.0);
+                    let done = (us as f64 / 1000.0 / total_ms as f64).min(1.0);
                     report(encode_from + (ENCODE_END - encode_from) * done, "rendering");
                 } else if !line.contains('=') {
                     last_error = Some(line.to_string());
@@ -260,6 +270,16 @@ fn clip_ass(
     let words = translate::caption_words(job, translations, clip, words);
     captions::build(&words, clip.start, clip.end, style)
         + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref())
+}
+
+/// Freeze the last frame for `hold_ms` before the captions are drawn, so the
+/// end card's events land on it. The input is cut to the clip (`-t` before
+/// `-i`), so the clone starts where the clip ends.
+fn hold_last_frame(graph: &str, hold_ms: u64) -> String {
+    if hold_ms == 0 {
+        return graph.to_string();
+    }
+    graph.replacen(",ass=captions.ass", &format!(",tpad=stop_mode=clone:stop_duration={},ass=captions.ass", secs(hold_ms)), 1)
 }
 
 /// Rendered with exactly these settings, and the file is still there.
@@ -442,6 +462,14 @@ mod tests {
         assert_eq!(ffmpeg_time_ms("frame=    1 fps=0.0 size=       0KiB time=-00:00:04.86 bitrate=N/A"), Some(0));
         assert_eq!(ffmpeg_time_ms("frame= 893 Lsize= 7161KiB time=01:02:03.50 bitrate=5858.5kbits/s"), Some(3_723_500));
         assert_eq!(ffmpeg_time_ms("[download] Destination: source.mp4"), None);
+    }
+
+    #[test]
+    fn holds_the_last_frame_before_the_captions() {
+        let l = Layout { kind: "stacked".into(), ..Layout::default() };
+        let g = layout::filter(&l);
+        assert_eq!(hold_last_frame(&g, 0), g);
+        assert!(hold_last_frame(&g, 3000).ends_with("vstack,tpad=stop_mode=clone:stop_duration=3.000,ass=captions.ass:fontsdir=fonts[v]"));
     }
 
     #[test]

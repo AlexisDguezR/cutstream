@@ -117,7 +117,7 @@ export const ENCODER_NAMES: Record<string, string> = {
   libx264: "Software (x264)",
 };
 
-export type CtaMode = "bar" | "start" | "end";
+export type CtaMode = "bar" | "end";
 
 /** "Follow me on…" drawn on the clip (see cta.rs). */
 export interface Cta {
@@ -126,10 +126,12 @@ export interface Cta {
   handle: string;
   /** Line above the handle; empty = "Sígueme en Twitch" in the stream's language. */
   text: string;
+  /** "bar": the whole clip; "end": the last frame, held `seconds` after the clip. */
   mode: CtaMode;
-  /** How long the first-seconds pill or end card stays up. */
   seconds: number;
-  position: "top" | "bottom";
+  /** Center of the pill, in fractions of the clip's width and height. */
+  x: number;
+  y: number;
   /** "#rrggbb"; empty = the platform's color. */
   color: string;
 }

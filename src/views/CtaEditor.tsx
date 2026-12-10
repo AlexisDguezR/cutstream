@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Cta, CtaMode } from "../lib/api";
 import { Platform, PLATFORMS } from "../lib/platforms";
 
@@ -11,21 +11,11 @@ const PILL_GAP = 22;
 const PILL_RIGHT = 44;
 const PILL_LABEL_FS = 40;
 const PILL_HANDLE_FS = 64;
-const PILL_TOP_Y = 150;
-const PILL_BOTTOM_Y = 1512;
-const END_CIRCLE_D = 240;
-const END_ICON = 132;
-const END_CIRCLE_Y = 640;
-const END_LABEL_Y = 944;
-const END_LABEL_FS = 52;
-const END_HANDLE_Y = 1024;
-const END_HANDLE_FS = 96;
 /** libass sizes fonts by ascent + descent; Arial Black's em is 0.709 of that. */
 export const ASS_EM = 2048 / 2888;
 
 const MODES: { id: CtaMode; label: string }[] = [
   { id: "end", label: "End card" },
-  { id: "start", label: "First seconds" },
   { id: "bar", label: "Whole clip" },
 ];
 
@@ -130,11 +120,9 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
             </div>
           </div>
           <div className="layout-toggles">
-            {cta.mode !== "bar" && (
+            {cta.mode === "end" && (
               <label className="border-width">
-                <span>
-                  {cta.mode === "end" ? "Last" : "First"} {cta.seconds} s
-                </span>
+                <span>Hold the last frame {cta.seconds} s</span>
                 <input
                   type="range"
                   min={1}
@@ -143,19 +131,6 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
                   onChange={(e) => onChange({ seconds: Number(e.target.value) })}
                 />
               </label>
-            )}
-            {cta.mode !== "end" && (
-              <div className="segmented" aria-label="Position">
-                <button className={cta.position === "top" ? "active" : ""} onClick={() => onChange({ position: "top" })}>
-                  Top
-                </button>
-                <button
-                  className={cta.position === "bottom" ? "active" : ""}
-                  onClick={() => onChange({ position: "bottom" })}
-                >
-                  Bottom
-                </button>
-              </div>
             )}
             <div className="swatches" aria-label="Color">
               <button
@@ -172,6 +147,12 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
               />
             </div>
           </div>
+          <span className="hint">
+            {cta.mode === "end"
+              ? "The clip ends, then its last frame stays on screen with this. "
+              : ""}
+            Drag it in the preview to move it.
+          </span>
         </>
       )}
     </div>
@@ -214,9 +195,36 @@ export function ColorPicker({
   );
 }
 
-/** The call to action drawn over the 9:16 preview, at scale `k`. */
-export function CtaOverlay({ cta, language, k }: { cta: Cta; language: string | null; k: number }) {
+/** Clip pixels from the center of the pill to the frame's edges (cta.rs). */
+function pillBox(cta: Cta, w: number) {
+  const left = Math.min(Math.max(cta.x * 1080 - w / 2, 0), 1080 - w);
+  const top = Math.min(Math.max(cta.y * 1920 - PILL_H / 2, 0), 1920 - PILL_H);
+  return { left, top };
+}
+
+/** Within this of the middle, a dragged pill snaps to it. */
+const SNAP = 0.02;
+
+/** The call to action drawn over the 9:16 preview, at scale `k`; drag to move. */
+export function CtaOverlay({
+  cta,
+  language,
+  k,
+  onMove,
+}: {
+  cta: Cta;
+  language: string | null;
+  k: number;
+  onMove?: (x: number, y: number) => void;
+}) {
   // Pops in like the render (cta.rs): grows past full size, then settles.
+  const pill = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  // Width in clip pixels, measured, so the pill stays inside like the render.
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    if (pill.current) setW(pill.current.offsetWidth / k);
+  });
   if (!cta.enabled || !cta.handle.trim()) return null;
   const platform = platformOf(cta);
   const color = cta.color || platform.color;
@@ -225,38 +233,39 @@ export function CtaOverlay({ cta, language, k }: { cta: Cta; language: string | 
   const edge = lum < 0.15 ? `0 0 0 ${3 * k}px rgba(255,255,255,0.44)` : "";
   const label = (cta.text.trim() || defaultLabel(cta, language)).toUpperCase();
   const font = (fs: number) => fs * ASS_EM * k;
+  const { left, top } = pillBox(cta, w);
 
-  if (cta.mode === "end") {
-    return (
-      <div className="cta-end">
-        <div className="cta-pop" style={{ position: "absolute", inset: 0, transformOrigin: `50% ${((END_CIRCLE_Y + END_HANDLE_Y + 50) / 2) * k}px` }}>
-        <div
-          className="cta-end-circle"
-          style={{
-            top: END_CIRCLE_Y * k,
-            width: END_CIRCLE_D * k,
-            height: END_CIRCLE_D * k,
-            background: color,
-            boxShadow: [edge, `0 ${10 * k}px ${28 * k}px rgba(0,0,0,0.45)`].filter(Boolean).join(","),
-          }}
-        >
-          <Logo platform={platform} size={END_ICON * k} color={fg} />
-        </div>
-        <div className="cta-end-line" style={{ top: END_LABEL_Y * k, fontSize: font(END_LABEL_FS), opacity: 0.87 }}>
-          {label}
-        </div>
-        <div className="cta-end-line" style={{ top: END_HANDLE_Y * k, fontSize: font(END_HANDLE_FS) }}>
-          {cta.handle}
-        </div>
-        </div>
-      </div>
-    );
+  function down(e: PointerEvent<HTMLDivElement>) {
+    if (!onMove) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { px: e.clientX, py: e.clientY, x: (left + w / 2) / 1080, y: (top + PILL_H / 2) / 1920 };
   }
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d || !onMove) return;
+    let x = d.x + (e.clientX - d.px) / (1080 * k);
+    const y = d.y + (e.clientY - d.py) / (1920 * k);
+    if (Math.abs(x - 0.5) < SNAP) x = 0.5;
+    // Store where it shows: dragging past an edge doesn't build up.
+    const half = w / 2 / 1080;
+    const halfH = PILL_H / 2 / 1920;
+    onMove(Math.min(Math.max(x, half), 1 - half), Math.min(Math.max(y, halfH), 1 - halfH));
+  }
+  const up = () => (drag.current = null);
 
-  const top = (cta.position === "top" ? PILL_TOP_Y : PILL_BOTTOM_Y) * k;
   return (
-    <div className="cta-pill-row" style={{ top }}>
+    <div
+      className={`cta-pill-pos ${onMove ? "movable" : ""}`}
+      style={{ left: left * k, top: top * k }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      title={onMove ? "Drag to move" : undefined}
+    >
       <div
+        ref={pill}
         className="cta-pill cta-pop"
         style={{
           height: PILL_H * k,

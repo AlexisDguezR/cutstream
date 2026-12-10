@@ -251,28 +251,25 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .swatch.picker { position: relative; overflow: hidden; cursor: pointer; background: conic-gradient(#ff4d4d, #ffd84d, #4dff88, #4dd2ff, #9146ff, #ff4dd2, #ff4d4d); }
 .swatch.picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; border: none; }
 
-.cta-pill-row { position: absolute; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; }
+.cta-pill-pos { position: absolute; }
+.cta-pill-pos.movable { cursor: grab; touch-action: none; }
+.cta-pill-pos.movable:active { cursor: grabbing; }
 .cta-pill { display: flex; align-items: center; box-sizing: border-box; }
 .cta-pill-icon { display: grid; place-items: center; border-radius: 50%; background: #fff; flex: none; }
-.cta-pill-text, .cta-end-line { display: flex; flex-direction: column; font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; line-height: 1.15; white-space: nowrap; }
-.cta-end { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.65); pointer-events: none; }
-.cta-end-circle { position: absolute; left: 50%; transform: translateX(-50%); border-radius: 50%; display: grid; place-items: center; }
-.cta-end-line { position: absolute; left: 0; right: 0; align-items: center; color: #fff; transform: translateY(-50%); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+.cta-pill-text { display: flex; flex-direction: column; font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; line-height: 1.15; white-space: nowrap; }
 .layout-preview-col { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .hex { width: 82px; padding: 4px 8px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: lowercase; }
 .hex.invalid { border-color: var(--bad); }
 .swatches { align-items: center; }
 /* Same timing as cta.rs: 150 ms fade, grow to 108% in 180 ms, settle in 120 ms. */
 .cta-pop { animation: cta-pop 300ms linear both; }
-.cta-end { animation: cta-dim 300ms linear both; }
 @keyframes cta-pop {
   0% { transform: scale(0.4); opacity: 0; }
   50% { opacity: 1; }
   60% { transform: scale(1.08); }
   100% { transform: scale(1); opacity: 1; }
 }
-@keyframes cta-dim { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .cta-pop, .cta-end { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cta-pop { animation: none; } }
 
 /* Render button stays in view while scrolling the review. */
 .render-bar {
