@@ -4,6 +4,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "../lib/api";
 import { BUILT_IN, DOWNLOADED, local, Notice, SHIPPED } from "../lib/licenses";
 import { toast } from "../lib/toast";
+import { copyText } from "../lib/clipboard";
 import { useT } from "../i18n";
 
 function Link({ url, children }: { url: string; children: React.ReactNode }) {
@@ -58,23 +59,6 @@ function List({ title, items }: { title: string; items: Notice[] }) {
       </ul>
     </>
   );
-}
-
-/** Put `text` on the clipboard (the textarea way if the clipboard API refuses). */
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    area.remove();
-    if (!ok) throw new Error("copy failed");
-  }
 }
 
 /** Settings → About: the app's version and third-party licenses. */

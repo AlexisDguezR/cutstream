@@ -115,6 +115,21 @@ export interface RenderedClip {
   bytes: number;
   /** Changed since it was rendered (only from myClips). */
   outdated: boolean;
+  /** Its post text as one text to paste, if written (only from myClips). */
+  postText: string | null;
+}
+
+/** What to paste when posting a clip (posts.rs). */
+export interface Post {
+  title: string;
+  caption: string;
+  /** Each with its "#". */
+  hashtags: string[];
+}
+
+export interface Posts {
+  language: string;
+  clips: Record<string, Post>;
 }
 
 /** Friendly names for ffmpeg's H.264 encoders. */
@@ -380,6 +395,8 @@ export const events = {
     listen<Job>("job-updated", (e) => cb(e.payload)),
   onJobProgress: (cb: (p: JobProgress) => void): Promise<UnlistenFn> =>
     listen<JobProgress>("job-progress", (e) => cb(e.payload)),
+  onPostsProgress: (cb: (p: { jobId: string; detail: string }) => void): Promise<UnlistenFn> =>
+    listen<{ jobId: string; detail: string }>("posts-progress", (e) => cb(e.payload)),
   /** Words as whisper recognizes them, in batches. */
   onLiveWords: (cb: (p: { jobId: string; words: Word[] }) => void): Promise<UnlistenFn> =>
     listen<{ jobId: string; words: Word[] }>("live-words", (e) => cb(e.payload)),
@@ -447,6 +464,10 @@ export const api = {
   systemInfo: () => invoke<SystemInfo>("system_info"),
   getHome: (limit: number) => invoke<Home>("get_home", { limit }),
   myClips: () => invoke<RenderedClip[]>("my_clips"),
+  /** Write post text for the kept clips, or `only` these; the job's task, so Cancel stops it. */
+  writePosts: (id: string, only?: string[]) => invoke<Posts>("write_posts", { id, only: only ?? null }),
+  getPosts: (id: string) => invoke<Posts>("get_posts", { id }),
+  savePost: (id: string, clipId: string, post: Post) => invoke<Posts>("save_post", { id, clipId, post }),
   /** Detect the hardware again (new graphics card or driver). */
   redetectSystem: () => invoke<SystemInfo>("redetect_system"),
   getLoudness: (id: string) => invoke<number[]>("get_loudness", { id }),

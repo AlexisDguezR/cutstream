@@ -586,6 +586,12 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .my-clip .warn-pill { margin-top: 0; }
 .my-clip-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; }
 
+/* Post text in the clip's details (PostText.tsx). */
+.post-text { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.post-fields { display: flex; flex-direction: column; gap: 8px; }
+.post-fields label { display: flex; flex-direction: column; gap: 3px; }
+.post-fields textarea { resize: vertical; min-height: 54px; font: inherit; }
+
 .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .project-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; text-align: left; white-space: normal; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); transition: border-color 120ms ease, background 120ms ease; }
 .project-card:hover:not(:disabled) { border-color: #3a3f4a; background: var(--panel-2); }

@@ -14,6 +14,7 @@ mod layout;
 mod llm;
 mod models;
 mod platforms;
+mod posts;
 mod presets;
 mod render;
 mod scoring;
@@ -371,6 +372,25 @@ async fn get_loudness(app: tauri::AppHandle, id: String) -> Result<Vec<f32>, Str
         .map_err(|e| e.to_string())?
 }
 
+/// Write post text (title, caption, hashtags) for the kept clips, or `only` these.
+#[tauri::command]
+async fn write_posts(app: tauri::AppHandle, id: String, only: Option<Vec<String>>) -> Result<posts::Posts, String> {
+    tauri::async_runtime::spawn_blocking(move || posts::write(&app, &id, only))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_posts(app: tauri::AppHandle, id: String) -> posts::Posts {
+    posts::load(&app, &id)
+}
+
+/// Save a post edited by hand.
+#[tauri::command]
+fn save_post(app: tauri::AppHandle, id: String, clip_id: String, post: posts::Post) -> Result<posts::Posts, String> {
+    posts::edit(&app, &id, &clip_id, post)
+}
+
 /// Every rendered clip, for My Clips.
 #[tauri::command]
 async fn my_clips(app: tauri::AppHandle) -> Result<Vec<home::RenderedClip>, String> {
@@ -553,6 +573,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             set_ui_language,
+            write_posts,
+            get_posts,
+            save_post,
             debug_info,
             my_clips,
             cta_presets,

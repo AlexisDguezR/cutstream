@@ -8,6 +8,7 @@ import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
 import { Dict, t, useT } from "../i18n";
 import LayoutEditor from "./LayoutEditor";
+import PostText from "./PostText";
 import Timeline from "./Timeline";
 
 interface Props {
@@ -393,6 +394,8 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
               loadingAudio={loadingAudio}
               position={position}
               stale={!!outdated?.includes(clip.id)}
+              keptIds={clips.filter((c) => c.keep).map((c) => c.id)}
+              aiName={aiName}
               translateTo={translating(job, captionLang) ? captionLang : null}
               translation={translations[clip.id] ?? null}
               onTranslation={(lines) => {
@@ -477,6 +480,9 @@ interface DetailProps {
   loadingAudio: boolean;
   position: number;
   stale: boolean;
+  keptIds: string[];
+  /** The cloud AI's name, or null for the local model (post text). */
+  aiName: string | null;
   /** The language captions are translated into, or null. */
   translateTo: string | null;
   /** The clip's translated lines, once made. */
@@ -734,6 +740,8 @@ function ClipDetail(p: DetailProps) {
           )}
         </div>
       )}
+
+      <PostText jobId={job.id} clipId={clip.id} keptIds={p.keptIds} aiName={p.aiName} />
 
       {(rendered || (clip.keep && p.stale)) && (
         <div className="rendered">

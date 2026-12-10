@@ -545,6 +545,19 @@ export const es: Dict = {
     outOfDatePill: "Desactualizado · vuelve a renderizar para aplicar tus cambios",
     rerenderThis: "Volver a renderizar este clip",
     renderThis: "Renderizar este clip",
+    postText: "Texto para publicar",
+    postWrite: "Escribir texto",
+    postWriteMany: (n: number) => `Escribir texto · ${n} clips`,
+    postWriting: "Escribiendo…",
+    postRewrite: "Escribir de nuevo",
+    postRewriteTitle: "Escribir de nuevo el texto de este clip (reemplaza tus cambios)",
+    postCopyAll: "Copiar todo",
+    postCopied: "Copiado. Pégalo al publicar el clip.",
+    postTitle: "Título",
+    postCaption: "Descripción",
+    postHashtags: "Hashtags",
+    postHintLocal: "Un título, una descripción y hashtags para pegar al publicar. Los escribe la IA local gratuita en esta computadora (descarga 2.5 GB una vez).",
+    postHintCloud: (name: string) => `Un título, una descripción y hashtags para pegar al publicar. Los escribe ${name} con tu clave.`,
   },
 
   reasons: {
@@ -571,6 +584,7 @@ export const es: Dict = {
     editTitle: "Ábrelo en la revisión de su stream para recortarlo, cambiar el título o corregir el texto",
     rerender: "Volver a renderizar",
     jobGone: "El stream de este clip ya no está en la lista.",
+    copyPost: "Copiar texto",
   },
   layout: {
     sections: { layout: "Diseño", captions: "Subtítulos", cta: "Llamado a la acción", hook: "Gancho" },

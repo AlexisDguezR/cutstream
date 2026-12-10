@@ -6,6 +6,7 @@ import { confirmIfBusy } from "../lib/busy";
 import { formatBytes, formatTime } from "../lib/format";
 import { fileManagerName } from "../lib/platform";
 import { toast } from "../lib/toast";
+import { copyText } from "../lib/clipboard";
 import { t, useT } from "../i18n";
 import { selectClipOnOpen } from "./ReviewView";
 
@@ -156,6 +157,19 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
                       {c.outdated && (
                         <button className="small-btn primary" onClick={() => rerender(c)}>
                           {m.rerender}
+                        </button>
+                      )}
+                      {c.postText && (
+                        <button
+                          className="small-btn"
+                          title={c.postText}
+                          onClick={() =>
+                            copyText(c.postText!)
+                              .then(() => toast.ok(text.review.postCopied))
+                              .catch(toast.error)
+                          }
+                        >
+                          {m.copyPost}
                         </button>
                       )}
                       <button className="link-btn" onClick={() => revealItemInDir(c.output).catch((e) => toast.error(String(e)))}>

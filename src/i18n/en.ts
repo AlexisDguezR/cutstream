@@ -547,6 +547,19 @@ export const en = {
     outOfDatePill: "Out of date · re-render to apply your changes",
     rerenderThis: "Re-render this clip",
     renderThis: "Render this clip",
+    postText: "Post text",
+    postWrite: "Write post text",
+    postWriteMany: (n: number) => `Write post text · ${n} clips`,
+    postWriting: "Writing…",
+    postRewrite: "Write again",
+    postRewriteTitle: "Write this clip's post text again (replaces your edits)",
+    postCopyAll: "Copy all",
+    postCopied: "Copied. Paste it when you post the clip.",
+    postTitle: "Title",
+    postCaption: "Caption",
+    postHashtags: "Hashtags",
+    postHintLocal: "A title, caption and hashtags to paste when you post. Written by the free local AI on this computer (downloads 2.5 GB once).",
+    postHintCloud: (name: string) => `A title, caption and hashtags to paste when you post. Written by ${name} with your key.`,
   },
 
   /** Why a moment was picked (made in scoring.rs and ai.rs, in English). */
@@ -574,6 +587,7 @@ export const en = {
     editTitle: "Open it in its stream's review to trim, retitle or fix the text",
     rerender: "Re-render",
     jobGone: "This clip's stream isn't in the list any more.",
+    copyPost: "Copy post",
   },
   layout: {
     sections: { layout: "Layout", captions: "Captions", cta: "Call to action", hook: "Hook" },

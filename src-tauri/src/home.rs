@@ -38,6 +38,8 @@ pub struct RenderedClip {
     /// Edited, or the layout, captions or call to action changed since it
     /// was rendered (only worked out for My Clips).
     pub outdated: bool,
+    /// Its post text (title, caption, hashtags) as one text, if written (My Clips).
+    pub post_text: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -72,6 +74,7 @@ fn collect(app: &AppHandle, with_outdated: bool) -> Result<(Vec<Project>, Vec<Re
         } else {
             Vec::new()
         };
+        let posts = if with_outdated { crate::posts::load(app, &job.id) } else { Default::default() };
         let mut rendered = 0;
         for c in &list {
             let Some(output) = c.output.as_deref().filter(|_| c.rendered_key.is_some()) else { continue };
@@ -96,6 +99,7 @@ fn collect(app: &AppHandle, with_outdated: bool) -> Result<(Vec<Project>, Vec<Re
                 channel: job.channel.clone(),
                 bytes: meta.len(),
                 outdated: outdated.contains(&c.id),
+                post_text: posts.clips.get(&c.id).map(crate::posts::as_text),
             });
         }
         projects.push(Project { moments: list.len(), kept: list.iter().filter(|c| c.keep).count(), rendered, job });
