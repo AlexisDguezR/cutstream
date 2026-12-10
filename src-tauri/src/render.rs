@@ -31,6 +31,9 @@ use crate::{captions, cta, settings, tools, transcribe, translate};
 const MARGIN_MS: u64 = 5_000;
 /// Share of a clip's progress bar for downloading its video, when needed.
 const DOWNLOAD_SHARE: f64 = 0.3;
+/// Where encoding ends in a clip's progress: ffmpeg's last frame isn't the
+/// end (it still finishes the file, then it's copied to the output folder).
+const ENCODE_END: f64 = 0.95;
 
 /// Render every kept clip (or just the ones in `only`); updates
 /// `clips.json` with each output as it's done. Returns a note for the
@@ -188,7 +191,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             let mut last_error = None;
             result = tasks::run(task, cmd, "ffmpeg", |line| {
                 if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.parse::<u64>().ok()) {
-                    report(encode_from + (1.0 - encode_from) * (us as f64 / 1000.0 / duration_ms as f64).min(1.0), "rendering");
+                    let done = (us as f64 / 1000.0 / duration_ms as f64).min(1.0);
+                    report(encode_from + (ENCODE_END - encode_from) * done, "rendering");
                 } else if !line.contains('=') {
                     last_error = Some(line.to_string());
                 }
@@ -200,6 +204,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             }
         }
         result?;
+        // ffmpeg is done; saving the file takes the rest of the clip's bar.
+        report(ENCODE_END, "saving");
         fs::copy(&tmp, &output).map_err(|e| format!("Could not save the clip: {e}"))?;
         // A new title or number gives a new name: remove the old file.
         if let Some(old) = clip.output.as_deref().map(PathBuf::from).filter(|o| *o != output) {
@@ -210,6 +216,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         clips[i].output = Some(output.to_string_lossy().into_owned());
         clips[i].rendered_key = Some(key);
         scoring::save_clips(app, &job.id, &clips)?;
+        report(1.0, "done");
     }
     let _ = fs::remove_dir_all(&work_root);
     Ok(note)

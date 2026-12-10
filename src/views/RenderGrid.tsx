@@ -29,7 +29,8 @@ export default function RenderGrid({ jobId, currentId, onError }: Props) {
 
   const kept = clips.filter((c) => c.keep);
   if (kept.length === 0) return null;
-  const done = kept.filter((c) => c.output && c.renderedKey).length;
+  // The clip being rendered isn't ready yet, even if an older file of it is.
+  const done = kept.filter((c) => c.id !== currentId && c.output && c.renderedKey).length;
 
   return (
     <section className="card">
