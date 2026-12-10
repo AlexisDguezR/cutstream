@@ -11,9 +11,6 @@
 //! preview mirrors this geometry (src/views/LayoutEditor.tsx).
 
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::PathBuf;
-use std::sync::OnceLock;
 
 use crate::captions::timestamp;
 use crate::platforms;
@@ -242,7 +239,7 @@ fn fit(text: &str, fs: f64, max_w: f64) -> f64 {
 }
 
 /// A rounded rectangle as an ASS drawing (`\p1`), top-left at 0,0.
-fn rect(w: f64, h: f64, r: f64) -> String {
+pub(crate) fn rect(w: f64, h: f64, r: f64) -> String {
     let r = r.min(w / 2.0).min(h / 2.0);
     let k = r * 0.5523; // circle-approximating bezier handle
     let n = |v: f64| format!("{}", v.round() as i64);
@@ -507,48 +504,9 @@ fn arc(from: (f64, f64), to: (f64, f64), rx: f64, ry: f64, rot_deg: f64, large: 
     out
 }
 
-/// Font file for measuring text: the caption font (Arial Black).
-fn font_data() -> Option<&'static [u8]> {
-    static DATA: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let mut candidates = vec![
-            PathBuf::from("/System/Library/Fonts/Supplemental/Arial Black.ttf"),
-            PathBuf::from("/Library/Fonts/Arial Black.ttf"),
-        ];
-        if let Ok(windir) = std::env::var("WINDIR") {
-            candidates.push(PathBuf::from(windir).join("Fonts").join("ariblk.ttf"));
-        }
-        candidates.into_iter().find_map(|p| fs::read(p).ok())
-    })
-    .as_deref()
-}
-
-/// Width in clip pixels of `text` at ASS font size `fs`. libass (like
-/// VSFilter) scales fonts so that `fs` is the font's full ascent + descent
-/// height, not its em size.
+/// Width in clip pixels of `text` at ASS font size `fs` in the CTA's font.
 pub fn text_width(text: &str, fs: f64) -> f64 {
-    if let Some(face) = font_data().and_then(|d| ttf_parser::Face::parse(d, 0).ok()) {
-        let height = face
-            .tables()
-            .os2
-            // ttf-parser reports the descent as a negative number.
-            .map(|t| t.windows_ascender() as f64 + (t.windows_descender() as f64).abs())
-            .filter(|h| *h > 0.0)
-            .unwrap_or(face.units_per_em() as f64);
-        let fallback = face.units_per_em() as f64 * 0.7;
-        let units: f64 = text
-            .chars()
-            .map(|c| {
-                face.glyph_index(c)
-                    .and_then(|g| face.glyph_hor_advance(g))
-                    .map(|a| a as f64)
-                    .unwrap_or(fallback)
-            })
-            .sum();
-        return units * fs / height;
-    }
-    // No font file: an average Arial Black advance.
-    text.chars().count() as f64 * fs * 0.56
+    crate::fonts::text_width("Arial Black", false, text, fs)
 }
 
 fn escape(text: &str) -> String {

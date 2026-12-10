@@ -377,6 +377,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                   [
                     ["color", "Color"],
                     ["pop", "Color + pop"],
+                    ["box", "Box"],
                     ["none", "No highlight"],
                   ] as const
                 ).map(([id, label]) => (

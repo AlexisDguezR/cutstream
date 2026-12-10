@@ -24,7 +24,7 @@ export interface CaptionStyle {
   size: number;
   color: string;
   highlight: string;
-  highlightMode: "color" | "pop" | "none";
+  highlightMode: "color" | "pop" | "box" | "none";
   outlineColor: string;
   outline: number;
   shadow: boolean;

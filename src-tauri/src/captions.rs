@@ -4,7 +4,9 @@
 //! black outline, in the lower middle of the 1080×1920 frame (above the
 //! platform's buttons and description). The word being spoken is highlighted:
 //! each word gets its own event showing the whole chunk with that word in the
-//! highlight color.
+//! highlight color, or ("box") in the outline color on a rounded box of the
+//! highlight color. For the box, the chunk is laid out here, measuring words
+//! with the font (`fonts.rs`), so the box lands behind the word.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +25,8 @@ pub struct CaptionStyle {
     /// "#rrggbb"
     pub color: String,
     pub highlight: String,
-    /// "color" | "pop" (color and a quick grow) | "none"
+    /// "color" | "pop" (color and a quick grow) | "box" (a rounded box of
+    /// the highlight color behind the word) | "none"
     pub highlight_mode: String,
     pub outline_color: String,
     /// Outline thickness in clip pixels.
@@ -74,7 +77,7 @@ impl CaptionStyle {
                 *c = def.clone();
             }
         }
-        if !matches!(self.highlight_mode.as_str(), "color" | "pop" | "none") {
+        if !matches!(self.highlight_mode.as_str(), "color" | "pop" | "box" | "none") {
             self.highlight_mode = d.highlight_mode;
         }
         self.size = self.size.clamp(40, 160);
@@ -156,6 +159,10 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
             if to <= from {
                 continue;
             }
+            if style.highlight_mode == "box" {
+                out.push_str(&boxed(ch, i, from, to, style));
+                continue;
+            }
             let text: Vec<String> = ch
                 .iter()
                 .enumerate()
@@ -180,6 +187,96 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
         }
     }
     out
+}
+
+/// Widest a caption line may be: the frame less the style's side margins.
+const MAX_LINE_W: f64 = 1080.0 - 2.0 * 60.0;
+/// The box around the spoken word, as shares of the font size: space on
+/// the sides, space cut from the line's top and bottom, corner radius.
+pub(crate) const BOX_PAD_X: f64 = 0.16;
+pub(crate) const BOX_INSET_Y: f64 = 0.04;
+pub(crate) const BOX_RADIUS: f64 = 0.2;
+/// Spaces are at least this much wider in the "box" style (drawn with
+/// `\fscx`), so the box has room between the words; narrow fonts get more
+/// (`box_space`). Every space, so words don't move as the box goes from
+/// word to word.
+pub(crate) const BOX_SPACE: f64 = 1.6;
+
+/// How much wider than normal spaces are in the "box" style: enough for the
+/// box's padding on both sides, the outline and a little air.
+fn box_space(space: f64, fs: f64, outline: u32) -> f64 {
+    let need = 2.0 * BOX_PAD_X * fs + outline as f64 + 0.04 * fs;
+    if space <= 0.0 { BOX_SPACE } else { BOX_SPACE.max(need / space) }
+}
+
+/// The "box" events for word `active` of a chunk: the text (lines broken
+/// here, so the layout is known) and, under it, a rounded box behind the
+/// word. The word takes the outline color and loses its outline and shadow.
+fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) -> String {
+    let fs = style.size as f64;
+    let words: Vec<String> = ch.iter().map(|w| clean(&w.text, style.uppercase)).collect();
+    let width = |t: &str| crate::fonts::text_width(&style.font, style.bold, t, fs);
+    let widths: Vec<f64> = words.iter().map(|t| width(t)).collect();
+    let scale = (box_space(width(" "), fs, style.outline) * 100.0).round();
+    let space = width(" ") * scale / 100.0;
+    let gap = format!("{{\\fscx{scale}}} {{\\fscx100}}");
+
+    // Lines: as many words as fit.
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    let mut line_w = 0.0;
+    for (j, w) in widths.iter().enumerate() {
+        match lines.last_mut() {
+            Some(line) if line_w + space + w <= MAX_LINE_W => {
+                line.push(j);
+                line_w += space + w;
+            }
+            _ => {
+                lines.push(vec![j]);
+                line_w = *w;
+            }
+        }
+    }
+
+    let color = |hex: &str, def: &str| hex_to_ass(hex).unwrap_or(def.into());
+    let base = color(&style.color, "&HFFFFFF&");
+    let ink = color(&style.outline_color, "&H000000&");
+    let fill = color(&style.highlight, "&H00D7FF&");
+    let shadow = if style.shadow { 3 } else { 0 };
+    let text = lines
+        .iter()
+        .map(|line| {
+            line.iter()
+                .map(|&j| {
+                    if j == active {
+                        format!("{{\\c{ink}\\bord0\\shad0}}{}{{\\c{base}\\bord{}\\shad{shadow}}}", words[j], style.outline)
+                    } else {
+                        words[j].clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(&gap)
+        })
+        .collect::<Vec<_>>()
+        .join("\\N");
+
+    // Where the word is: lines are centered and one font size tall, the
+    // last one's bottom at the caption position.
+    let bottom = 1920.0 - (style.position * 1920.0).round();
+    let (li, line) = lines.iter().enumerate().find(|(_, l)| l.contains(&active)).expect("word in a line");
+    let line_w: f64 = line.iter().map(|&j| widths[j]).sum::<f64>() + space * (line.len() - 1) as f64;
+    let before: f64 = line.iter().take_while(|&&j| j != active).map(|&j| widths[j] + space).sum();
+    let x = 540.0 - line_w / 2.0 + before - BOX_PAD_X * fs;
+    let y = bottom - (lines.len() - li) as f64 * fs + BOX_INSET_Y * fs;
+    let (bw, bh) = (widths[active] + 2.0 * BOX_PAD_X * fs, fs * (1.0 - 2.0 * BOX_INSET_Y));
+    let rect = crate::cta::rect(bw, bh, BOX_RADIUS * fs);
+
+    let (from, to) = (timestamp(from), timestamp(to));
+    format!(
+        "Dialogue: 0,{from},{to},Caption,,0,0,0,,{{\\an7\\pos({},{})\\bord0\\shad0\\1c{fill}\\p1}}{rect}\n\
+         Dialogue: 1,{from},{to},Caption,,0,0,0,,{{\\an2\\pos(540,{bottom})\\q2}}{text}\n",
+        x.round(),
+        y.round(),
+    )
 }
 
 /// Group words into short chunks: break on length, pauses and punctuation.
@@ -299,5 +396,39 @@ mod tests {
         assert!(!ass.contains("\\c&H"), "{ass}");
         let bad = CaptionStyle { font: "Wingdings".into(), color: "red".into(), size: 5, max_words: 0, ..CaptionStyle::default() }.sanitized();
         assert_eq!((bad.font.as_str(), bad.color.as_str(), bad.size, bad.max_words), ("Arial Black", "#ffffff", 40, 1));
+    }
+
+    #[test]
+    fn box_sits_behind_the_spoken_word() {
+        let style = CaptionStyle { highlight_mode: "box".into(), max_words: 5, ..CaptionStyle::default() }.sanitized();
+        let words = [w(0, 300, "let"), w(300, 600, "me"), w(600, 900, "show")];
+        let ass = build(&words, 0, 2000, &style);
+        let ev = events(&ass);
+        // Per word: a box (layer 0) and the text (layer 1).
+        assert_eq!(ev.len(), 6, "{ass}");
+        let boxes: Vec<f64> = ev
+            .iter()
+            .filter(|l| l.starts_with("Dialogue: 0,"))
+            .map(|l| l.split("\\pos(").nth(1).unwrap().split(',').next().unwrap().parse().unwrap())
+            .collect();
+        // The box moves right word by word and stays on the frame.
+        assert!(boxes.windows(2).all(|p| p[1] > p[0]) && boxes[0] > 0.0, "{boxes:?}");
+        // The spoken word is in the outline color, without its outline.
+        assert!(ev[1].contains("{\\c&H000000&\\bord0\\shad0}LET{"), "{}", ev[1]);
+        assert!(ev[5].contains("{\\c&H000000&\\bord0\\shad0}SHOW{"), "{}", ev[5]);
+    }
+
+    #[test]
+    fn box_wraps_long_chunks() {
+        let style = CaptionStyle { highlight_mode: "box".into(), max_words: 5, size: 120, ..CaptionStyle::default() };
+        let words = [w(0, 100, "okay"), w(100, 200, "let"), w(200, 300, "me"), w(300, 400, "show"), w(400, 500, "something")];
+        // One chunk regardless of max_chars, to force the wrap.
+        let ch: Vec<&Word> = words.iter().collect();
+        let out = boxed(&ch, 4, 0, 500, &style);
+        assert!(out.contains("\\N"), "{out}");
+        let y: f64 = out.split("\\pos(").nth(1).unwrap().split([',', ')']).nth(1).unwrap().parse().unwrap();
+        // The last word is on the second line, its box one line above the bottom.
+        let bottom = 1920.0 - (style.position * 1920.0).round();
+        assert!((y - (bottom - 120.0 + BOX_INSET_Y * 120.0)).abs() < 1.0, "{y}");
     }
 }

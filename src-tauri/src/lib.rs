@@ -4,6 +4,7 @@ mod captions;
 mod channels;
 mod cta;
 mod download;
+mod fonts;
 mod home;
 mod jobs;
 mod layout;
