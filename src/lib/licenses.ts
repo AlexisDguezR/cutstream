@@ -26,7 +26,7 @@ export const SHIPPED: Notice[] = [
     name: "yt-dlp",
     license: "The Unlicense",
     url: "https://github.com/yt-dlp/yt-dlp",
-    note: "Downloads streams and lists channels. Newer releases may be downloaded from its GitHub page.",
+    note: "Downloads streams and lists channels. Includes Python and other libraries, each under its own license. Newer releases may be downloaded from its GitHub page.",
     noteLink: { text: "GitHub page", url: "https://github.com/yt-dlp/yt-dlp/releases" },
   },
   { name: "whisper.cpp", license: "MIT", url: "https://github.com/ggml-org/whisper.cpp", note: "Transcribes speech." },

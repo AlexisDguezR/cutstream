@@ -21,7 +21,7 @@ FFmpeg 9.1
 yt-dlp
   License: The Unlicense (public domain). https://github.com/yt-dlp/yt-dlp
   Its standalone build includes Python and other libraries under their own
-  licenses (see the project page). CutStream may download newer releases
+  licenses, listed in tools/yt-dlp/_internal/THIRD_PARTY_LICENSES.txt. CutStream may download newer releases
   of yt-dlp from its GitHub page:
   https://github.com/yt-dlp/yt-dlp/releases
 

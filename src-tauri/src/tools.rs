@@ -114,14 +114,19 @@ fn exe_name(binary: &str) -> String {
 }
 
 /// The copy shipped inside the app. macOS: a sidecar next to the app's own
-/// program (`CutStream.app/Contents/MacOS`). Windows: `tools/<binary>/` next
-/// to `cutstream.exe`, one folder per tool because whisper.cpp and llama.cpp
-/// each bring their own, different, `ggml.dll` and `llama.dll`.
+/// program (`CutStream.app/Contents/MacOS`), except yt-dlp, a folder in
+/// `Contents/Resources/tools/yt-dlp/` (its unpacked build). Windows:
+/// `tools/<binary>/` next to `cutstream.exe`, one folder per tool because
+/// whisper.cpp and llama.cpp each bring their own, different, `ggml.dll` and
+/// `llama.dll`. A development build finds resources in `target/debug/tools/`.
 fn bundled(binary: &str) -> Option<PathBuf> {
     let exe = exe_name(binary);
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [dir.join(&exe), dir.join("tools").join(binary).join(&exe)]
+    // macOS resources: CutStream.app/Contents/Resources/tools/<binary>/.
+    let resources = dir.parent().map(|c| c.join("Resources").join("tools").join(binary).join(&exe));
+    [Some(dir.join(&exe)), Some(dir.join("tools").join(binary).join(&exe)), resources]
         .into_iter()
+        .flatten()
         .find(|p| p.is_file())
 }
 

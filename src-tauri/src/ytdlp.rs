@@ -4,9 +4,13 @@
 //!
 //! The bundled copy can't be replaced (inside the signed app, maybe in a
 //! read-only folder), so a newer release is downloaded into the app data
-//! folder's `tools/`, and `tools::find_binary("yt-dlp")` uses it first. It's
-//! checked against yt-dlp's published SHA-256 and run once before it
-//! replaces anything.
+//! folder's `tools/yt-dlp/`, and `tools::find_binary("yt-dlp")` uses it
+//! first. It's checked against yt-dlp's published SHA-256 and run once
+//! before it replaces anything.
+//!
+//! Both copies are yt-dlp's unpacked build (the program plus `_internal/`):
+//! the single-file build unpacks itself on every run, about 7 s on a Mac,
+//! against a fraction of a second.
 //!
 //! Checked at most once a day in the background (Settings → Tools can turn
 //! that off), right away from Settings, and after a yt-dlp failure, when a
@@ -28,13 +32,21 @@ const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 const AFTER_FAILURE: Duration = Duration::from_secs(10 * 60);
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 
-/// The release file for this computer.
+/// The release file for this computer: the unpacked build, zipped.
 const ASSET: &str = if cfg!(target_os = "macos") {
+    "yt-dlp_macos.zip"
+} else if cfg!(windows) {
+    "yt-dlp_win.zip"
+} else {
+    "yt-dlp_linux.zip"
+};
+/// The program in it, renamed to `exe_name()` once unpacked.
+const PROGRAM: &str = if cfg!(target_os = "macos") {
     "yt-dlp_macos"
 } else if cfg!(windows) {
     "yt-dlp.exe"
 } else {
-    "yt-dlp"
+    "yt-dlp_linux"
 };
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -51,9 +63,13 @@ fn exe_name() -> &'static str {
     if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" }
 }
 
-/// The downloaded update, if there is one.
+/// The downloaded update, if there is one: `<tools>/yt-dlp/yt-dlp(.exe)`.
 pub fn updated_path() -> Option<PathBuf> {
-    DIR.get().map(|d| d.join(exe_name())).filter(|p| p.is_file())
+    DIR.get().map(|d| d.join("yt-dlp").join(exe_name())).filter(|p| p.is_file())
+}
+
+fn remove(path: &Path) {
+    let _ = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -165,23 +181,49 @@ fn install(client: &reqwest::blocking::Client, dir: &Path, tag: &str) -> Result<
     if sha256_hex(&bytes) != want {
         return Err("The downloaded yt-dlp didn't match its checksum, so it wasn't used.".into());
     }
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    // A name that still runs on Windows (.exe); renamed once it works.
-    let tmp = dir.join(if cfg!(windows) { "yt-dlp-new.exe" } else { "yt-dlp-new" });
-    fs::write(&tmp, &bytes).map_err(|e| format!("Couldn't save yt-dlp: {e}"))?;
+    let new = dir.join("yt-dlp-new");
+    remove(&new);
+    let result = unpack(&bytes, &new).and_then(|()| replace(dir, &new));
+    remove(&new);
+    result
+}
+
+/// Unpack the release into `new` and check that it runs.
+fn unpack(bytes: &[u8], new: &Path) -> Result<(), String> {
+    fs::create_dir_all(new).map_err(|e| format!("Couldn't save yt-dlp: {e}"))?;
+    zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .and_then(|mut z| z.extract(new))
+        .map_err(|e| format!("Couldn't unpack yt-dlp: {e}"))?;
+    let exe = new.join(exe_name());
+    if PROGRAM != exe_name() {
+        fs::rename(new.join(PROGRAM), &exe).map_err(|e| format!("Couldn't unpack yt-dlp: {e}"))?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
-    if version_of(&tmp).is_none() {
-        let _ = fs::remove_file(&tmp);
-        return Err("The new yt-dlp didn't start, so the current one stays.".into());
+    match version_of(&exe) {
+        Some(_) => Ok(()),
+        None => Err("The new yt-dlp didn't start, so the current one stays.".into()),
     }
-    fs::rename(&tmp, dir.join(exe_name())).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Couldn't replace yt-dlp (is it downloading something?): {e}")
-    })
+}
+
+/// Put the folder `new` in place of `<dir>/yt-dlp`, keeping the current
+/// one if that fails.
+fn replace(dir: &Path, new: &Path) -> Result<(), String> {
+    let current = dir.join("yt-dlp");
+    let old = dir.join("yt-dlp-old");
+    remove(&old);
+    if current.exists() {
+        fs::rename(&current, &old).map_err(|e| format!("Couldn't replace yt-dlp (is it downloading something?): {e}"))?;
+    }
+    if let Err(e) = fs::rename(new, &current) {
+        let _ = fs::rename(&old, &current);
+        return Err(format!("Couldn't replace yt-dlp: {e}"));
+    }
+    remove(&old);
+    Ok(())
 }
 
 /// Look for a newer yt-dlp and install it. Without `force`, only if the
@@ -228,8 +270,17 @@ pub fn update_after_failure() -> bool {
 /// than the bundled one (the app was updated since), then the daily check.
 pub fn startup(auto_update: bool) {
     std::thread::spawn(move || {
+        if let Some(dir) = DIR.get() {
+            // Left by an interrupted update, and the single-file update
+            // saved before (now a folder).
+            for leftover in ["yt-dlp-new", "yt-dlp-old", "yt-dlp-new.exe", exe_name()] {
+                let p = dir.join(leftover);
+                if leftover != "yt-dlp" || p.is_file() {
+                    remove(&p);
+                }
+            }
+        }
         if let Some(updated) = updated_path() {
-            let _ = fs::remove_file(updated.with_file_name("yt-dlp-new"));
             let theirs = version_of(&updated);
             let bundled = tools::bundled_binary("yt-dlp").and_then(|p| version_of(&p));
             let stale = match (&theirs, &bundled) {
@@ -238,7 +289,9 @@ pub fn startup(auto_update: bool) {
                 _ => false,
             };
             if stale {
-                let _ = fs::remove_file(&updated);
+                if let Some(folder) = updated.parent() {
+                    remove(folder);
+                }
             }
         }
         if auto_update {
@@ -263,10 +316,25 @@ mod tests {
 
     #[test]
     fn finds_this_computers_checksum() {
-        let sums = format!("aaa  yt-dlp\nBBB  {ASSET}\nccc  yt-dlp_linux\n");
+        let sums = format!("aaa  yt-dlp\nBBB  {ASSET}\nccc  yt-dlp_linux_aarch64.zip\n");
         assert_eq!(expected_sum(&sums).as_deref(), Some("bbb"));
         assert_eq!(expected_sum("aaa  other\n"), None);
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn replace_swaps_the_folder() {
+        let dir = std::env::temp_dir().join(format!("cutstream-ytdlp-swap-{}", std::process::id()));
+        let new = dir.join("yt-dlp-new");
+        fs::create_dir_all(dir.join("yt-dlp")).unwrap();
+        fs::write(dir.join("yt-dlp").join("old"), "").unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::write(new.join("new"), "").unwrap();
+        replace(&dir, &new).unwrap();
+        assert!(dir.join("yt-dlp").join("new").is_file());
+        assert!(!dir.join("yt-dlp").join("old").exists());
+        assert!(!new.exists() && !dir.join("yt-dlp-old").exists());
+        let _ = fs::remove_dir_all(dir);
     }
 
     /// Against GitHub: `cargo test live_ytdlp -- --ignored --nocapture`.
@@ -278,7 +346,7 @@ mod tests {
         let tag = latest(&client).unwrap();
         println!("latest: {tag}");
         install(&client, &dir, &tag).unwrap();
-        let v = version_of(&dir.join(exe_name())).unwrap();
+        let v = version_of(&dir.join("yt-dlp").join(exe_name())).unwrap();
         println!("installed: {v}");
         assert_eq!(parse_version(&v), parse_version(&tag));
         let _ = fs::remove_dir_all(dir);

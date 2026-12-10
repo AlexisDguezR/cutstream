@@ -3,10 +3,12 @@
   "bundle": {
     "externalBin": [
       "binaries/ffmpeg",
-      "binaries/yt-dlp",
       "binaries/whisper-cli",
       "binaries/llama-server"
     ],
+    "resources": {
+      "binaries/macos/yt-dlp/": "tools/yt-dlp/"
+    },
     "macOS": {
       "minimumSystemVersion": "13.3"
     }

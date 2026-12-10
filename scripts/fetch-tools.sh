@@ -55,6 +55,22 @@ $bad"
   codesign -v "$1" 2>/dev/null || codesign -s - -f "$1"
 }
 
+# yt-dlp's unpacked build (the program plus _internal/): the single-file
+# build unpacks itself on every run, about 7 s on a Mac. The program is
+# renamed to yt-dlp(.exe), the name the app looks for.
+fetch_ytdlp() { # asset program-in-zip out-dir work-dir
+  local asset=$1 prog=$2 out=$3 w=$4
+  fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" "$asset")" "$w/$asset"
+  fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" SHA2-256SUMS)" "$w/SHA2-256SUMS"
+  (cd "$w" && grep " $asset\$" SHA2-256SUMS | shasum -a 256 -c -) || fail "yt-dlp checksum mismatch"
+  rm -rf "$out" && mkdir -p "$out"
+  unzip -q -o "$w/$asset" -d "$out"
+  local exe=yt-dlp
+  case "$prog" in *.exe) exe=yt-dlp.exe ;; esac
+  [ "$prog" = "$exe" ] || mv "$out/$prog" "$out/$exe"
+  chmod 755 "$out/$exe"
+}
+
 build_ggml_tool() { # repo tag target out extra-cmake-args...
   local repo=$1 tag=$2 target=$3 out=$4; shift 4
   local src="$WORK/src/$(basename "$repo")-$tag"
@@ -81,10 +97,10 @@ mac() {
   install -m 755 "$(find "$WORK/mac/ffmpeg" -type f -name ffmpeg | head -1)" "$BIN/ffmpeg-$MAC_TRIPLE"
 
   say "yt-dlp (macOS)"
-  fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" yt-dlp_macos)" "$WORK/mac/yt-dlp_macos"
-  fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" SHA2-256SUMS)" "$WORK/mac/SHA2-256SUMS"
-  (cd "$WORK/mac" && grep ' yt-dlp_macos$' SHA2-256SUMS | shasum -a 256 -c -) || fail "yt-dlp checksum mismatch"
-  install -m 755 "$WORK/mac/yt-dlp_macos" "$BIN/yt-dlp-$MAC_TRIPLE"
+  rm -f "$BIN/yt-dlp-$MAC_TRIPLE" # the single-file build used before
+  fetch_ytdlp yt-dlp_macos.zip yt-dlp_macos "$BIN/macos/yt-dlp" "$WORK/mac"
+  # Apple Silicon refuses unsigned code; Tauri re-signs when bundling.
+  codesign -v "$BIN/macos/yt-dlp/yt-dlp" 2>/dev/null || codesign -s - -f "$BIN/macos/yt-dlp/yt-dlp"
 
   say "whisper.cpp $WHISPER_TAG (building, a few minutes)"
   build_ggml_tool ggml-org/whisper.cpp "$WHISPER_TAG" whisper-cli "$BIN/whisper-cli-$MAC_TRIPLE" \
@@ -94,7 +110,7 @@ mac() {
   build_ggml_tool ggml-org/llama.cpp "$LLAMA_TAG" llama-server "$BIN/llama-server-$MAC_TRIPLE" \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF
 
-  for t in ffmpeg yt-dlp whisper-cli llama-server; do check_self_contained "$BIN/$t-$MAC_TRIPLE"; done
+  for t in ffmpeg whisper-cli llama-server; do check_self_contained "$BIN/$t-$MAC_TRIPLE"; done
 }
 
 windows() {
@@ -108,10 +124,7 @@ windows() {
   cp "$(find "$w/ffmpeg" -maxdepth 2 -name LICENSE.txt | head -1)" "$out/ffmpeg/LICENSE.txt"
 
   say "yt-dlp (Windows)"
-  fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" yt-dlp.exe)" "$w/yt-dlp.exe"
-  fetch "$(gh_asset yt-dlp/yt-dlp "$YTDLP_TAG" SHA2-256SUMS)" "$w/SHA2-256SUMS"
-  (cd "$w" && grep ' yt-dlp.exe$' SHA2-256SUMS | shasum -a 256 -c -) || fail "yt-dlp checksum mismatch"
-  cp "$w/yt-dlp.exe" "$out/yt-dlp/"
+  fetch_ytdlp yt-dlp_win.zip yt-dlp.exe "$out/yt-dlp" "$w"
 
   say "whisper.cpp $WHISPER_TAG (Windows)"
   fetch "$(gh_asset ggml-org/whisper.cpp "$WHISPER_TAG" whisper-bin-x64.zip)" "$w/whisper.zip"
@@ -142,7 +155,7 @@ esac
   echo "FFmpeg macOS: $FFMPEG_MAC_URL"
   echo "FFmpeg Windows: $FFMPEG_WIN_URL"
   echo
-  (cd "$BIN" && find . -type f ! -name VERSIONS.txt | sort | xargs shasum -a 256)
+  (cd "$BIN" && find . -type f ! -name VERSIONS.txt ! -path '*/_internal/*' | sort | xargs shasum -a 256)
 } > "$BIN/VERSIONS.txt"
 say "Done. Sizes:"
 du -sh "$BIN"/* | sed "s|$BIN/||"
