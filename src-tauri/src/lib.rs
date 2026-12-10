@@ -284,6 +284,45 @@ fn log_file(app: tauri::AppHandle) -> Result<String, String> {
     }
 }
 
+/// Everything useful in a bug report, as text: version, system, hardware,
+/// tools, settings (without channels and folders) and the end of the log.
+/// The user copies it; nothing is sent anywhere.
+#[tauri::command]
+async fn debug_info(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = format!(
+            "CutStream {} on {} {}\n",
+            app.package_info().version,
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        if let Ok(hw) = serde_json::to_string_pretty(&system::info()) {
+            out += &format!("\n## Hardware\n{hw}\n");
+        }
+        out += "\n## Tools\n";
+        for t in tools::check_all() {
+            out += &format!("{}: {} ({})\n", t.name, t.version.as_deref().unwrap_or("?"), t.path.as_deref().unwrap_or("missing"));
+        }
+        if let Ok(s) = settings::load(&app) {
+            let mut v = serde_json::to_value(&s).unwrap_or_default();
+            if let Some(m) = v.as_object_mut() {
+                for personal in ["channels", "outputDir", "reactionWords"] {
+                    m.remove(personal);
+                }
+            }
+            out += &format!("\n## Settings\n{}\n", serde_json::to_string_pretty(&v).unwrap_or_default());
+        }
+        let log = tauri::Manager::path(&app).app_log_dir().ok().map(|d| d.join(format!("{LOG_NAME}.log")));
+        if let Some(text) = log.and_then(|f| std::fs::read_to_string(f).ok()) {
+            let lines: Vec<&str> = text.lines().collect();
+            out += &format!("\n## Log (last {} lines)\n{}\n", lines.len().min(200), lines[lines.len().saturating_sub(200)..].join("\n"));
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Name of the log file, without ".log".
 const LOG_NAME: &str = "cutstream";
 
@@ -513,6 +552,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             set_ui_language,
+            debug_info,
             my_clips,
             cta_presets,
             save_cta_preset,

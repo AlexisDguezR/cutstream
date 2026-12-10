@@ -557,6 +557,13 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             {appUpdate.checking ? text.common.checking : st.checkUpdates}
           </button>
         </div>
+        <label className="check">
+          <input type="checkbox" checked={draft.debugMode} onChange={(e) => update("debugMode", e.target.checked)} />
+          <span>
+            {st.debugMode}
+            <span className="hint">{st.debugHint}</span>
+          </span>
+        </label>
       </section>
       )}
 

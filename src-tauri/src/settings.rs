@@ -46,6 +46,8 @@ pub struct Settings {
     pub ytdlp_auto_update: bool,
     /// Look for a new version of CutStream at startup (lib/updates.ts).
     pub app_auto_update: bool,
+    /// Show what failed helpers said in error banners (Settings → About).
+    pub debug_mode: bool,
     /// UI language: "auto" (the system's: Spanish for any es-* locale,
     /// else English), "en" or "es" (src/i18n).
     pub ui_language: String,
@@ -110,6 +112,7 @@ impl Default for Settings {
             local_ai: false,
             ytdlp_auto_update: true,
             app_auto_update: true,
+            debug_mode: false,
             ui_language: "auto".into(),
             cloud_provider: "anthropic".into(),
             claude_model: "claude-opus-5-5".into(),

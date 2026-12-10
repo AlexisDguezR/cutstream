@@ -60,6 +60,23 @@ function List({ title, items }: { title: string; items: Notice[] }) {
   );
 }
 
+/** Put `text` on the clipboard (the textarea way if the clipboard API refuses). */
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+}
+
 /** Settings → About: the app's version and third-party licenses. */
 export default function About() {
   const a = useT().about;
@@ -74,6 +91,13 @@ export default function About() {
       .then((f) => revealItemInDir(f))
       .catch(toast.error);
 
+  const copyDebug = () =>
+    api
+      .debugInfo()
+      .then((info) => copyText(info))
+      .then(() => toast.ok(a.debugCopied))
+      .catch(toast.error);
+
   const openTexts = () =>
     api
       .noticesFile()
@@ -85,6 +109,9 @@ export default function About() {
       <div className="row spread">
         <h2>CutStream {version}</h2>
         <span className="row">
+          <button onClick={copyDebug} title={a.copyDebugTitle}>
+            {a.copyDebug}
+          </button>
           <button onClick={openLog} title={a.showLogTitle}>
             {a.showLog}
           </button>

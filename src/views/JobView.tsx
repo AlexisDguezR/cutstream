@@ -11,6 +11,8 @@ import { t, useT } from "../i18n";
 
 interface Props {
   initial: Job;
+  /** Show what a failed helper said under the error (Settings → Tools). */
+  debugMode?: boolean;
   onNew: () => void;
   onDeleted: () => void;
 }
@@ -77,7 +79,7 @@ function StepTracker({ job }: { job: Job }) {
   );
 }
 
-export default function JobView({ initial, onNew, onDeleted }: Props) {
+export default function JobView({ initial, debugMode = false, onNew, onDeleted }: Props) {
   const text = useT();
   const jt = text.job;
   const [job, setJob] = useState(initial);
@@ -286,6 +288,12 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
             {jt.retry}
           </button>
         </div>
+      )}
+      {debugMode && job.errorDetail && (job.status === "failed" || job.status === "review") && (
+        <details className="error-detail">
+          <summary>{jt.technicalDetails}</summary>
+          <pre>{job.errorDetail}</pre>
+        </details>
       )}
       {job.status === "cancelled" && (
         <div className="banner warn banner-action">

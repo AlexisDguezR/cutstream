@@ -43,9 +43,17 @@ impl StepError {
 pub struct Task {
     cancelled: AtomicBool,
     child: Mutex<Option<Child>>,
+    /// The last helper that failed: its command line, exit status and last
+    /// output lines, for debug mode. Cleared when the next helper starts.
+    failure: Mutex<Option<String>>,
 }
 
 impl Task {
+    /// What the last failed helper said (see `failure`), once.
+    pub fn take_failure(&self) -> Option<String> {
+        self.failure.lock().unwrap().take()
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
@@ -206,10 +214,13 @@ pub fn run(
 ) -> Result<(), StepError> {
     task.check()?;
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    log::info!("{name}: {}", describe(&cmd));
+    let command_line = describe(&cmd);
+    log::info!("{name}: {command_line}");
+    *task.failure.lock().unwrap() = None;
     let started = std::time::Instant::now();
     let mut child = cmd.spawn().map_err(|e| {
         log::error!("{name}: could not start: {e}");
+        *task.failure.lock().unwrap() = Some(format!("{name}: could not start: {e}\n$ {command_line}"));
         StepError::Failed(tr!("Could not start {name}: {e}", "No se pudo iniciar {name}: {e}"))
     })?;
     crate::tools::contain(&child);
@@ -274,6 +285,7 @@ pub fn run(
     let failed = |what: String| {
         let lines: Vec<String> = tail.lock().unwrap().drain(..).collect();
         log::warn!("{name}: {what} after {secs:.1} s; its last output:\n    {}", lines.join("\n    "));
+        *task.failure.lock().unwrap() = Some(format!("{name}: {what} after {secs:.1} s\n$ {command_line}\n{}", lines.join("\n")));
     };
     match status {
         Ok(s) if s.success() => {
@@ -329,5 +341,29 @@ fn read_lines(stream: impl Read, mut f: impl FnMut(&str)) {
             }
         }
         buf.clear();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod failure_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_what_a_failed_helper_said() {
+        let task = Task::default();
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo working; echo 'boom: bad input' >&2; exit 3"]);
+        assert!(run(&task, cmd, "helper", |_| {}).is_err());
+        let detail = task.take_failure().unwrap();
+        assert!(detail.starts_with("helper: failed (") && detail.contains("$ sh -c") && detail.contains("boom: bad input"), "{detail}");
+        assert!(task.take_failure().is_none());
+        // A helper that works clears it.
+        let mut ok = Command::new("sh");
+        ok.args(["-c", "exit 0"]);
+        let mut bad = Command::new("sh");
+        bad.args(["-c", "exit 1"]);
+        let _ = run(&task, bad, "first", |_| {});
+        run(&task, ok, "second", |_| {}).unwrap();
+        assert!(task.take_failure().is_none());
     }
 }

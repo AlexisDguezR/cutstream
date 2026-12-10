@@ -281,6 +281,7 @@ export default function App() {
           <JobView
             key={job.id}
             initial={job}
+            debugMode={settings.debugMode}
             onNew={() => setView("new")}
             onDeleted={() => {
               setJob(null);

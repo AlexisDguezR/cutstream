@@ -333,6 +333,8 @@ export const es: Dict = {
     ytdlpUpdate: "Actualizar yt-dlp ahora",
     appKeep: "Buscar actualizaciones de CutStream",
     appHint: " · Al abrir CutStream. No se instala nada hasta que tú lo decidas.",
+    debugMode: "Modo de depuración",
+    debugHint: " · Debajo de un error, muestra lo que dijo el programa que falló (comando, código de salida, últimas líneas).",
     checkUpdates: "Buscar actualizaciones",
     upToDate: "CutStream está actualizado.",
     updateFound: (v: string) => `CutStream ${v} está disponible: instálalo desde el aviso de arriba.`,
@@ -370,6 +372,9 @@ export const es: Dict = {
     downloaded: "Se descarga al usarse por primera vez",
     builtIn: "Integrado",
     sourceCode: "Código fuente",
+    copyDebug: "Copiar info de depuración",
+    copyDebugTitle: "Versión, sistema, herramientas, ajustes y el final del registro, para reportar un error. Incluye rutas de archivos y enlaces del registro: revísalo antes de publicarlo.",
+    debugCopied: "Info de depuración copiada. Pégala en tu reporte de error.",
   },
 
   update: {
@@ -462,6 +467,7 @@ export const es: Dict = {
     findMoments: "Buscar momentos",
     fullTranscript: "Transcripción completa",
     noSpeech: "No se encontró voz en este video.",
+    technicalDetails: "Detalles técnicos",
   },
 
   renderGrid: {

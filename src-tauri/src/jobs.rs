@@ -113,6 +113,10 @@ pub struct Job {
     #[serde(default)]
     pub layout: Option<Layout>,
     pub error: Option<String>,
+    /// With `error`: what the failed helper program said (command line, exit
+    /// status, last output), shown in debug mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_detail: Option<String>,
     /// While rendering: the clips asked for ("Render this clip"), or `None`
     /// for every kept clip. The render screen shows just these.
     #[serde(default)]
@@ -519,6 +523,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
         word_count: None,
         layout: None,
         error: None,
+        error_detail: None,
         render_only: None,
     };
     match source {
@@ -602,6 +607,7 @@ where
         .ok_or_else(|| tr!("This job is already running.", "Este trabajo ya está en curso."))?;
     let app = app.clone();
     log::info!("job {}: {:?} started ({:?})", job.id, job.status, job.source);
+    job.error_detail = None;
     std::thread::spawn(move || {
         let result = runner(&app, &task, &mut job);
         match result {
@@ -613,6 +619,7 @@ where
             Err(StepError::Failed(msg)) => {
                 job.status = JobStatus::Failed;
                 job.error = Some(msg);
+                job.error_detail = task.take_failure();
             }
         }
         match &job.error {
@@ -679,6 +686,7 @@ fn ai_step(app: &AppHandle, task: &Task, job: &mut Job, engine: ai::Engine) -> R
         Ok(()) => Ok(()),
         Err(StepError::Cancelled) => Err(StepError::Cancelled),
         Err(StepError::Failed(msg)) => {
+            job.error_detail = task.take_failure();
             job.error = Some(if engine == ai::Engine::Cloud {
                 tr!(
                     "Cloud AI couldn't pick clips, so these come from free scoring. {msg}",

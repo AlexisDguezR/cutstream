@@ -8,7 +8,6 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 - **Live transcript on Windows is hidden, not fixed:** it now stays hidden on Windows because whisper-cli's piped stdout arrives in bursts. Showing it again would need a pseudo-console (ConPTY) for whisper-cli, or a whisper.cpp build that flushes stdout after each segment.
 
 ## 2. Feature ideas
-- **Developer / Debug mode (in Settings):** the log file now records every helper's command, exit status and last output lines (Settings → About → Show log file). Still open: a toggle that shows those details in the error banners, and a "Copy debug info" action.
 
 ---
 

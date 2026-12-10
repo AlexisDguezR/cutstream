@@ -336,6 +336,8 @@ export const en = {
     ytdlpUpdate: "Update yt-dlp now",
     appKeep: "Look for CutStream updates",
     appHint: " · When CutStream opens. Nothing installs until you choose to.",
+    debugMode: "Debug mode",
+    debugHint: " · Under an error, show what the program that failed said (command, exit code, last output).",
     checkUpdates: "Check for updates",
     upToDate: "CutStream is up to date.",
     updateFound: (v: string) => `CutStream ${v} is available: install it from the banner at the top.`,
@@ -373,6 +375,9 @@ export const en = {
     downloaded: "Downloaded when first used",
     builtIn: "Built in",
     sourceCode: "Source code",
+    copyDebug: "Copy debug info",
+    copyDebugTitle: "Version, system, tools, settings and the end of the log, for a bug report. It includes file paths and links from the log: check before posting it publicly.",
+    debugCopied: "Debug info copied. Paste it into your bug report.",
   },
 
   update: {
@@ -464,6 +469,7 @@ export const en = {
     findMoments: "Find moments",
     fullTranscript: "Full transcript",
     noSpeech: "No speech was found in this video.",
+    technicalDetails: "Technical details",
   },
 
   renderGrid: {

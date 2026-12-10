@@ -200,6 +200,8 @@ export interface Settings {
   ytdlpAutoUpdate: boolean;
   /** Look for a new version of CutStream at startup. */
   appAutoUpdate: boolean;
+  /** Show what failed helpers said in error banners. */
+  debugMode: boolean;
   /** "auto" follows the system language (src/i18n). */
   uiLanguage: "auto" | "en" | "es";
   cloudProvider: Provider;
@@ -290,6 +292,8 @@ export interface Job {
   wordCount: number | null;
   layout: Layout | null;
   error: string | null;
+  /** What the failed helper program said (debug mode). */
+  errorDetail?: string;
   /** While rendering: the clips asked for, or null for every kept clip. */
   renderOnly: string[] | null;
 }
@@ -371,6 +375,8 @@ export const api = {
   noticesFile: () => invoke<string>("notices_file"),
   /** The log file, for bug reports. */
   logFile: () => invoke<string>("log_file"),
+  /** Version, system, tools, settings and the end of the log, for a bug report. */
+  debugInfo: () => invoke<string>("debug_info"),
   /** The UI's language, for messages from the backend. */
   setUiLanguage: (lang: "en" | "es") => invoke<void>("set_ui_language", { lang }),
   captionFonts: () => invoke<FontInfo[]>("caption_fonts"),
