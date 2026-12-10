@@ -182,7 +182,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                 <span className="hint">
                   {" "}
                   · free, nothing leaves your computer. Downloads a 2.5 GB model once; about a minute per stream
-                  on a Mac with 8 GB. Needs llama.cpp (brew install llama.cpp).
+                  on a Mac with 8 GB.
                 </span>
               </span>
             </label>
@@ -607,7 +607,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
                 <div>
                   <strong>{t.name}</strong> <span className="muted">· {t.purpose}</span>
                   <div className="muted small">
-                    {t.path ? `${t.path}${t.version ? ` · ${t.version}` : ""}` : <>Install with <code>{t.installHint}</code></>}
+                    {t.path ? `${t.path}${t.version ? ` · ${t.version}` : ""}` : t.installHint}
                   </div>
                   {t.warning && <div className="small warn-text">{t.warning}</div>}
                 </div>

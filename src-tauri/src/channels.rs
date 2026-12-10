@@ -74,7 +74,7 @@ fn list_urls(channel: &str, tab: &str) -> Vec<String> {
 /// The channel's most recent videos.
 pub fn videos(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
     let channel = normalize(channel)?;
-    let ytdlp = tools::find_binary("yt-dlp").ok_or("yt-dlp is not installed. Run: brew install yt-dlp")?;
+    let ytdlp = tools::find_binary("yt-dlp").ok_or_else(|| tools::missing("yt-dlp"))?;
     let mut last_error = String::from("No videos found.");
     for url in list_urls(&channel, tab) {
         let out = tools::command(&ytdlp)

@@ -63,9 +63,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         .filter(|p| Path::new(p).is_file())
         .ok_or("The source file is missing.")?;
     let dir = jobs::job_dir(app, &job.id)?;
-    let ffmpeg = tools::find_binary("ffmpeg").ok_or("FFmpeg is not installed. Run: brew install ffmpeg")?;
+    let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let whisper = tools::find_binary("whisper-cli")
-        .ok_or("whisper.cpp is not installed. Run: brew install whisper-cpp")?;
+        .ok_or_else(|| tools::missing("whisper-cli"))?;
 
     // 1. Models (downloaded once).
     let settings = settings::load(app).unwrap_or_default();

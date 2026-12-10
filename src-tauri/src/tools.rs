@@ -1,8 +1,10 @@
-//! Locating the external programs Clipper drives: ffmpeg, yt-dlp, whisper.cpp.
+//! Locating the external programs CutStream drives: ffmpeg, yt-dlp,
+//! whisper.cpp and llama.cpp.
 //!
-//! Lookup order: the user's PATH, then common Homebrew / system folders.
-//! Apps launched from Finder don't inherit the shell PATH, so the fallback
-//! folders matter. Bundled sidecars will be checked first once we ship them.
+//! Lookup order: the copies shipped inside the app (see `bundled`), then the
+//! user's PATH, then common Homebrew / system folders. Apps launched from
+//! Finder don't inherit the shell PATH, so the fallback folders matter; they
+//! are what a development build uses before `scripts/fetch-tools.sh` has run.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -20,8 +22,8 @@ pub struct ToolStatus {
     pub purpose: &'static str,
     pub path: Option<String>,
     pub version: Option<String>,
-    /// How to install it if missing.
-    pub install_hint: &'static str,
+    /// What to do if it's missing.
+    pub install_hint: String,
     /// A problem with the installed tool, e.g. FFmpeg without caption support.
     pub warning: Option<String>,
 }
@@ -32,6 +34,7 @@ struct ToolSpec {
     purpose: &'static str,
     binary: &'static str,
     version_args: &'static [&'static str],
+    /// Homebrew formula, for development builds without the bundled tools.
     install_hint: &'static str,
 }
 
@@ -42,7 +45,7 @@ const TOOLS: &[ToolSpec] = &[
         purpose: "Cuts clips, crops to 9:16 and burns in subtitles",
         binary: "ffmpeg",
         version_args: &["-version"],
-        install_hint: "brew install ffmpeg",
+        install_hint: "ffmpeg-full",
     },
     ToolSpec {
         id: "ytdlp",
@@ -50,7 +53,7 @@ const TOOLS: &[ToolSpec] = &[
         purpose: "Downloads VODs from Twitch, YouTube, Kick and more",
         binary: "yt-dlp",
         version_args: &["--version"],
-        install_hint: "brew install yt-dlp",
+        install_hint: "yt-dlp",
     },
     ToolSpec {
         id: "whisper",
@@ -58,14 +61,22 @@ const TOOLS: &[ToolSpec] = &[
         purpose: "Transcribes speech with word-level timestamps",
         binary: "whisper-cli",
         version_args: &["--version"],
-        install_hint: "brew install whisper-cpp",
+        install_hint: "whisper-cpp",
+    },
+    ToolSpec {
+        id: "llama",
+        name: "llama.cpp",
+        purpose: "Runs the free local AI that picks and titles clips (optional)",
+        binary: "llama-server",
+        version_args: &["--version"],
+        install_hint: "llama.cpp",
     },
 ];
 
 const FALLBACK_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
 
 /// Homebrew's standard `ffmpeg` is built without libass, so it can't burn in
-/// captions; the keg-only `ffmpeg-full` can. Bundled builds will include it.
+/// captions; the keg-only `ffmpeg-full` can. The bundled build has it.
 const FFMPEG_FULL_DIRS: &[&str] = &["/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"];
 
 /// Remembers an ffmpeg that has caption support (only successes, so
@@ -98,12 +109,53 @@ fn has_ass_filter(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn exe_name(binary: &str) -> String {
+    if cfg!(windows) { format!("{binary}.exe") } else { binary.to_string() }
+}
+
+/// The copy shipped inside the app. macOS: a sidecar next to the app's own
+/// program (`CutStream.app/Contents/MacOS`). Windows: `tools/<binary>/` next
+/// to `cutstream.exe`, one folder per tool because whisper.cpp and llama.cpp
+/// each bring their own, different, `ggml.dll` and `llama.dll`.
+fn bundled(binary: &str) -> Option<PathBuf> {
+    let exe = exe_name(binary);
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    [dir.join(&exe), dir.join("tools").join(binary).join(&exe)]
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+/// What to tell the user when a tool can't be found.
+pub fn missing(binary: &str) -> String {
+    let spec = TOOLS.iter().find(|t| t.binary == binary);
+    let name = spec.map_or(binary, |t| t.name);
+    format!("{name} is missing. {}", fix_hint(spec.map_or(binary, |t| t.install_hint)))
+}
+
+/// What to tell the user when no FFmpeg can draw captions.
+pub fn no_captions() -> String {
+    format!("This FFmpeg can't burn in captions. {}", fix_hint("ffmpeg-full"))
+}
+
+/// A released app ships every tool, so a missing one means a damaged
+/// install. A development build uses the ones installed on the computer.
+fn fix_hint(formula: &str) -> String {
+    if cfg!(debug_assertions) {
+        format!("Run scripts/fetch-tools.sh, or: brew install {formula}")
+    } else {
+        "Reinstall CutStream to restore it.".to_string()
+    }
+}
+
 /// Find a binary by name. Returns its absolute path.
 pub fn find_binary(binary: &str) -> Option<PathBuf> {
+    if let Some(p) = bundled(binary) {
+        return Some(p);
+    }
     if let Ok(p) = which::which(binary) {
         return Some(p);
     }
-    let exe = if cfg!(windows) { format!("{binary}.exe") } else { binary.to_string() };
+    let exe = exe_name(binary);
     FALLBACK_DIRS
         .iter()
         .map(|d| PathBuf::from(d).join(&exe))
@@ -216,14 +268,14 @@ pub fn check_all() -> Vec<ToolStatus> {
             let path = find_binary(spec.binary);
             let version = path.as_ref().and_then(|p| read_version(p, spec.version_args));
             let warning = (spec.id == "ffmpeg" && path.is_some() && find_ffmpeg_with_captions().is_none())
-                .then(|| "This FFmpeg can't burn in captions. Run: brew install ffmpeg-full".to_string());
+                .then(no_captions);
             ToolStatus {
                 id: spec.id,
                 name: spec.name,
                 purpose: spec.purpose,
                 path: path.map(|p| p.display().to_string()),
                 version,
-                install_hint: spec.install_hint,
+                install_hint: fix_hint(spec.install_hint),
                 warning,
             }
         })

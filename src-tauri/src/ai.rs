@@ -66,7 +66,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<()
     let answer = match cloud {
         None => {
             let server = tools::find_binary("llama-server")
-                .ok_or("Local AI needs llama.cpp. Install it with: brew install llama.cpp")?;
+                .ok_or_else(|| tools::missing("llama-server"))?;
             let quality = crate::system::effective(&settings::load(app).unwrap_or_default()).local_ai;
             let model = models::llm(app, task, &job.id, &quality)?;
             // Standard: the 2.5 GB model plus its 8k context, ~4 GB. High: the

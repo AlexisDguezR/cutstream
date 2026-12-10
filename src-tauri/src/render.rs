@@ -41,7 +41,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         return Err("Select at least one clip to render.".into());
     }
     let ffmpeg = tools::find_ffmpeg_with_captions()
-        .ok_or("This FFmpeg can't burn in captions. Install a full build: brew install ffmpeg-full")?;
+        .ok_or_else(tools::no_captions)?;
     let settings = settings::load(app).unwrap_or_default();
     let out_dir = output_dir(app, &settings, job)?;
     let _ = app.asset_protocol_scope().allow_directory(&out_dir, true);
@@ -226,7 +226,7 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
     if out.is_file() {
         return Ok(out.to_string_lossy().into_owned());
     }
-    let ffmpeg = tools::find_binary("ffmpeg").ok_or("FFmpeg is not installed.")?;
+    let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let work = dir.join(format!("tmp-{at_ms}"));
     let (input, offset_ms) = match (&job.source, &job.video_path) {
         (_, Some(video)) => (PathBuf::from(video), at_ms),
@@ -272,7 +272,7 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
 
 /// Download just `from..to` (ms) of the VOD's video, up to 1080p.
 fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path) -> Result<PathBuf, StepError> {
-    let ytdlp = tools::find_binary("yt-dlp").ok_or("yt-dlp is not installed. Run: brew install yt-dlp")?;
+    let ytdlp = tools::find_binary("yt-dlp").ok_or_else(|| tools::missing("yt-dlp"))?;
     let mut cmd = tools::command(&ytdlp);
     cmd.args(["--no-playlist", "--no-part", "--concurrent-fragments", "8"])
         .args(["-f", "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"])

@@ -139,7 +139,7 @@ fn measure_loudness(
             return Ok(v);
         }
     }
-    let ffmpeg = tools::find_binary("ffmpeg").ok_or("FFmpeg is not installed. Run: brew install ffmpeg")?;
+    let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let raw = dir.join("loudness.txt");
     // ffmpeg filter syntax treats ':' and '\' specially; escape the path.
     let raw_escaped = raw

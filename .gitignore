@@ -25,3 +25,6 @@ dist-ssr
 
 # Tooling caches
 .impeccable/
+
+# Bundled tools, made by scripts/fetch-tools.sh
+src-tauri/binaries/

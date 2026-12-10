@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "binaries/windows/ffmpeg/": "tools/ffmpeg/",
+      "binaries/windows/yt-dlp/": "tools/yt-dlp/",
+      "binaries/windows/whisper-cli/": "tools/whisper-cli/",
+      "binaries/windows/llama-server/": "tools/llama-server/",
+      "binaries/windows/vc_redist.x64.exe": "tools/vc_redist.x64.exe"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  }
+}

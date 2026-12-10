@@ -32,7 +32,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         return Err("This job has no link to download.".into());
     };
     let ytdlp = tools::find_binary("yt-dlp")
-        .ok_or("yt-dlp is not installed. Run: brew install yt-dlp")?;
+        .ok_or_else(|| tools::missing("yt-dlp"))?;
     let dir = jobs::job_dir(app, &job.id)?;
 
     let file = match attempt(app, task, job, &ytdlp, &dir, &url, false) {

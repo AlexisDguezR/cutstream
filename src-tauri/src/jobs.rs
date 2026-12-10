@@ -372,7 +372,7 @@ pub fn clip_preview(app: &AppHandle, id: &str, start: u64, end: u64) -> Result<S
     if out.is_file() {
         return Ok(out.to_string_lossy().into_owned());
     }
-    let ffmpeg = crate::tools::find_binary("ffmpeg").ok_or("FFmpeg is not installed.")?;
+    let ffmpeg = crate::tools::find_binary("ffmpeg").ok_or_else(|| crate::tools::missing("ffmpeg"))?;
     let tmp = dir.join(format!("{start}-{end}.tmp.m4a"));
     let result = crate::tools::command(&ffmpeg)
         .args(["-nostdin", "-y", "-v", "error"])
