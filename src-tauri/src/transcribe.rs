@@ -374,33 +374,49 @@ pub fn normalize(text: &str) -> String {
         .collect()
 }
 
-/// Drop whisper's repeat loops ("¿Qué es lo que se llama?" ×12): a phrase of
-/// 2–8 words repeated 3+ times in a row, or one word 5+ times, keeps only its
-/// first two occurrences. Real emphasis ("no, no, no") survives.
+/// The longest phrase checked for repeat loops: whisper repeats whole
+/// sentences ("O sea, te sube la estamina y aparte puedes hacer parry." ×11).
+const MAX_LOOP_WORDS: usize = 40;
+
+/// Drop whisper's repeat loops: the same words over and over, back to back.
+/// A phrase of 4+ words repeated 3+ times in a row keeps one occurrence
+/// (nobody says a whole sentence three times running); a shorter one keeps
+/// two, and one word needs 5+ repeats, so real emphasis ("no, no, no")
+/// survives. Repeats with other words between them are real speech
+/// (catchphrases) and stay. Applied whenever a transcript is read, so it
+/// fixes existing jobs too.
 pub fn collapse_repeats(words: Vec<Word>) -> Vec<Word> {
     let norm: Vec<String> = words.iter().map(|w| normalize(&w.text)).collect();
     let mut keep = vec![true; words.len()];
     let mut i = 0;
-    'outer: while i < words.len() {
-        for n in (1..=8).rev() {
+    while i < words.len() {
+        // The loop starting here that covers the most words; on a tie the
+        // shortest phrase, so "A B A B A B" is "A B" ×3, not "A B A B" ×1.5.
+        let mut best: Option<(usize, usize)> = None;
+        for n in 1..=MAX_LOOP_WORDS {
             let min_reps = if n == 1 { 5 } else { 3 };
             if i + n * min_reps > words.len() {
-                continue;
+                break;
             }
             let phrase = &norm[i..i + n];
             let mut reps = 1;
             while i + (reps + 1) * n <= words.len() && &norm[i + reps * n..i + (reps + 1) * n] == phrase {
                 reps += 1;
             }
-            if reps >= min_reps {
-                for k in keep.iter_mut().skip(i + 2 * n).take((reps - 2) * n) {
+            if reps >= min_reps && best.is_none_or(|(bn, br)| reps * n > bn * br) {
+                best = Some((n, reps));
+            }
+        }
+        match best {
+            Some((n, reps)) => {
+                let kept = if n >= 4 { 1 } else { 2 };
+                for k in keep.iter_mut().skip(i + kept * n).take((reps - kept) * n) {
                     *k = false;
                 }
                 i += reps * n;
-                continue 'outer;
             }
+            None => i += 1,
         }
-        i += 1;
     }
     words.into_iter().zip(keep).filter(|(_, k)| *k).map(|(w, _)| w).collect()
 }
@@ -501,8 +517,23 @@ mod tests {
         let ws = words(&format!("el amuleto {}y ya", loop_text).replace("  ", " "));
         assert_eq!(
             joined(&collapse_repeats(ws)),
-            "el amuleto ¿Qué es lo que se llama? ¿Qué es lo que se llama? y ya"
+            "el amuleto ¿Qué es lo que se llama? y ya"
         );
+        // A whole sentence, longer than a short phrase.
+        let sentence = "O sea, te sube la estamina y aparte puedes hacer parry. ";
+        let ws = words(&format!("coño. {}jejeje", sentence.repeat(11)).replace("  ", " "));
+        assert_eq!(joined(&collapse_repeats(ws)), format!("coño. {}jejeje", sentence));
+        // Short phrases keep two, like real emphasis.
+        let ws = words("ven acá ven acá ven acá ven acá ya");
+        assert_eq!(joined(&collapse_repeats(ws)), "ven acá ven acá ya");
+    }
+
+    #[test]
+    fn keeps_catchphrases_and_sentences_said_twice() {
+        let twice = "te sube la estamina y puedes hacer parry. te sube la estamina y puedes hacer parry. bien";
+        assert_eq!(joined(&collapse_repeats(words(twice))), twice);
+        let apart = "increíble los dados y luego increíble los dados otra vez increíble los dados";
+        assert_eq!(joined(&collapse_repeats(words(apart))), apart);
     }
 
     #[test]
