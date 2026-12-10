@@ -1,7 +1,7 @@
 //! Running work per job, so it can be cancelled, plus a helper that runs an
 //! external program and hands each output line to a callback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -206,9 +206,12 @@ pub fn run(
 ) -> Result<(), StepError> {
     task.check()?;
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| StepError::Failed(format!("Could not start {name}: {e}")))?;
+    log::info!("{name}: {}", describe(&cmd));
+    let started = std::time::Instant::now();
+    let mut child = cmd.spawn().map_err(|e| {
+        log::error!("{name}: could not start: {e}");
+        StepError::Failed(format!("Could not start {name}: {e}"))
+    })?;
     crate::tools::contain(&child);
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -218,7 +221,19 @@ pub fn run(
         task.cancel();
     }
 
-    let on_line = Mutex::new(on_line);
+    // The last lines it wrote, for the log when it fails.
+    let tail = Mutex::new(VecDeque::with_capacity(TAIL_LINES));
+    let mut on_line = on_line;
+    let tail_ref = &tail;
+    let on_line = Mutex::new(move |line: &str| {
+        let mut t = tail_ref.lock().unwrap();
+        if t.len() == TAIL_LINES {
+            t.pop_front();
+        }
+        t.push_back(line.to_string());
+        drop(t);
+        on_line(line)
+    });
     std::thread::scope(|s| {
         let streams = [
             stdout.map(|o| Box::new(o) as Box<dyn Read + Send>),
@@ -251,14 +266,49 @@ pub fn run(
         std::thread::sleep(Duration::from_millis(100));
     };
 
+    let secs = started.elapsed().as_secs_f64();
     if task.is_cancelled() {
+        log::info!("{name}: cancelled after {secs:.1} s");
         return Err(StepError::Cancelled);
     }
+    let failed = |what: String| {
+        let lines: Vec<String> = tail.lock().unwrap().drain(..).collect();
+        log::warn!("{name}: {what} after {secs:.1} s; its last output:\n    {}", lines.join("\n    "));
+    };
     match status {
-        Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(StepError::Failed(format!("{name} failed ({s})"))),
-        Err(e) => Err(StepError::Failed(format!("{name} stopped unexpectedly: {e}"))),
+        Ok(s) if s.success() => {
+            log::info!("{name}: done in {secs:.1} s");
+            Ok(())
+        }
+        Ok(s) => {
+            failed(format!("failed ({s})"));
+            Err(StepError::Failed(format!("{name} failed ({s})")))
+        }
+        Err(e) => {
+            failed(format!("stopped unexpectedly: {e}"));
+            Err(StepError::Failed(format!("{name} stopped unexpectedly: {e}")))
+        }
     }
+}
+
+/// Lines of a helper's output kept for the log when it fails.
+const TAIL_LINES: usize = 30;
+
+/// A command as one line for the log: the program and its arguments, quoted
+/// when they hold spaces. Not its environment, which could hold anything.
+pub fn describe(cmd: &Command) -> String {
+    std::iter::once(cmd.get_program())
+        .chain(cmd.get_args())
+        .map(|a| {
+            let a = a.to_string_lossy();
+            if a.is_empty() || a.contains(char::is_whitespace) {
+                format!("\"{a}\"")
+            } else {
+                a.into_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Call `f` for each line, splitting on `\n` and `\r` (progress output often

@@ -65,7 +65,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let mut note = None;
     if !crate::fonts::is_system(&style.font) {
         if let Err(e) = crate::fonts::get(&style.font, style.bold) {
-            eprintln!("caption font {}: {e}", style.font);
+            log::warn!("caption font {}: {e}", style.font);
         }
     }
     let font_file = crate::fonts::render_file(&style.font, style.bold);

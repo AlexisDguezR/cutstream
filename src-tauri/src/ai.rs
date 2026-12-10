@@ -407,6 +407,7 @@ impl<'a> Server<'a> {
         if !fit {
             cmd.args(["-ngl", "99"]);
         }
+        log::info!("llama-server: {}", crate::tasks::describe(&cmd));
         let child = cmd
             .stdin(Stdio::null())
             .stdout(log_file)

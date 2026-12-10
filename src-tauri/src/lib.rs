@@ -263,6 +263,43 @@ fn notices_file(app: tauri::AppHandle) -> Result<String, String> {
     }
 }
 
+/// The log file (`<logs>/cutstream.log`), for Settings → About. It holds
+/// each helper's command and exit status and what went wrong, for bug reports.
+#[tauri::command]
+fn log_file(app: tauri::AppHandle) -> Result<String, String> {
+    let file = tauri::Manager::path(&app).app_log_dir().map_err(|e| e.to_string())?.join(format!("{LOG_NAME}.log"));
+    if file.is_file() {
+        Ok(file.to_string_lossy().into_owned())
+    } else {
+        Err("There's no log file yet.".into())
+    }
+}
+
+/// Name of the log file, without ".log".
+const LOG_NAME: &str = "cutstream";
+
+/// Logs go to `<logs>/cutstream.log` (macOS ~/Library/Logs/com.cutstream.app,
+/// Windows %LOCALAPPDATA%\com.cutstream.app\logs): up to 2 MB, then it starts
+/// a new file, keeping the 3 newest. Info and up from CutStream; only warnings
+/// from libraries, which are chatty.
+fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
+    tauri_plugin_log::Builder::new()
+        .clear_targets()
+        .targets([
+            Target::new(TargetKind::Stdout),
+            Target::new(TargetKind::LogDir { file_name: Some(LOG_NAME.into()) }),
+        ])
+        // Errors the frontend shows (src/lib/toast.ts) arrive as warnings
+        // and up too, under "webview:…".
+        .level(log::LevelFilter::Warn)
+        .level_for("cutstream_lib", log::LevelFilter::Info)
+        .max_file_size(2_000_000)
+        .rotation_strategy(RotationStrategy::KeepSome(3))
+        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .build()
+}
+
 /// Look for a newer yt-dlp now and install it; says what happened.
 #[tauri::command]
 async fn update_ytdlp() -> Result<String, String> {
@@ -387,7 +424,7 @@ fn migrate_from_clipper(app: &tauri::AppHandle) {
             if old.is_dir() && !has_jobs {
                 let _ = std::fs::remove_dir_all(&new);
                 if let Err(e) = std::fs::rename(&old, &new) {
-                    eprintln!("could not move data from {}: {e}", old.display());
+                    log::warn!("could not move data from {}: {e}", old.display());
                 }
             }
         }
@@ -401,6 +438,16 @@ pub fn run() {
         .manage(tasks::Tasks::default())
         .manage(jobs::LiveState::default())
         .setup(|app| {
+            let version = app.package_info().version.to_string();
+            log::info!("CutStream {version} starting on {} {}", std::env::consts::OS, std::env::consts::ARCH);
+            // A crash is logged before the app closes.
+            let default_hook = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                log::error!("crash: {info}");
+                default_hook(info);
+            }));
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             // The app was called Clipper (com.clipper.app); move its jobs,
             // models and settings to the new folder before anything reads them.
             migrate_from_clipper(app.handle());
@@ -418,6 +465,8 @@ pub fn run() {
             jobs::recover_interrupted(app.handle());
             Ok(())
         })
+        .plugin(log_plugin())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -429,6 +478,7 @@ pub fn run() {
             set_caption_language,
             update_ytdlp,
             notices_file,
+            log_file,
             get_settings,
             save_settings,
             set_api_key,

@@ -15,7 +15,7 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
   - Support **multiple CTAs / CTA profiles** (e.g. save reusable CTA presets or show multiple platforms like Twitch + YouTube/TikTok instead of being limited to just 1).
   - Optional: subtle `"Saved ✓"` indicator in `LayoutEditor.tsx` so auto-save feels reassuring.
 - **Platform safe-area overlays in Look preview (TikTok / Instagram Reels / YouTube Shorts):** Toggleable translucent overlay in the 9:16 preview showing where each platform's right-side action buttons and bottom caption/UI live, so subtitles and CTAs never overlap buttons or get clipped.
-- **Developer / Debug mode (in Settings):** Toggle in Settings to show raw subprocess commands, exit codes, and full `stderr`/`stdout` logs in error banners (plus a quick "Copy debug info" / "Open logs" action) for easy debugging on production builds.
+- **Developer / Debug mode (in Settings):** the log file now records every helper's command, exit status and last output lines (Settings → About → Show log file). Still open: a toggle that shows those details in the error banners, and a "Copy debug info" action.
 
 ---
 

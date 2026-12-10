@@ -301,7 +301,7 @@ pub fn startup(auto_update: bool) {
         }
         if auto_update {
             if let Err(e) = check(false, DAILY) {
-                eprintln!("{e}");
+                log::warn!("yt-dlp update: {e}");
             }
         }
         // Read every tool's version now, so Settings → Tools opens at once.

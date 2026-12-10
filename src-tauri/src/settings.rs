@@ -44,6 +44,8 @@ pub struct Settings {
     pub local_ai: bool,
     /// Download new yt-dlp releases (checked daily) as sites change.
     pub ytdlp_auto_update: bool,
+    /// Look for a new version of CutStream at startup (lib/updates.ts).
+    pub app_auto_update: bool,
     /// "anthropic" or "openai" (any OpenAI-compatible API).
     pub cloud_provider: String,
     /// Claude model used to pick moments (provider "anthropic").
@@ -104,6 +106,7 @@ impl Default for Settings {
             pick_mode: "free".into(),
             local_ai: false,
             ytdlp_auto_update: true,
+            app_auto_update: true,
             cloud_provider: "anthropic".into(),
             claude_model: "claude-opus-5-5".into(),
             openai_base_url: "https://api.openai.com/v1".into(),

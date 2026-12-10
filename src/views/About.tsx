@@ -63,6 +63,12 @@ export default function About() {
     getVersion().then(setVersion).catch(() => {});
   }, []);
 
+  const openLog = () =>
+    api
+      .logFile()
+      .then((f) => revealItemInDir(f))
+      .catch(toast.error);
+
   const openTexts = () =>
     api
       .noticesFile()
@@ -73,7 +79,12 @@ export default function About() {
     <section className="card about">
       <div className="row spread">
         <h2>CutStream {version}</h2>
-        <button onClick={openTexts}>Show license texts</button>
+        <span className="row">
+          <button onClick={openLog} title="What CutStream did and what went wrong: attach it to a bug report">
+            Show log file
+          </button>
+          <button onClick={openTexts}>Show license texts</button>
+        </span>
       </div>
       <p className="muted">
         CutStream runs these as separate programs or uses them as content. Each keeps its own license; the full texts

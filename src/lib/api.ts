@@ -166,6 +166,8 @@ export interface Settings {
   localAi: boolean;
   /** Download new yt-dlp releases (checked daily) as sites change. */
   ytdlpAutoUpdate: boolean;
+  /** Look for a new version of CutStream at startup. */
+  appAutoUpdate: boolean;
   cloudProvider: Provider;
   claudeModel: string;
   openaiBaseUrl: string;
@@ -333,6 +335,8 @@ export const api = {
   updateYtdlp: () => invoke<string>("update_ytdlp"),
   /** Path of THIRD-PARTY-NOTICES.txt (next to the GPL text) inside the app. */
   noticesFile: () => invoke<string>("notices_file"),
+  /** The log file, for bug reports. */
+  logFile: () => invoke<string>("log_file"),
   captionFonts: () => invoke<FontInfo[]>("caption_fonts"),
   /** Downloads a Google font the first time. */
   captionFont: (family: string, bold: boolean) => invoke<FontInfo>("caption_font", { family, bold }),

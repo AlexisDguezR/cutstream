@@ -289,7 +289,7 @@ pub fn set_caption_language(app: &AppHandle, id: &str, language: &str) -> Result
 /// Save the job and tell the UI about it.
 pub fn publish(app: &AppHandle, job: &Job) {
     if let Err(e) = save(app, job) {
-        eprintln!("could not save job {}: {e}", job.id);
+        log::error!("could not save job {}: {e}", job.id);
     }
     let _ = app.emit(EVENT_JOB_UPDATED, job);
 }
@@ -595,6 +595,7 @@ where
         .start(&job.id)
         .ok_or("This job is already running.")?;
     let app = app.clone();
+    log::info!("job {}: {:?} started ({:?})", job.id, job.status, job.source);
     std::thread::spawn(move || {
         let result = runner(&app, &task, &mut job);
         match result {
@@ -607,6 +608,10 @@ where
                 job.status = JobStatus::Failed;
                 job.error = Some(msg);
             }
+        }
+        match &job.error {
+            Some(e) => log::warn!("job {}: now {:?}: {e}", job.id, job.status),
+            None => log::info!("job {}: now {:?}", job.id, job.status),
         }
         if let Ok(dir) = job_dir(&app, &job.id) {
             remove_temp_files(&dir, &job);

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LANGUAGES, OPENAI_PRESETS, PROVIDERS, WHISPER_MODELS } from "../lib/api";
 import { toast } from "../lib/toast";
+import { checkForUpdate, useUpdate } from "../lib/updates";
 import About from "./About";
 import HardwarePicks from "./HardwarePicks";
 
@@ -44,6 +45,17 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
     api.checkTools().then(setTools).catch((e) => toast.error(String(e)));
   };
   const [updatingYtdlp, setUpdatingYtdlp] = useState(false);
+  const appUpdate = useUpdate();
+  async function checkApp() {
+    try {
+      const found = await checkForUpdate();
+      if (found) toast.info(`CutStream ${found.version} is available: install it from the banner at the top.`);
+      else toast.ok("CutStream is up to date.");
+    } catch (e) {
+      toast.error(`Couldn't check for updates: ${e}`);
+    }
+  }
+
   const updateYtdlp = () => {
     setUpdatingYtdlp(true);
     api
@@ -526,6 +538,22 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
           </label>
           <button onClick={updateYtdlp} disabled={updatingYtdlp}>
             {updatingYtdlp ? "Looking for a new version…" : "Update yt-dlp now"}
+          </button>
+        </div>
+        <div className="ytdlp-update">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.appAutoUpdate}
+              onChange={(e) => update("appAutoUpdate", e.target.checked)}
+            />
+            <span>
+              Look for CutStream updates
+              <span className="hint"> · When CutStream opens. Nothing installs until you choose to.</span>
+            </span>
+          </label>
+          <button onClick={checkApp} disabled={appUpdate.checking || appUpdate.installing}>
+            {appUpdate.checking ? "Checking…" : "Check for updates"}
           </button>
         </div>
       </section>

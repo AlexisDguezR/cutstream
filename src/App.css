@@ -122,6 +122,8 @@ button.link { background: none; border: none; padding: 0; color: inherit; text-d
 .banner.error { border-color: #5c2a2a; background: #241212; color: var(--bad); }
 .font-warning { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1.4; color: var(--warn); }
 .font-warning button { flex-shrink: 0; }
+.banner.info { border-color: #2a3f6b; background: #121a2b; color: var(--text); }
+.update-banner { margin-bottom: 14px; }
 .banner.warn { border-color: #5c4a2a; background: #241d12; color: var(--warn); }
 
 .pill { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; }

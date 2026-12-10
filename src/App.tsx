@@ -10,6 +10,9 @@ import LookView from "./views/LookView";
 import Welcome from "./views/Welcome";
 import HomeView from "./views/HomeView";
 import Toaster from "./components/Toaster";
+import UpdateBanner from "./components/UpdateBanner";
+import { checkForUpdate } from "./lib/updates";
+import { warn as logWarn } from "@tauri-apps/plugin-log";
 import logo from "./assets/logo.png";
 import "./App.css";
 
@@ -58,6 +61,17 @@ export default function App() {
       .then(setSettings)
       .catch((e) => setError(String(e)));
   }, []);
+
+  // A new version of CutStream, looked for once at startup (Settings → Tools
+  // turns it off). Offline or not published yet: just logged.
+  const autoUpdate = settings?.appAutoUpdate;
+  useEffect(() => {
+    if (!autoUpdate) return;
+    const t = window.setTimeout(() => {
+      checkForUpdate().catch((e) => logWarn(`update check: ${e}`).catch(() => {}));
+    }, 5000);
+    return () => window.clearTimeout(t);
+  }, [autoUpdate]);
 
   // Only cloud picking needs a key; recheck when the provider changes.
   useEffect(() => {
@@ -186,6 +200,7 @@ export default function App() {
       </aside>
 
       <main className="content">
+        <UpdateBanner />
         {error && <div className="banner error">{error}</div>}
         {!settings ? (
           !error && <p className="muted">Loading…</p>

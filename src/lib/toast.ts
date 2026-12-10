@@ -1,3 +1,5 @@
+import { error as logError } from "@tauri-apps/plugin-log";
+
 // One-off notices ("Saved", an action that failed) shown as toasts, so they
 // never push the page around. Lasting states (a failed job) stay banners.
 
@@ -37,7 +39,12 @@ function show(kind: ToastKind, text: string) {
 export const toast = {
   ok: (text: string) => show("ok", text),
   info: (text: string) => show("info", text),
-  error: (e: unknown) => show("error", String(e).replace(/^Error: /, "")),
+  // Also written to the log file, for bug reports.
+  error: (e: unknown) => {
+    const text = String(e).replace(/^Error: /, "");
+    logError(text).catch(() => {});
+    show("error", text);
+  },
 };
 
 export function subscribe(l: Listener): () => void {

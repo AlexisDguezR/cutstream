@@ -138,6 +138,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Windows installer (NSIS)
+        env:
+          # Signs the installer for the in-app updater (.exe.sig).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --config src-tauri/tauri.windows.conf.json --bundles nsis
 
       - name: Upload Windows installer to GitHub Release
@@ -147,9 +151,9 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          files=(src-tauri/target/release/bundle/nsis/*.exe)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No NSIS installer found!" >&2
+          files=(src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/nsis/*.exe.sig)
+          if [ ${#files[@]} -lt 2 ]; then
+            echo "No NSIS installer or its updater signature found!" >&2
             exit 1
           fi
           gh release upload "${TAG}" "${files[@]}" --clobber
@@ -196,7 +200,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build macOS DMG
-        run: pnpm tauri build --config src-tauri/tauri.macos.conf.json --bundles dmg
+        env:
+          # Signs the app archive for the in-app updater (.app.tar.gz.sig).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri build --config src-tauri/tauri.macos.conf.json --bundles app,dmg
 
       - name: Upload macOS DMG to GitHub Release
         env:
@@ -204,9 +212,47 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           shopt -s nullglob
-          files=(src-tauri/target/release/bundle/dmg/*.dmg)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No DMG found!" >&2
+          files=(src-tauri/target/release/bundle/dmg/*.dmg src-tauri/target/release/bundle/macos/*.app.tar.gz src-tauri/target/release/bundle/macos/*.app.tar.gz.sig)
+          if [ ${#files[@]} -lt 3 ]; then
+            echo "No DMG, or no updater archive and signature, found!" >&2
             exit 1
           fi
           gh release upload "${TAG}" "${files[@]}" --clobber
+
+  # The in-app updater reads latest.json from the newest release: the
+  # version, and each platform's file and signature. Written last, once both
+  # builds are up, so it never points at a missing file.
+  publish-updates:
+    needs: [version, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write and upload latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern '*.sig' --dir sigs
+          node -e '
+            const fs = require("fs");
+            const { TAG, GITHUB_REPOSITORY } = process.env;
+            const url = (f) => `https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${encodeURIComponent(f)}`;
+            const platforms = {};
+            for (const sig of fs.readdirSync("sigs")) {
+              const file = sig.replace(/\.sig$/, "");
+              const signature = fs.readFileSync(`sigs/${sig}`, "utf8").trim();
+              if (file.endsWith("-setup.exe")) platforms["windows-x86_64"] = { signature, url: url(file) };
+              else if (file.endsWith(".app.tar.gz")) platforms["darwin-aarch64"] = { signature, url: url(file) };
+            }
+            for (const p of ["windows-x86_64", "darwin-aarch64"]) {
+              if (!platforms[p]) { console.error(`No signed update for ${p}`); process.exit(1); }
+            }
+            const latest = {
+              version: TAG.replace(/^v/, ""),
+              notes: `What changed: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}`,
+              pub_date: new Date().toISOString(),
+              platforms,
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(latest, null, 2));
+            console.log(JSON.stringify(latest, null, 2));
+          '
+          gh release upload "${TAG}" latest.json --repo "${GITHUB_REPOSITORY}" --clobber
