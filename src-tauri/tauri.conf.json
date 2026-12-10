@@ -33,6 +33,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "CutStream",
+    "shortDescription": "Turn long streams into subtitled vertical clips",
     "resources": {
       "licenses/": "licenses/"
     },
