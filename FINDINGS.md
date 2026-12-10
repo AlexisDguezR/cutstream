@@ -19,8 +19,9 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
   - `src-tauri/src/lib.rs` (`render_clips`) and `src-tauri/src/jobs.rs` / `src-tauri/src/render.rs`.
 
 ## 2. Live transcript preview stops updating mid-transcription
-- **What happened:** On a 7h 28m Twitch VOD, the Live transcript box repeated `5:06`–`6:57` three times and then stopped at `7:07 solo` while the progress bar continued to 100%. **Confirmed:** the final saved `transcript.json` had the full 7h 28m transcript (clips found at `2:58:29`, `4:28:13`, `5:56:32`, etc.) — only the live preview box stopped updating.
-- **What to do:** Simplify the live transcript box (e.g., last ~50 lines + active status indicator), make it collapsible, or remove it so it never looks frozen to users.
+- **What happened:** On Windows (both CPU and CUDA `whisper-cli`), the Live transcript box stops updating early (`7:07` on 7h VOD, `0:35` on 5h VOD) while the progress bar climbs to 100%, and then **briefly flashes/updates right between transcription ending and "finding clips with AI"**.
+- **Root cause confirmed:** `whisper-cli` writes words to `stdout` without flushing after each segment; on Windows, piped `stdout` is block-buffered by the C runtime and flushes all remaining output only when `whisper-cli` exits (while `stderr` progress is unbuffered).
+- **What to do:** Decide whether to fix (e.g. pseudo-terminal/ConPTY or periodic flushing if feasible) or simplify/remove the live transcript box on Windows so it never looks frozen to users.
 - **Where to look:** `src-tauri/src/transcribe.rs` (`parse_live_word` / `send_live`), `src/views/JobView.tsx`.
 
 ## 3. Feature ideas
