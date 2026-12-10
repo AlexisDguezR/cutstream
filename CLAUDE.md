@@ -9,6 +9,7 @@ Desktop app (Tauri 2: Rust backend + React/TypeScript frontend) that turns long 
 - `pnpm build`: type-check and build the frontend (`tsc && vite build`)
 - `cd src-tauri && cargo build`: compile the backend only (faster feedback for Rust changes)
 - `pnpm tauri build`: production `.app`/`.dmg`
+- `pnpm test`: checks that the editor's previews still match the renderer (`scripts/mirror.test.mjs` reads both sides' source: call-to-action and caption geometry, animation timings, layout, platform logos). Also the first step of a release. `cd src-tauri && cargo test` runs the Rust tests.
 
 ### Branches and releases
 

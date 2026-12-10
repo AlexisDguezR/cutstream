@@ -26,6 +26,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Before anything is tagged: the editor's previews must match the renderer.
+      - name: Check previews match the renderer
+        run: node --test scripts/*.test.mjs
+
       - name: Compute next version and bump manifests
         id: bump
         run: |
