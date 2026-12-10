@@ -106,9 +106,13 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         .args(["-l", "auto"])
         .arg("--vad").arg("-vm").arg(&vad)
         // Default 0.5 misses short reactions under game audio ("¡Demasiado,
-        // la puta madre!"); 0.3 catches them and still invented nothing in
-        // tests, while no VAD at all produced "¡Suscríbete al canal!" ×271.
-        .args(["-vt", "0.3"])
+        // la puta madre!"); 0.3 caught those, but still skipped words said
+        // softly after a pause, which whisper then wrote at the end of the
+        // speech before the pause (seconds early, outside the clip). 0.2
+        // keeps them where they're said; on 2×20 min of two streams it added
+        // 1-3% words, nearly all real, and no loops. No VAD at all produced
+        // "¡Suscríbete al canal!" ×271.
+        .args(["-vt", "0.2"])
         .args(["-ml", "1", "-sow"])
         .args(["-ojf", "-pp"])
         .args(["-t", &threads.to_string()])
