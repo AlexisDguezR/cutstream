@@ -17,15 +17,9 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 - **Platform safe-area overlays in Look preview (TikTok / Instagram Reels / YouTube Shorts):** Toggleable translucent overlay in the 9:16 preview showing where each platform's right-side action buttons and bottom caption/UI live, so subtitles and CTAs never overlap buttons or get clipped.
 - **Developer / Debug mode (in Settings):** Toggle in Settings to show raw subprocess commands, exit codes, and full `stderr`/`stdout` logs in error banners (plus a quick "Copy debug info" / "Open logs" action) for easy debugging on production builds.
 
-## 3. Windows polish & nice-to-haves
-- **Install directory (`Program Files` vs `AppData\Local`):** Tauri NSIS defaults to `"installMode": "currentUser"` (`AppData\Local\CutStream`, no UAC prompt). Switch `bundle.windows.nsis.installMode` in `src-tauri/tauri.windows.conf.json` to `"perMachine"` (`C:\Program Files\CutStream`, asks for Admin) or `"both"` (lets the user choose).
-- **Friendlier NSIS "kill it" prompt:** Override Tauri's default `appRunning` NSIS language string (`"CutStream is running! Click OK to kill it"`) via `bundle.windows.nsis.customLanguageFiles` to something friendlier like `"CutStream is currently open. Click OK to close it and continue."`.
-- **Windows child process cleanup:** Put spawned helpers (`whisper-cli.exe`, `ffmpeg.exe`, `llama-server.exe`) in a Win32 Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` so force-closing CutStream in Task Manager never leaves background workers orphaned.
-- **CI Node 20 deprecation annotation:** Bump `actions/checkout`, `actions/setup-node`, and `actions/cache` in `.github/workflows/release.yml` when ready to clear the yellow Node 20 warning.
-
 ---
 
-## 4. Roadmap: Multilingual Support (English + Español)
+## 3. Roadmap: Multilingual Support (English + Español)
 
 ### Goal
 Support **English (`en`)** and **Spanish (`es`)** across the app (and installer), defaulting to the OS language on both macOS and Windows:
@@ -46,4 +40,4 @@ Support **English (`en`)** and **Spanish (`es`)** across the app (and installer)
    - **Phase 2:** `JobView` stages/status text, `ReviewView`, `RenderGrid`, and `src/lib/format.ts` (`~5m left` / `~5m restantes`, dates, `Show in Explorer` / `Mostrar en el Explorador`).
    - **Phase 3 (Backend messages):** Convert user-facing status/detail strings from Rust (`download.rs`, `transcribe.rs`, `models.rs`, `render.rs`, `tools.rs`) to structured keys (or pass the active locale) so progress details and error banners translate cleanly too.
 4. **Installer localization (Windows NSIS):**
-   - Enable `languages: ["English", "SpanishInternational"]` in `src-tauri/tauri.windows.conf.json` (NSIS auto-picks the user's Windows UI language) and include friendly `appRunning` overrides for both EN and ES.
+   - Enable `languages: ["English", "SpanishInternational"]` in `src-tauri/tauri.windows.conf.json` (NSIS auto-picks the user's Windows UI language). English already has friendlier messages in `src-tauri/windows/English.nsh`; add a `SpanishInternational.nsh` the same way (Tauri's own file plus our wording, under `customLanguageFiles`).

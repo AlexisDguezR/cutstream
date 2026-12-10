@@ -191,6 +191,63 @@ pub fn command(path: &Path) -> Command {
     cmd
 }
 
+/// Tie a started helper (whisper, ffmpeg, yt-dlp, llama-server) to CutStream:
+/// on Windows it goes into a job object that ends it, and whatever it starts
+/// later, when CutStream closes, even from Task Manager. Only helpers go in:
+/// CutStream itself stays out, so a browser or Explorer window it opens
+/// stays open. Elsewhere nothing to do (helpers are ended on cancel and quit).
+pub fn contain(child: &std::process::Child) {
+    #[cfg(windows)]
+    win_job::assign(child);
+    #[cfg(not(windows))]
+    let _ = child;
+}
+
+#[cfg(windows)]
+mod win_job {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    /// The job's handle (0 if it couldn't be made). Never closed: Windows
+    /// closes it when CutStream's process ends, which ends the helpers.
+    static JOB: OnceLock<usize> = OnceLock::new();
+
+    fn job() -> Option<usize> {
+        let handle = *JOB.get_or_init(|| unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return 0;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of_val(&info) as u32,
+            );
+            if ok == 0 {
+                CloseHandle(job);
+                return 0;
+            }
+            job as usize
+        });
+        (handle != 0).then_some(handle)
+    }
+
+    pub fn assign(child: &std::process::Child) {
+        if let Some(job) = job() {
+            // A failure leaves the helper as before: ended on cancel and quit.
+            unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
+        }
+    }
+}
+
 /// Performance mode in use (Settings → Performance, "auto" resolved):
 /// 0 balanced, 1 light ("Keep my computer fast"), 2 max. Set at startup
 /// and whenever settings are saved.

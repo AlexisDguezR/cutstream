@@ -413,6 +413,7 @@ impl<'a> Server<'a> {
             .stderr(err_file)
             .spawn()
             .map_err(|e| format!("Could not start llama.cpp: {e}"))?;
+        tools::contain(&child);
         task.hold(child);
         Ok(Self { task })
     }

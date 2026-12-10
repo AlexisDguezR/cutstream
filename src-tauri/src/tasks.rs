@@ -209,6 +209,7 @@ pub fn run(
     let mut child = cmd
         .spawn()
         .map_err(|e| StepError::Failed(format!("Could not start {name}: {e}")))?;
+    crate::tools::contain(&child);
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     *task.child.lock().unwrap() = Some(child);

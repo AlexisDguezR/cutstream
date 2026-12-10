@@ -13,7 +13,11 @@
         "installerIcon": "icons/icon.ico",
         "sidebarImage": "windows/sidebar.bmp",
         "headerImage": "windows/header.bmp",
-        "installerHooks": "windows/hooks.nsh"
+        "installerHooks": "windows/hooks.nsh",
+        "installMode": "both",
+        "customLanguageFiles": {
+          "English": "windows/English.nsh"
+        }
       }
     }
   }
