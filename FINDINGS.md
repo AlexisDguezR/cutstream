@@ -5,7 +5,6 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 ---
 
 ## 1. Open issues
-- **CUDA whisper and Vulkan llama.cpp missing from the license list:** the Windows build now ships llama.cpp's Vulkan build and downloads whisper.cpp's CUDA build (with NVIDIA's CUDA runtime DLLs) on first use, but neither `src-tauri/licenses/THIRD-PARTY-NOTICES.txt` nor `src/lib/licenses.ts` mentions them. Add the NVIDIA CUDA runtime notice (redistributable under the CUDA EULA) and note the Vulkan build.
 - **Live transcript on Windows is hidden, not fixed:** it now stays hidden on Windows because whisper-cli's piped stdout arrives in bursts. Showing it again would need a pseudo-console (ConPTY) for whisper-cli, or a whisper.cpp build that flushes stdout after each segment.
 
 ## 2. Feature ideas

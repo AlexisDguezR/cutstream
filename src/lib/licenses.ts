@@ -34,7 +34,7 @@ export const SHIPPED: Notice[] = [
     name: "llama.cpp",
     license: "MIT",
     url: "https://github.com/ggml-org/llama.cpp",
-    note: "Runs the local AI. On Windows with the LLVM OpenMP runtime (Apache-2.0 with LLVM exceptions).",
+    note: "Runs the local AI. On Windows it's the Vulkan build, which uses the GPU through the Vulkan driver already installed (no Vulkan files are included), with the LLVM OpenMP runtime (Apache-2.0 with LLVM exceptions).",
   },
   {
     name: "Microsoft Visual C++ Redistributable",
@@ -46,6 +46,13 @@ export const SHIPPED: Notice[] = [
 
 export const DOWNLOADED: Notice[] = [
   { name: "Whisper speech models (OpenAI)", license: "MIT", url: "https://huggingface.co/ggerganov/whisper.cpp" },
+  {
+    name: "whisper.cpp CUDA build",
+    license: "MIT; NVIDIA CUDA Toolkit EULA",
+    url: "https://github.com/ggml-org/whisper.cpp/releases",
+    note: "Windows with an NVIDIA GPU only: transcribes on the GPU. Includes NVIDIA's CUDA runtime libraries (CUDA Runtime, cuBLAS, NVRTC) under the CUDA EULA. NVIDIA and CUDA are trademarks of NVIDIA Corporation.",
+    noteLink: { text: "CUDA EULA", url: "https://docs.nvidia.com/cuda/eula/index.html" },
+  },
   { name: "Silero VAD", license: "MIT", url: "https://github.com/snakers4/silero-vad" },
   {
     name: "Qwen3 Instruct 2507 models (Alibaba Qwen)",

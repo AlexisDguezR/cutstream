@@ -32,8 +32,10 @@ whisper.cpp
 llama.cpp
   License: MIT. Copyright (c) the ggml authors.
   https://github.com/ggml-org/llama.cpp
-  The Windows build includes the LLVM OpenMP runtime (Apache License 2.0
-  with LLVM exceptions; LICENSE-LLVM-OpenMP next to it).
+  The Windows build is llama.cpp's Vulkan build: it runs on the GPU through
+  the Vulkan driver already installed on the computer (no Vulkan files are
+  included), and on the CPU otherwise. It includes the LLVM OpenMP runtime
+  (Apache License 2.0 with LLVM exceptions; LICENSE-LLVM-OpenMP next to it).
 
 Microsoft Visual C++ Redistributable (Windows only)
   Installed if missing, under Microsoft's license terms.
@@ -45,6 +47,15 @@ Downloaded when first used
 
 Whisper speech models (OpenAI), in whisper.cpp's format
   License: MIT. https://huggingface.co/ggerganov/whisper.cpp
+
+whisper.cpp CUDA build (Windows with an NVIDIA GPU only)
+  whisper.cpp: MIT. Downloaded from whisper.cpp's GitHub releases
+  (https://github.com/ggml-org/whisper.cpp/releases) to transcribe on the
+  GPU. It includes NVIDIA CUDA runtime libraries (CUDA Runtime, cuBLAS,
+  cuBLASLt, NVBLAS, NVRTC), distributed under the NVIDIA CUDA Toolkit
+  End User License Agreement:
+  https://docs.nvidia.com/cuda/eula/index.html
+  NVIDIA and CUDA are trademarks of NVIDIA Corporation.
 
 Silero VAD (voice activity detection)
   License: MIT. https://github.com/snakers4/silero-vad
