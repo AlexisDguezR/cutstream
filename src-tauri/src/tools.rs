@@ -147,8 +147,19 @@ fn fix_hint(formula: &str) -> String {
     }
 }
 
-/// Find a binary by name. Returns its absolute path.
+/// The copy shipped inside the app, ignoring updates and installed ones.
+pub fn bundled_binary(binary: &str) -> Option<PathBuf> {
+    bundled(binary)
+}
+
+/// Find a binary by name. Returns its absolute path. yt-dlp: a newer
+/// release downloaded by `ytdlp.rs` comes first.
 pub fn find_binary(binary: &str) -> Option<PathBuf> {
+    if binary == "yt-dlp" {
+        if let Some(p) = crate::ytdlp::updated_path() {
+            return Some(p);
+        }
+    }
     if let Some(p) = bundled(binary) {
         return Some(p);
     }

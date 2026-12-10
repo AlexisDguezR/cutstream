@@ -1,0 +1,71 @@
+CutStream: third-party software and content
+============================================
+
+CutStream runs these programs as separate tools. They are not part of
+CutStream's own code, and each keeps its own license. The same list is in
+the app under Settings > About.
+
+
+Programs shipped with CutStream
+-------------------------------
+
+FFmpeg 9.1
+  License: GNU General Public License, version 3 or later (GPL-3.0-or-later);
+  full text in GPL-3.0.txt next to this file.
+  Builds: macOS by Martin Riedl (https://ffmpeg.martin-riedl.de),
+  Windows by BtbN (https://github.com/BtbN/FFmpeg-Builds).
+  Source code: https://ffmpeg.org/download.html (release 9.1:
+  https://ffmpeg.org/releases/); the build scripts are on the builders'
+  pages above.
+
+yt-dlp
+  License: The Unlicense (public domain). https://github.com/yt-dlp/yt-dlp
+  Its standalone build includes Python and other libraries under their own
+  licenses (see the project page). CutStream may download newer releases
+  of yt-dlp from its GitHub page:
+  https://github.com/yt-dlp/yt-dlp/releases
+
+whisper.cpp
+  License: MIT. Copyright (c) the ggml authors.
+  https://github.com/ggml-org/whisper.cpp
+
+llama.cpp
+  License: MIT. Copyright (c) the ggml authors.
+  https://github.com/ggml-org/llama.cpp
+  The Windows build includes the LLVM OpenMP runtime (Apache License 2.0
+  with LLVM exceptions; LICENSE-LLVM-OpenMP next to it).
+
+Microsoft Visual C++ Redistributable (Windows only)
+  Installed if missing, under Microsoft's license terms.
+  https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
+
+
+Downloaded when first used
+--------------------------
+
+Whisper speech models (OpenAI), in whisper.cpp's format
+  License: MIT. https://huggingface.co/ggerganov/whisper.cpp
+
+Silero VAD (voice activity detection)
+  License: MIT. https://github.com/snakers4/silero-vad
+
+Qwen3-4B-Instruct-2507 and Qwen3-30B-A3B-Instruct-2507 (Alibaba Qwen),
+in GGUF format by Unsloth
+  License: Apache License 2.0. https://huggingface.co/Qwen
+
+Google Fonts
+  Each font under the SIL Open Font License 1.1, the Apache License 2.0 or
+  the Ubuntu Font License, as stated on its page at
+  https://fonts.google.com. Fonts are downloaded only when picked.
+
+
+Inside the app
+--------------
+
+Simple Icons (platform logos)
+  License: CC0 1.0. https://simpleicons.org. The logos are trademarks of
+  their owners and are used only to name the platforms.
+
+Tauri, React and other Rust and JavaScript libraries
+  Licenses: MIT, Apache License 2.0 and similar permissive licenses, as
+  listed by each package.

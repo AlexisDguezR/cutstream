@@ -17,6 +17,7 @@ mod settings;
 mod system;
 mod tasks;
 mod transcribe;
+mod ytdlp;
 mod translate;
 mod tools;
 
@@ -249,6 +250,27 @@ async fn edit_translation(app: tauri::AppHandle, id: String, clip_id: String, in
         .map_err(|e| e.to_string())?
 }
 
+/// The third-party notices shipped with the app (licenses/), for
+/// Settings → About.
+#[tauri::command]
+fn notices_file(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = tauri::Manager::path(&app).resource_dir().map_err(|e| e.to_string())?.join("licenses");
+    let file = dir.join("THIRD-PARTY-NOTICES.txt");
+    if file.is_file() {
+        Ok(file.to_string_lossy().into_owned())
+    } else {
+        Err("The license texts are missing from this copy of CutStream.".into())
+    }
+}
+
+/// Look for a newer yt-dlp now and install it; says what happened.
+#[tauri::command]
+async fn update_ytdlp() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| ytdlp::check_now().map(|o| o.message()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The language a job's captions are in ("auto" = as spoken).
 #[tauri::command]
 fn set_caption_language(app: tauri::AppHandle, id: String, language: String) -> Result<Job, String> {
@@ -364,7 +386,9 @@ pub fn run() {
             migrate_from_clipper(app.handle());
             if let Ok(dir) = tauri::Manager::path(app).app_data_dir() {
                 fonts::init(dir.join("fonts"));
+                ytdlp::init(dir.join("tools"));
             }
+            ytdlp::startup(settings::load(app.handle()).map(|s| s.ytdlp_auto_update).unwrap_or(true));
             // Detecting the hardware runs test encodes; keep startup instant.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -383,6 +407,8 @@ pub fn run() {
             get_translations,
             edit_translation,
             set_caption_language,
+            update_ytdlp,
+            notices_file,
             get_settings,
             save_settings,
             set_api_key,

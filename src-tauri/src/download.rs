@@ -27,7 +27,26 @@ const TAG_FILE: &str = "CLIPPER_FILE ";
 const NEEDS_FFMPEG: &str = "Initialization fragment found after media fragments";
 
 /// Download the job's audio and set `job.audio_path` (and `job.title`).
+/// If yt-dlp fails and a newer release is out (sites change and break old
+/// versions), it's installed and the download tried once more.
 pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError> {
+    match download(app, task, job) {
+        Err(StepError::Failed(msg)) => {
+            let mut p = JobProgress::new(&job.id, Stage::Download);
+            p.detail = Some("Download failed; checking for a newer yt-dlp".into());
+            p.emit(app);
+            if crate::ytdlp::update_after_failure() {
+                remove_partial(&jobs::job_dir(app, &job.id)?);
+                download(app, task, job)
+            } else {
+                Err(StepError::Failed(msg))
+            }
+        }
+        other => other,
+    }
+}
+
+fn download(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError> {
     let Source::Url { url } = job.source.clone() else {
         return Err("This job has no link to download.".into());
     };

@@ -96,10 +96,10 @@ src-tauri/           Rust backend (Tauri 2)
 - [x] Caption translation (local AI or your cloud AI; every line can be fixed)
 - [x] Bundle the tools inside the app (no Homebrew needed)
 - [x] Windows build (installer cross-compiled from a Mac)
+- [x] yt-dlp updates itself (daily, and when a download fails)
+- [x] Licenses screen (Settings → About), license texts shipped with the app
 - [ ] Test the Windows installer on a real PC
-- [ ] yt-dlp self-updates (sites change and break old versions)
 - [ ] Sign and notarize the app (no security warnings for testers)
-- [ ] Licenses screen (FFmpeg is GPL; Google fonts are OFL/Apache)
 - [ ] GPU builds of whisper.cpp and llama.cpp for Windows (CUDA/Vulkan)
 
 ## A note on content

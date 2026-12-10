@@ -71,8 +71,13 @@ fn list_urls(channel: &str, tab: &str) -> Vec<String> {
     }
 }
 
-/// The channel's most recent videos.
+/// The channel's most recent videos. Tried again once if yt-dlp fails and
+/// a newer release is installed meanwhile.
 pub fn videos(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
+    videos_once(channel, tab).or_else(|e| if crate::ytdlp::update_after_failure() { videos_once(channel, tab) } else { Err(e) })
+}
+
+fn videos_once(channel: &str, tab: &str) -> Result<ChannelFeed, String> {
     let channel = normalize(channel)?;
     let ytdlp = tools::find_binary("yt-dlp").ok_or_else(|| tools::missing("yt-dlp"))?;
     let mut last_error = String::from("No videos found.");

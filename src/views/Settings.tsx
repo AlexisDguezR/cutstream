@@ -4,6 +4,7 @@ import { api, CaptionStyle, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLA
 import { toast } from "../lib/toast";
 import CaptionPreview from "./CaptionPreview";
 import FontPicker from "./FontPicker";
+import About from "./About";
 import { ColorPicker } from "./CtaEditor";
 import HardwarePicks from "./HardwarePicks";
 
@@ -11,7 +12,7 @@ const SAMPLE = ["esto", "está", "brutal"];
 
 const PERF_NAMES = { light: "Keep my computer fast", balanced: "Balanced", max: "Max speed" } as const;
 
-type TabId = "picking" | "captions" | "transcription" | "performance" | "defaults" | "tools";
+type TabId = "picking" | "captions" | "transcription" | "performance" | "defaults" | "tools" | "about";
 const TABS: { id: TabId; label: string }[] = [
   { id: "picking", label: "Clip picking" },
   { id: "captions", label: "Captions" },
@@ -19,6 +20,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "performance", label: "Performance" },
   { id: "defaults", label: "Defaults" },
   { id: "tools", label: "Tools" },
+  { id: "about", label: "About" },
 ];
 const PREVIEW_K = 180 / 1080;
 
@@ -46,6 +48,18 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
   const refreshTools = () => {
     setTools(null);
     api.checkTools().then(setTools).catch((e) => toast.error(String(e)));
+  };
+  const [updatingYtdlp, setUpdatingYtdlp] = useState(false);
+  const updateYtdlp = () => {
+    setUpdatingYtdlp(true);
+    api
+      .updateYtdlp()
+      .then((msg) => {
+        toast.ok(msg);
+        refreshTools();
+      })
+      .catch(toast.error)
+      .finally(() => setUpdatingYtdlp(false));
   };
   useEffect(refreshTools, []);
 
@@ -582,6 +596,8 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       </section>
       )}
 
+      {tab === "about" && <About />}
+
       {tab === "tools" && (
       <section className="card">
         <div className="row spread">
@@ -606,6 +622,26 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             ))}
           </ul>
         )}
+        <div className="ytdlp-update">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.ytdlpAutoUpdate}
+              onChange={(e) => update("ytdlpAutoUpdate", e.target.checked)}
+            />
+            <span>
+              Keep yt-dlp up to date
+              <span className="hint">
+                {" "}
+                · Twitch, YouTube and Kick change often and break older versions. Checks once a day, and when a
+                download fails.
+              </span>
+            </span>
+          </label>
+          <button onClick={updateYtdlp} disabled={updatingYtdlp}>
+            {updatingYtdlp ? "Checking…" : "Update yt-dlp now"}
+          </button>
+        </div>
       </section>
       )}
 

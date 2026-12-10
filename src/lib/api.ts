@@ -162,6 +162,8 @@ export type Provider = "anthropic" | "openai";
 export interface Settings {
   pickMode: PickMode;
   localAi: boolean;
+  /** Download new yt-dlp releases (checked daily) as sites change. */
+  ytdlpAutoUpdate: boolean;
   cloudProvider: Provider;
   claudeModel: string;
   openaiBaseUrl: string;
@@ -323,6 +325,10 @@ export const events = {
 
 export const api = {
   checkTools: () => invoke<ToolStatus[]>("check_tools"),
+  /** Look for a newer yt-dlp now and install it; says what happened. */
+  updateYtdlp: () => invoke<string>("update_ytdlp"),
+  /** Path of THIRD-PARTY-NOTICES.txt (next to the GPL text) inside the app. */
+  noticesFile: () => invoke<string>("notices_file"),
   captionFonts: () => invoke<FontInfo[]>("caption_fonts"),
   /** Downloads a Google font the first time. */
   captionFont: (family: string, bold: boolean) => invoke<FontInfo>("caption_font", { family, bold }),

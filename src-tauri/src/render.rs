@@ -313,7 +313,15 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
 }
 
 /// Download just `from..to` (ms) of the VOD's video, up to 1080p.
+/// Tried again once if it fails and a newer yt-dlp is installed meanwhile.
 fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path) -> Result<PathBuf, StepError> {
+    match download_section_once(task, url, from, to, work) {
+        Err(StepError::Failed(_)) if crate::ytdlp::update_after_failure() => download_section_once(task, url, from, to, work),
+        other => other,
+    }
+}
+
+fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path) -> Result<PathBuf, StepError> {
     let ytdlp = tools::find_binary("yt-dlp").ok_or_else(|| tools::missing("yt-dlp"))?;
     let mut cmd = tools::command(&ytdlp);
     cmd.args(["--no-playlist", "--no-part", "--concurrent-fragments", "8"])

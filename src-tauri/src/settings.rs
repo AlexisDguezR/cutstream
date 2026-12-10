@@ -42,6 +42,8 @@ pub struct Settings {
     pub pick_mode: String,
     /// Use a local AI model (llama.cpp) on top of free scoring.
     pub local_ai: bool,
+    /// Download new yt-dlp releases (checked daily) as sites change.
+    pub ytdlp_auto_update: bool,
     /// "anthropic" or "openai" (any OpenAI-compatible API).
     pub cloud_provider: String,
     /// Claude model used to pick moments (provider "anthropic").
@@ -101,6 +103,7 @@ impl Default for Settings {
         Self {
             pick_mode: "free".into(),
             local_ai: false,
+            ytdlp_auto_update: true,
             cloud_provider: "anthropic".into(),
             claude_model: "claude-opus-5-5".into(),
             openai_base_url: "https://api.openai.com/v1".into(),
