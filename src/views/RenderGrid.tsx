@@ -3,16 +3,19 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, Clip } from "../lib/api";
 import { formatTime } from "../lib/format";
+import { revealLabel } from "../lib/platform";
 
 interface Props {
   jobId: string;
   /** The clip being rendered now, if known. */
   currentId: string | null;
+  /** The clips this render was asked for; null for every kept clip. */
+  only: string[] | null;
   onError: (msg: string) => void;
 }
 
 /** Clips appear here as they finish rendering. */
-export default function RenderGrid({ jobId, currentId, onError }: Props) {
+export default function RenderGrid({ jobId, currentId, only, onError }: Props) {
   const [clips, setClips] = useState<Clip[]>([]);
 
   // The backend saves clips.json after each clip; check for new ones.
@@ -27,7 +30,9 @@ export default function RenderGrid({ jobId, currentId, onError }: Props) {
     return () => window.clearInterval(t);
   }, [jobId]);
 
-  const kept = clips.filter((c) => c.keep);
+  // "Render this clip" shows just that clip, not the others waiting for a later render.
+  const allKept = clips.filter((c) => c.keep);
+  const kept = allKept.filter((c) => !only || only.includes(c.id));
   if (kept.length === 0) return null;
   // The clip being rendered isn't ready yet, even if an older file of it is.
   const done = kept.filter((c) => c.id !== currentId && c.output && c.renderedKey).length;
@@ -41,7 +46,7 @@ export default function RenderGrid({ jobId, currentId, onError }: Props) {
         <span className="hint">Play them here while the rest render.</span>
       </div>
       <div className="render-grid">
-        {kept.map((clip, i) => {
+        {kept.map((clip) => {
           // A clip being re-rendered shows "Rendering…" instead of its old video.
           const state = currentId === clip.id ? "rendering" : clip.output && clip.renderedKey ? "ready" : "waiting";
           const ready = state === "ready";
@@ -57,7 +62,7 @@ export default function RenderGrid({ jobId, currentId, onError }: Props) {
               )}
               <div className="render-meta">
                 <span className="render-title" title={clip.title}>
-                  {i + 1}. {clip.title}
+                  {allKept.indexOf(clip) + 1}. {clip.title}
                 </span>
                 <span className="hint">
                   {formatTime(clip.start)} · {Math.round((clip.end - clip.start) / 1000)}s
@@ -67,7 +72,7 @@ export default function RenderGrid({ jobId, currentId, onError }: Props) {
                     className="link-btn"
                     onClick={() => revealItemInDir(clip.output!).catch((e) => onError(String(e)))}
                   >
-                    Show in Finder
+                    {revealLabel}
                   </button>
                 )}
               </div>

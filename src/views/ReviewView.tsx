@@ -18,10 +18,17 @@ interface Props {
 
 type Tab = "clips" | "look";
 
+/** The clip selected in each job, kept while the screen is closed (rendering
+ * replaces it), so the user comes back to the clip they were on. */
+const lastSelected = new Map<string, string>();
+
 export default function ReviewView({ job, transcript, onTranscript, onError }: Props) {
   const [tab, setTab] = useState<Tab>("clips");
   const [clips, setClips] = useState<Clip[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => lastSelected.get(job.id) ?? null);
+  useEffect(() => {
+    if (selected && clips?.some((c) => c.id === selected)) lastSelected.set(job.id, selected);
+  }, [job.id, selected, clips]);
   const [finding, setFinding] = useState(false);
   const [noMore, setNoMore] = useState(false);
   const [loudness, setLoudness] = useState<number[] | null>(null);
@@ -50,7 +57,9 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
       .getClips(job.id)
       .then((c) => {
         setClips(c);
-        setSelected((s) => s ?? c[0]?.id ?? null);
+        // Back on the clip selected last in this job, if it still exists.
+        const last = lastSelected.get(job.id);
+        setSelected(last && c.some((x) => x.id === last) ? last : (c[0]?.id ?? null));
       })
       .catch((e) => onError(String(e)));
     api.getLoudness(job.id).then(setLoudness).catch(() => setLoudness([]));

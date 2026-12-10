@@ -113,6 +113,10 @@ pub struct Job {
     #[serde(default)]
     pub layout: Option<Layout>,
     pub error: Option<String>,
+    /// While rendering: the clips asked for ("Render this clip"), or `None`
+    /// for every kept clip. The render screen shows just these.
+    #[serde(default)]
+    pub render_only: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -464,6 +468,7 @@ pub fn load(app: &AppHandle, id: &str) -> Result<Job, String> {
     );
     if job.status == JobStatus::Rendering && !app.state::<Tasks>().is_running(id) {
         job.status = JobStatus::Review;
+        job.render_only = None;
         job.error = Some("Rendering was interrupted. Finished clips were kept; render again to continue.".into());
         save(app, &job)?;
     }
@@ -508,6 +513,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
         word_count: None,
         layout: None,
         error: None,
+        render_only: None,
     };
     match source {
         Source::File { path } => {
@@ -568,6 +574,7 @@ pub fn render(app: &AppHandle, id: &str, only: Option<Vec<String>>) -> Result<Jo
     }
     job.status = JobStatus::Rendering;
     job.error = None;
+    job.render_only = only.clone();
     publish(app, &job);
     start(app, job.clone(), move |app, task, job| run_render(app, task, job, only.as_deref()))?;
     Ok(job)
@@ -697,6 +704,7 @@ pub fn ai_pick(app: &AppHandle, id: &str) -> Result<Job, String> {
 fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job, only: Option<&[String]>) -> Result<(), StepError> {
     let result = render::run(app, task, job, only);
     job.status = JobStatus::Review;
+    job.render_only = None;
     job.error = match result {
         Ok(note) => note,
         Err(StepError::Cancelled) => Some("Rendering was cancelled. Finished clips were kept.".into()),

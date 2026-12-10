@@ -254,6 +254,8 @@ export interface Job {
   wordCount: number | null;
   layout: Layout | null;
   error: string | null;
+  /** While rendering: the clips asked for, or null for every kept clip. */
+  renderOnly: string[] | null;
 }
 
 /** download: yt-dlp · model: one-time speech model download · prepare: audio conversion · analyze: loudness */

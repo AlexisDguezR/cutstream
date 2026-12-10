@@ -5,7 +5,7 @@ import { api, events, Job, JobProgress, Stage, Transcript, Word } from "../lib/a
 import { formatBytes, formatDuration, formatEta, formatTime, languageName } from "../lib/format";
 import ReviewView from "./ReviewView";
 import { toast } from "../lib/toast";
-import { revealLabel } from "../lib/platform";
+import { isWindows, revealLabel } from "../lib/platform";
 import RenderGrid from "./RenderGrid";
 
 interface Props {
@@ -163,7 +163,12 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
   // whisper reports progress only every 5% (22 minutes of a 7-hour stream),
   // so it can look stuck on "finding speech" while words already arrive.
   // The newest live word says how far it really is.
-  const lastWord = job.status === "transcribing" && live.length ? live[live.length - 1] : null;
+  // On Windows whisper-cli's words reach us only in bursts (its piped stdout
+  // is block-buffered and flushes when it exits), so they'd show a frozen,
+  // stale position: there the live transcript is hidden and progress comes
+  // from whisper's own reports.
+  const liveWords = !isWindows;
+  const lastWord = liveWords && job.status === "transcribing" && live.length ? live[live.length - 1] : null;
   const wordsPercent = lastWord && job.durationMs ? Math.min(99, (lastWord.end / job.durationMs) * 100) : null;
   const stage: Stage | null =
     (reportedStage === "speech" || reportedStage === "transcribe") && wordsPercent != null ? "transcribe" : reportedStage;
@@ -356,10 +361,10 @@ export default function JobView({ initial, onNew, onDeleted }: Props) {
       )}
 
       {job.status === "rendering" && (
-        <RenderGrid jobId={job.id} currentId={renderingId} onError={toast.error} />
+        <RenderGrid jobId={job.id} currentId={renderingId} only={job.renderOnly} onError={toast.error} />
       )}
 
-      {job.status === "transcribing" && liveLines.length > 0 && (
+      {liveWords && job.status === "transcribing" && liveLines.length > 0 && (
         <section className="card">
           <div className="row spread">
             <h2>Live transcript</h2>

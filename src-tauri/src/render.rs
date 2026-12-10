@@ -362,13 +362,71 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
 /// Download just `from..to` (ms) of the VOD's video, up to 1080p.
 /// Tried again once if it fails and a newer yt-dlp is installed meanwhile.
 /// `progress` gets how much of the piece has arrived (0 to 1).
+/// A refusal from the video site (HTTP 403, 429, 5xx) is often brief, and
+/// a new yt-dlp run asks for fresh stream links: that's also tried once.
 fn download_section(task: &Task, url: &str, from: u64, to: u64, work: &Path, progress: &(dyn Fn(f64) + Sync)) -> Result<PathBuf, StepError> {
     match download_section_once(task, url, from, to, work, progress) {
         Err(StepError::Failed(_)) if crate::ytdlp::update_after_failure() => {
             download_section_once(task, url, from, to, work, progress)
         }
+        Err(StepError::Failed(msg)) if msg.starts_with(SITE_REFUSED) => {
+            for _ in 0..30 {
+                task.check()?;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            download_section_once(task, url, from, to, work, progress)
+        }
         other => other,
     }
+}
+
+/// Start of the message for a download the video site refused.
+const SITE_REFUSED: &str = "The video site refused to send this part of the video";
+
+/// The HTTP status in an ffmpeg error: its own line ("HTTP error 403
+/// Forbidden", "Server returned 403 Forbidden") or its exit code, which on
+/// Windows is ffmpeg's AVERROR for that status (yt-dlp says "ffmpeg exited
+/// with code 3436169992": -0x333034F8, the tag 0xF8 '4' '0' '3').
+fn http_status(line: &str) -> Option<u16> {
+    let status = |text: &str| {
+        let code = text.split_whitespace().next()?.parse::<u16>().ok()?;
+        (400..600).contains(&code).then_some(code)
+    };
+    for marker in ["HTTP error ", "Server returned "] {
+        if let Some(rest) = line.split(marker).nth(1) {
+            if let Some(code) = status(rest) {
+                return Some(code);
+            }
+        }
+    }
+    let code = line.split("exited with code ").nth(1)?.split(|c: char| !c.is_ascii_digit() && c != '-').next()?;
+    let code = code.parse::<i64>().ok()? as u32 as i32;
+    let tag = code.checked_neg()?.to_le_bytes();
+    if tag[0] != 0xF8 || !tag[1..].iter().all(|b| b.is_ascii_digit() || *b == b'X') {
+        return None;
+    }
+    // ffmpeg names some statuses exactly (400, 401, 403, 404) and the rest
+    // by class ("4XX", "5XX").
+    let text: String = tag[1..].iter().map(|&b| b as char).collect();
+    text.parse().ok().or(match tag[1] {
+        b'4' => Some(400),
+        b'5' => Some(500),
+        _ => None,
+    })
+}
+
+/// What to tell the user when the video site answers `status`.
+fn refused_message(status: u16) -> String {
+    let why = match status {
+        403 => "it answered \"forbidden\" (HTTP 403). The stream links it gives expire, and sites sometimes block downloads for a while.",
+        429 => "it says there were too many requests (HTTP 429).",
+        500..=599 => "it had a problem on its side (HTTP {status}).",
+        _ => "it answered with HTTP {status}.",
+    }
+    .replace("{status}", &status.to_string());
+    format!(
+        "{SITE_REFUSED}: {why} Try again in a few minutes. If it keeps happening, check for a yt-dlp update in Settings → Tools, or check that the VOD is still public."
+    )
 }
 
 /// The `time=` of an ffmpeg progress line, in ms. yt-dlp has ffmpeg fetch
@@ -399,6 +457,7 @@ fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path
     }
     cmd.arg("--").arg(url).env("PYTHONUTF8", "1").env("PYTHONIOENCODING", "utf-8");
     let mut last_error = None;
+    let mut refused = None;
     tasks::run(task, cmd, "yt-dlp", |line| {
         if let Some(t) = ffmpeg_time_ms(line) {
             progress((t as f64 / (to - from).max(1) as f64).min(1.0));
@@ -406,8 +465,13 @@ fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path
         if let Some(e) = line.strip_prefix("ERROR:") {
             last_error = Some(e.trim().to_string());
         }
+        // ffmpeg's own HTTP error line comes before yt-dlp's "ffmpeg exited
+        // with code …", which alone says nothing to the user.
+        if let Some(status) = http_status(line) {
+            refused = Some(status);
+        }
     })
-    .map_err(|e| e.with_detail(last_error))?;
+    .map_err(|e| e.with_detail(refused.map(refused_message).or(last_error)))?;
     let path = work.join("source.mp4");
     if path.is_file() { Ok(path) } else { Err("yt-dlp finished but the clip's video is missing.".into()) }
 }
@@ -462,6 +526,20 @@ mod tests {
         assert_eq!(ffmpeg_time_ms("frame=    1 fps=0.0 size=       0KiB time=-00:00:04.86 bitrate=N/A"), Some(0));
         assert_eq!(ffmpeg_time_ms("frame= 893 Lsize= 7161KiB time=01:02:03.50 bitrate=5858.5kbits/s"), Some(3_723_500));
         assert_eq!(ffmpeg_time_ms("[download] Destination: source.mp4"), None);
+    }
+
+    #[test]
+    fn reads_the_http_status_of_a_refused_download() {
+        assert_eq!(http_status("ERROR: ffmpeg exited with code 3436169992"), Some(403));
+        assert_eq!(http_status("ERROR: ffmpeg exited with code -858797304"), Some(403));
+        assert_eq!(http_status("[https @ 0000020c5a] HTTP error 403 Forbidden"), Some(403));
+        assert_eq!(http_status("Server returned 404 Not Found"), Some(404));
+        // AVERROR_HTTP_OTHER_4XX and _SERVER_ERROR: "4XX", "5XX".
+        assert_eq!(http_status("ffmpeg exited with code 2812791560"), Some(400));
+        assert_eq!(http_status("ffmpeg exited with code 2812791304"), Some(500));
+        assert_eq!(http_status("ffmpeg exited with code 1"), None);
+        assert_eq!(http_status("frame= 418 fps= 69 time=00:00:02.19"), None);
+        assert!(refused_message(403).starts_with(SITE_REFUSED));
     }
 
     #[test]
