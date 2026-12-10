@@ -5,11 +5,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      include_macos:
-        description: "Also build macOS Apple Silicon (.dmg) — uses 10x Actions minutes"
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -161,7 +156,6 @@ jobs:
 
   build-macos:
     needs: version
-    if: github.event_name == 'workflow_dispatch' && inputs.include_macos
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
