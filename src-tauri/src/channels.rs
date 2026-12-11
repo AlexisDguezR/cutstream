@@ -2,7 +2,8 @@
 //! recent streams listed with yt-dlp (no login, no API key).
 //!
 //! `--flat-playlist` reads only the channel's video list (about 1.5 s on
-//! Twitch); Twitch gives no thumbnails or dates that way, YouTube does.
+//! Twitch); Twitch gives no dates that way, YouTube does. Thumbnails come as
+//! a list (YouTube, Kick) or, on Twitch, as one `thumbnail` link.
 
 use serde::{Deserialize, Serialize};
 
@@ -125,6 +126,7 @@ struct RawEntry {
     live_status: Option<String>,
     timestamp: Option<i64>,
     thumbnails: Option<Vec<RawThumb>>,
+    thumbnail: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -147,7 +149,7 @@ fn parse(json: &[u8]) -> Option<ChannelFeed> {
                 title: e.title.unwrap_or_else(|| "Untitled".into()),
                 duration_ms: e.duration.map(|d| (d * 1000.0) as u64),
                 views: e.view_count,
-                thumbnail: e.thumbnails.and_then(|t| t.into_iter().rev().find_map(|t| t.url)),
+                thumbnail: e.thumbnails.and_then(|t| t.into_iter().rev().find_map(|t| t.url)).or(e.thumbnail),
                 timestamp: e.timestamp,
             })
         })
@@ -179,12 +181,14 @@ mod tests {
             {"url": "https://www.twitch.tv/videos/1", "title": "Ep. #081", "duration": 26931.0, "view_count": 109},
             {"url": "https://www.youtube.com/watch?v=x", "title": "Live", "live_status": "is_live"},
             {"url": "https://kick.com/a/videos/b#__youtubedl_smuggle=x", "title": "K", "thumbnails": [{"url": "s"}, {"url": "big"}]},
+            {"url": "https://www.twitch.tv/videos/1", "title": "T", "thumbnail": "https://static-cdn.jtvnw.net/t.jpg"},
             {"title": "no url"}
         ]}"#;
         let feed = parse(json).unwrap();
-        assert_eq!(feed.videos.len(), 2);
+        assert_eq!(feed.videos.len(), 3);
         assert_eq!(feed.videos[0].duration_ms, Some(26_931_000));
         assert_eq!(feed.videos[1].url, "https://kick.com/a/videos/b");
         assert_eq!(feed.videos[1].thumbnail.as_deref(), Some("big"));
+        assert_eq!(feed.videos[2].thumbnail.as_deref(), Some("https://static-cdn.jtvnw.net/t.jpg"));
     }
 }
