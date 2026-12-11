@@ -25,9 +25,9 @@ use crate::{settings, tools};
 pub const CLIPS_FILE: &str = "clips.json";
 pub const LOUDNESS_FILE: &str = "loudness.json";
 /// Loudness is measured per this many milliseconds.
-const FRAME_MS: u64 = 500;
+pub(crate) const FRAME_MS: u64 = 500;
 /// Level used for digital silence (-inf dB).
-const FLOOR_DB: f32 = -90.0;
+pub(crate) const FLOOR_DB: f32 = -90.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

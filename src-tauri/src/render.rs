@@ -97,6 +97,18 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         })?;
     }
     let translations = translate::load(app, &job.id);
+    let key_words = crate::keywords::Picker::load(app, &job.id);
+    // Typed emoji need the emoji font: downloaded now, once (left out
+    // without it).
+    let has_emoji = kept.iter().any(|&i| {
+        let c = &clips[i];
+        crate::emoji::has(&c.title) || words.iter().any(|w| w.start >= c.start && w.start < c.end && crate::emoji::has(&w.text))
+    }) || crate::emoji::has(&layout.cta.text)
+        || translations.clips.values().flatten().any(|l| crate::emoji::has(&l.text))
+        || translations.titles.values().any(|t| crate::emoji::has(&t.text));
+    if has_emoji {
+        crate::emoji::ensure();
+    }
 
     // Files are numbered by position among all kept clips, so rendering
     // one clip doesn't renumber it.
@@ -106,7 +118,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let todo: Vec<(usize, String, String)> = kept
         .iter()
         .filter_map(|&i| {
-            let ass = clip_ass(&words, &translations, &clips[i], &layout, &style, job);
+            let ass = clip_ass(&words, &translations, &key_words, &clips[i], &layout, &style, job);
             let key = render_key(&clips[i], &layout, &ass);
             (!is_current(&clips[i], &key)).then_some((i, ass, key))
         })
@@ -133,6 +145,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         fs::create_dir_all(&fonts_dir).map_err(|e| e.to_string())?;
         if let Some(f) = &font_file {
             fs::copy(f, fonts_dir.join("caption.ttf")).map_err(|e| tr!("Could not copy the caption font: {e}", "No se pudo copiar la fuente de los subtítulos: {e}"))?;
+        }
+        if let Some(f) = crate::emoji::file().filter(|_| crate::emoji::has(&ass)) {
+            fs::copy(f, fonts_dir.join(crate::emoji::FILE_NAME)).map_err(|e| tr!("Could not copy the emoji font: {e}", "No se pudo copiar la fuente de los emoji: {e}"))?;
         }
         let overlays = layout::prepare(&layout, &work)?;
 
@@ -285,15 +300,19 @@ fn keep_section(downloaded: PathBuf, dir: &Path, from: u64, to: u64) -> Result<P
 fn clip_ass(
     words: &[transcribe::Word],
     translations: &translate::Translations,
+    key_words: &crate::keywords::Picker,
     clip: &Clip,
     layout: &Layout,
     style: &captions::CaptionStyle,
     job: &Job,
 ) -> String {
+    // Translated words don't line up with the spoken ones: no key words.
+    let keys = if translate::target(job).is_some() { Default::default() } else { key_words.for_clip(clip, words) };
     let words = translate::caption_words(job, translations, clip, words);
-    captions::build(&words, clip.start, clip.end, style)
+    let ass = captions::build_keyed(&words, clip.start, clip.end, style, &keys)
         + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref())
-        + &crate::hook::events(&layout.hook, translate::hook_title(job, translations, clip), style, clip.end - clip.start)
+        + &crate::hook::events(&layout.hook, translate::hook_title(job, translations, clip), style, clip.end - clip.start);
+    crate::emoji::apply(&ass)
 }
 
 /// Whether `path` has a video file extension.
@@ -383,10 +402,11 @@ pub fn outdated(app: &AppHandle, id: &str, clips: &[Clip]) -> Result<Vec<String>
     let layout = jobs::layout_for(app, &job);
     let words = transcribe::collapse_repeats(transcribe::load(app, id)?.words);
     let translations = translate::load(app, id);
+    let key_words = crate::keywords::Picker::load(app, id);
     Ok(clips
         .iter()
         .filter(|c| c.keep)
-        .filter(|c| !is_current(c, &render_key(c, &layout, &clip_ass(&words, &translations, c, &layout, &style, &job))))
+        .filter(|c| !is_current(c, &render_key(c, &layout, &clip_ass(&words, &translations, &key_words, c, &layout, &style, &job))))
         .map(|c| c.id.clone())
         .collect())
 }

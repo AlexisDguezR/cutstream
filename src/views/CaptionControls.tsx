@@ -79,6 +79,27 @@ export default function CaptionControls({
           ))}
         </div>
       </div>
+      <div className="field key-words-field">
+        <label className="check">
+          <input type="checkbox" checked={style.keyWords} onChange={(e) => onChange({ keyWords: e.target.checked })} />
+          {c.keyWords}
+        </label>
+        <span className="hint">{c.keyWordsHint}</span>
+        {style.keyWords && (
+          <>
+            <div className="color-row">
+              <span>{c.keyColor}</span>
+              <div className="swatches">
+                <ColorPicker value={style.keyColor} active onChange={(v) => onChange({ keyColor: v })} />
+              </div>
+            </div>
+            <label>
+              {c.keySize(style.keyScale)}
+              <input type="range" min={100} max={140} step={5} value={style.keyScale} onChange={(e) => onChange({ keyScale: Number(e.target.value) })} />
+            </label>
+          </>
+        )}
+      </div>
       <div className="grid2">
         <label>
           {c.outlinePx(style.outline)}

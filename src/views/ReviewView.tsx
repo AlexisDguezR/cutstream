@@ -8,6 +8,7 @@ import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
 import { Dict, t, useT } from "../i18n";
 import LayoutEditor from "./LayoutEditor";
+import KeyWords from "../components/KeyWords";
 import PostText from "./PostText";
 import Timeline from "./Timeline";
 
@@ -435,6 +436,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
                 setTranslations((t) => ({ ...t, lines: { ...t.lines, [clip.id]: lines } }));
                 setLookVersion((v) => v + 1);
               }}
+              onKeyWords={() => setLookVersion((v) => v + 1)}
               hookTitle={translations.titles[clip.id] ?? null}
               onHookTitle={(title) => {
                 setTranslations((t) => ({ ...t, titles: { ...t.titles, [clip.id]: title } }));
@@ -529,6 +531,8 @@ interface DetailProps {
   /** The clip's title in the captions' language, for the hook, once made. */
   hookTitle: TranslatedTitle | null;
   onHookTitle: (title: TranslatedTitle) => void;
+  /** A key word was marked or unmarked. */
+  onKeyWords: () => void;
   onPlay: () => void;
   onEdit: (patch: Partial<Clip>) => void;
   onTrim: (start: number, end: number) => void;
@@ -796,6 +800,15 @@ function ClipDetail(p: DetailProps) {
           )}
         </div>
       )}
+
+      <KeyWords
+        jobId={job.id}
+        clipId={clip.id}
+        words={words}
+        translated={!!p.translateTo}
+        onChange={p.onKeyWords}
+        onError={p.onError}
+      />
 
       <PostText jobId={job.id} clipId={clip.id} keptIds={p.keptIds} aiName={p.aiName} />
 

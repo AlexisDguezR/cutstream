@@ -89,8 +89,8 @@ export const DOWNLOADED: Notice[] = [
     license: { en: "OFL-1.1, Apache-2.0 or UFL", es: "OFL-1.1, Apache-2.0 o UFL" },
     url: "https://fonts.google.com",
     note: {
-      en: "Each font's license is on its page. Downloaded only when picked.",
-      es: "La licencia de cada fuente está en su página. Solo se descarga al elegirla.",
+      en: "Each font's license is on its page. Downloaded only when picked; Noto Emoji (OFL-1.1) when a clip has emoji.",
+      es: "La licencia de cada fuente está en su página. Solo se descarga al elegirla; Noto Emoji (OFL-1.1), cuando un clip tiene emoji.",
     },
   },
 ];

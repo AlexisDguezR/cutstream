@@ -6,11 +6,13 @@ mod captions;
 mod channels;
 mod cta;
 mod download;
+mod emoji;
 mod facecam;
 mod fonts;
 mod home;
 mod hook;
 mod jobs;
+mod keywords;
 mod layout;
 mod llm;
 mod models;
@@ -242,6 +244,32 @@ async fn get_translations(app: tauri::AppHandle, id: String) -> Result<translate
         let clips = scoring::load_clips(&app, &id)?;
         let words = transcribe::collapse_repeats(transcribe::load(&app, &id)?.words);
         Ok(translate::for_review(&app, &job, &clips, &words))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Each clip's key words (start ms) and the user's marks.
+#[tauri::command]
+async fn get_key_words(app: tauri::AppHandle, id: String) -> Result<keywords::ForReview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let clips = scoring::load_clips(&app, &id)?;
+        let words = transcribe::collapse_repeats(transcribe::load(&app, &id)?.words);
+        Ok(keywords::for_review(&app, &id, &clips, &words))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Make a word key (true), not key (false), or automatic (null); returns
+/// every clip's key words again.
+#[tauri::command]
+async fn mark_key_word(app: tauri::AppHandle, id: String, start: u64, key: Option<bool>) -> Result<keywords::ForReview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        keywords::mark(&app, &id, start, key)?;
+        let clips = scoring::load_clips(&app, &id)?;
+        let words = transcribe::collapse_repeats(transcribe::load(&app, &id)?.words);
+        Ok(keywords::for_review(&app, &id, &clips, &words))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -604,6 +632,8 @@ pub fn run() {
             caption_font,
             get_translations,
             edit_translation,
+            get_key_words,
+            mark_key_word,
             edit_title_translation,
             set_caption_language,
             update_ytdlp,

@@ -675,6 +675,18 @@ export const es: Dict = {
     wordsAtATime: "Palabras a la vez",
     outlinePx: (n: number) => `Contorno · ${n}px`,
     height: (p: number) => `Altura · ${p}% desde abajo`,
+    keyWords: "Palabras clave",
+    keyWordsHint: "Las palabras que hacen el momento, en su propio color y un poco más grandes. Salen de tus palabras de reacción y de lo que gritas; cámbialas en Revisión.",
+    keyColor: "Palabras clave",
+    keySize: (n: number) => `Tamaño de las palabras clave · ${n}%`,
+  },
+
+  keyWords: {
+    title: "Palabras clave",
+    hint: "Haz clic en una palabra para hacerla clave, o en una palabra clave para hacerla normal.",
+    translated: "Los subtítulos traducidos no muestran palabras clave.",
+    mark: (word: string) => `Hacer "${word}" una palabra clave`,
+    unmark: (word: string) => `Hacer "${word}" una palabra normal`,
   },
 
   cta: {

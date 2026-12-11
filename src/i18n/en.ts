@@ -677,6 +677,18 @@ export const en = {
     wordsAtATime: "Words at a time",
     outlinePx: (n: number) => `Outline · ${n}px`,
     height: (p: number) => `Height · ${p}% from the bottom`,
+    keyWords: "Key words",
+    keyWordsHint: "The words that carry the moment, in their own color and a little bigger. Picked from your reaction words and what you shout; change them in Review.",
+    keyColor: "Key words",
+    keySize: (n: number) => `Key word size · ${n}%`,
+  },
+
+  keyWords: {
+    title: "Key words",
+    hint: "Click a word to make it a key word, or click a key word to make it normal.",
+    translated: "Translated captions don't show key words.",
+    mark: (word: string) => `Make "${word}" a key word`,
+    unmark: (word: string) => `Make "${word}" a normal word`,
   },
 
   cta: {

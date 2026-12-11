@@ -51,6 +51,19 @@ export interface CaptionStyle {
   position: number;
   uppercase: boolean;
   maxWords: number;
+  /** Key words in their own color and size (keywords.rs picks them). */
+  keyWords: boolean;
+  keyColor: string;
+  /** Key words' size, in percent of the others'. */
+  keyScale: number;
+}
+
+/** Each clip's key words and the user's marks (keywords.rs ForReview). */
+export interface KeyWords {
+  /** Start (ms) of each key word, by clip id. */
+  clips: Record<string, number[]>;
+  /** Words the user made key (on) or not (off), by start. */
+  marks: { on: number[]; off: number[] };
 }
 
 /** A translated caption line (translate.rs Line). */
@@ -489,6 +502,10 @@ export const api = {
   editWords: (id: string, edits: { start: number; text: string }[]) => invoke<Transcript>("edit_words", { id, edits }),
   /** Translated caption lines by clip id (none when captions are as spoken). */
   getTranslations: (id: string) => invoke<Translations>("get_translations", { id }),
+  getKeyWords: (id: string) => invoke<KeyWords>("get_key_words", { id }),
+  /** key: true makes the word key, false not key, null automatic. */
+  markKeyWord: (id: string, start: number, key: boolean | null) =>
+    invoke<KeyWords>("mark_key_word", { id, start, key }),
   editTranslation: (id: string, clipId: string, index: number, text: string) =>
     invoke<TranslationLine[]>("edit_translation", { id, clipId, index, text }),
   editTitleTranslation: (id: string, clipId: string, text: string) =>
