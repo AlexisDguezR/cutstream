@@ -635,8 +635,25 @@ fn migrate_from_clipper(app: &tauri::AppHandle) {
     settings::migrate_keys();
 }
 
+/// The bundled macOS FFmpeg has OpenSSL built in, which looks for trusted
+/// certificates in a folder from the machine it was built on, so every HTTPS
+/// download it makes (clip video, through yt-dlp) fails with "certificate
+/// verify failed" (exit 251). Point it at the system's list; helpers inherit
+/// it. Runs first thing, before any thread starts, so setting it is safe.
+fn use_system_certificates() {
+    #[cfg(target_os = "macos")]
+    {
+        let system = std::path::Path::new("/etc/ssl/cert.pem");
+        if std::env::var_os("SSL_CERT_FILE").is_none() && system.is_file() {
+            // SAFETY: called at the top of `run`, while the app has one thread.
+            unsafe { std::env::set_var("SSL_CERT_FILE", system) };
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    use_system_certificates();
     tauri::Builder::default()
         .manage(tasks::Tasks::default())
         .manage(jobs::LiveState::default())
