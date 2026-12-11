@@ -27,6 +27,7 @@ mod transcribe;
 mod ytdlp;
 mod translate;
 mod tools;
+mod track;
 
 use jobs::{Job, JobOptions, Source};
 use scoring::Clip;
