@@ -71,10 +71,13 @@ export default function App() {
   }, [settings?.notifications]);
 
   // A new version of CutStream, looked for once at startup (Settings → Tools
-  // turns it off). Offline or not published yet: just logged.
+  // turns it off). Offline or not published yet: just logged. Not in
+  // `pnpm tauri dev`: development carries an older version number than the
+  // latest release (the release bot bumps it on main), so it would always
+  // offer to replace itself. Settings → Tools can still check by hand.
   const autoUpdate = settings?.appAutoUpdate;
   useEffect(() => {
-    if (!autoUpdate) return;
+    if (!autoUpdate || import.meta.env.DEV) return;
     const t = window.setTimeout(() => {
       checkForUpdate().catch((e) => logWarn(`update check: ${e}`).catch(() => {}));
     }, 5000);
