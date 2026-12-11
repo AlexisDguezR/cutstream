@@ -9,16 +9,20 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
   - It is **not** stdout buffering, as first thought: whisper-cli (`examples/cli/cli.cpp` at b5907, our pinned tag, both CPU and CUDA builds) calls `fflush(stdout)` after every segment, and `tasks::read_lines` reads line by line.
   - **Next step:** transcribe a long stream on Windows and read the log (Settings → About → Show log file). Each `whisper.cpp progress N% at T s: W words so far, newest at X s` line shows whether words keep coming (then the stall is in the app or the UI) or stop (then it's whisper, and ConPTY might help).
 
+## 2. Feature ideas
+- **Key words picked by the AI:** today key words come from reaction words and shouts (`keywords.rs`). The AI (local or cloud, `ai::Session`) could mark the 1-3 punchline words per line, like it writes titles; it should run with picking or at render (like translation) and respect the user's marks.
+- **Color emoji:** typed emoji render in one color (Noto Emoji, `emoji.rs`) because libass can't draw color fonts. Color would need each emoji drawn as an image (e.g. Noto Color Emoji or Twemoji PNGs, both open licenses) and overlaid at its measured place and time in the render's filter graph.
+
 ---
 
-## 2. Roadmap: Multilingual Support (English + Español)
+## 3. Roadmap: Multilingual Support (English + Español)
 
 **Done** (`src/i18n/`, see CLAUDE.md): the `uiLanguage` setting (Auto / English / Español, in the Settings header and on the Welcome screen) and every screen: sidebar, Welcome, Home, New clips, My channels, Settings (About included), the update banner, dialogs, the job screen, review, rendered clips and the Look editor, and the messages from Rust (`tr!`, `i18n.rs`). The Windows installer and the third-party notes in Settings → About are in both languages too.
 
 
 ---
 
-## 3. Future updates (bigger work)
+## 4. Future updates (bigger work)
 
 Each needs more than a session: new dependencies, accounts or outside approval. Kept here so they aren't lost.
 

@@ -63,6 +63,33 @@ export function loadCaptionFont(family: string, bold: boolean): Promise<CssFont>
   return p;
 }
 
+/** Typed emoji are drawn with an outline emoji font (emoji.rs). */
+export const EMOJI_FAMILY = "Noto Emoji";
+const EMOJI = /\p{Extended_Pictographic}/u;
+
+export function hasEmoji(text: string): boolean {
+  return EMOJI.test(text);
+}
+
+/**
+ * The emoji font's CSS name once loaded, when `need`: the preview then draws
+ * emoji as the render does (one color, outlined), not in the system's colors.
+ */
+export function useEmojiFont(need: boolean): string | null {
+  const [css, setCss] = useState<string | null>(null);
+  useEffect(() => {
+    if (!need) return;
+    let live = true;
+    loadCaptionFont(EMOJI_FAMILY, false)
+      .then((f) => live && f.google && setCss(f.css))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [need]);
+  return need ? css : null;
+}
+
 /** The CSS font for a caption font; the fallback until a Google font is ready. */
 export function useCaptionFont(family: string, bold: boolean): CssFont {
   const [font, setFont] = useState<CssFont>(() => (isSystemFont(family) ? system(family) : system(FALLBACK)));

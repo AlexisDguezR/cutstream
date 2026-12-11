@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { CaptionStyle } from "../lib/api";
-import { useCaptionFont } from "../lib/fonts";
+import { hasEmoji, useCaptionFont, useEmojiFont } from "../lib/fonts";
 
 
 /** The "box" style's geometry, as shares of the font size (captions.rs). */
@@ -35,11 +35,14 @@ interface Props {
   active: number;
   /** Preview pixels per clip pixel. */
   k: number;
+  /** Which words are key words; by default the last, to show the style. */
+  keys?: boolean[];
 }
 
 /** One caption chunk drawn with CSS the way captions.rs renders it. */
-export default function CaptionPreview({ style, words, active, k }: Props) {
+export default function CaptionPreview({ style, words, active, k, keys }: Props) {
   const font = useCaptionFont(style.font, style.bold);
+  const emoji = useEmojiFont(words.some(hasEmoji));
   if (words.length === 0) return null;
   const family = font.css;
   const heavy = family === "Arial Black" || family === "Impact";
@@ -52,6 +55,7 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
   const reveal = style.highlightMode === "reveal";
   // libass's size: the font's full height, one line tall.
   const fs = style.size * k;
+  const isKey = (i: number) => style.keyWords && (keys ? !!keys[i] : i === words.length - 1);
   const boxStyle: React.CSSProperties = {
     display: "inline-block",
     background: style.highlight,
@@ -68,7 +72,7 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
       className="pv-caption"
       style={{
         bottom: style.position * 1920 * k,
-        fontFamily: `"${family}", sans-serif`,
+        fontFamily: emoji ? `"${family}", "${emoji}", sans-serif` : `"${family}", sans-serif`,
         fontWeight: weight,
         fontSize,
         wordSpacing: box ? boxWordSpacing(spaceWidth(`${weight} ${fontSize}px "${family}"`), fs, style.outline * k) : undefined,
@@ -84,6 +88,9 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
           <span
             className={i === active && reveal ? "pv-word-appear" : i === active && style.highlightMode === "pop" ? "pv-word-pop" : ""}
             style={{
+              // A key word (captions.rs `key_word`): its own color and size;
+              // being spoken, the highlight's color at that size.
+              ...(isKey(i) ? { color: style.keyColor, fontSize: `${style.keyScale}%` } : undefined),
               ...(i !== active || style.highlightMode === "none" ? undefined : box ? boxStyle : { color: style.highlight }),
               ...(reveal && active >= 0 && i > active ? { visibility: "hidden" } : undefined),
             }}

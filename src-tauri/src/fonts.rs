@@ -176,8 +176,19 @@ fn libass_height(face: &ttf_parser::Face) -> f64 {
         .unwrap_or(face.units_per_em() as f64)
 }
 
-/// Width in clip pixels of `text` at ASS font size `fs`.
+/// Width in clip pixels of `text` at ASS font size `fs`. Emoji are
+/// measured with the emoji font they're drawn in (`emoji.rs`), or count for
+/// nothing when it isn't here, since they're left out then.
 pub fn text_width(family: &str, bold: bool, text: &str, fs: f64) -> f64 {
+    if !crate::emoji::has(text) || family == crate::emoji::FAMILY {
+        return plain_width(family, bold, text, fs);
+    }
+    let (emoji, letters): (String, String) = text.chars().partition(|c| crate::emoji::is_emoji(*c));
+    let emoji_w = if crate::emoji::file().is_some() { plain_width(crate::emoji::FAMILY, false, &emoji, fs) } else { 0.0 };
+    plain_width(family, bold, &letters, fs) + emoji_w
+}
+
+fn plain_width(family: &str, bold: bool, text: &str, fs: f64) -> f64 {
     if let Some(face) = data(family, bold).and_then(|d| ttf_parser::Face::parse(d, 0).ok()) {
         let fallback = face.units_per_em() as f64 * 0.7;
         let units: f64 = text

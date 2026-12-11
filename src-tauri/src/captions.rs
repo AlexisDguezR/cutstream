@@ -7,8 +7,14 @@
 //! highlight color, or ("box") in the outline color on a rounded box of the
 //! highlight color. For the box, the chunk is laid out here, measuring words
 //! with the font (`fonts.rs`), so the box lands behind the word.
+//!
+//! Key words (`key_words`, `keywords.rs` picks them): the words that carry
+//! the moment ("NO PUEDE SER") stay in their own color and a little bigger
+//! for as long as they're up; the spoken-word highlight still moves over
+//! them.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use crate::transcribe::Word;
 
@@ -39,6 +45,12 @@ pub struct CaptionStyle {
     pub uppercase: bool,
     /// Words shown at a time.
     pub max_words: u32,
+    /// Key words in their own color and size (off: every word alike).
+    pub key_words: bool,
+    /// "#rrggbb"
+    pub key_color: String,
+    /// Key words' size, in percent of the others'.
+    pub key_scale: u32,
     /// Before "reveal" was a highlight mode it was this switch; read from
     /// older settings only (`sanitized` turns it into the mode).
     #[serde(skip_serializing)]
@@ -60,6 +72,9 @@ impl Default for CaptionStyle {
             position: 0.27,
             uppercase: true,
             max_words: 3,
+            key_words: false,
+            key_color: "#ff3b3b".into(),
+            key_scale: 115,
             reveal: false,
         }
     }
@@ -76,6 +91,7 @@ impl CaptionStyle {
             (&mut self.color, &d.color),
             (&mut self.highlight, &d.highlight),
             (&mut self.outline_color, &d.outline_color),
+            (&mut self.key_color, &d.key_color),
         ] {
             if hex_to_ass(c).is_none() {
                 *c = def.clone();
@@ -91,7 +107,13 @@ impl CaptionStyle {
         self.outline = self.outline.min(16);
         self.position = self.position.clamp(0.05, 0.85);
         self.max_words = self.max_words.clamp(1, 5);
+        self.key_scale = self.key_scale.clamp(100, 140);
         self
+    }
+
+    /// A word's size in percent: `key_scale` for a key word.
+    fn scale(&self, key: bool) -> u32 {
+        if key { self.key_scale } else { 100 }
     }
 
     /// Max characters per chunk so it fits on one line at this size
@@ -155,11 +177,30 @@ fn style_line(style: &CaptionStyle) -> String {
 }
 
 /// ASS captions for the words spoken in `start..end` (ms on the source's
-/// clock); event times are relative to `start`.
+/// clock); event times are relative to `start`. The render uses
+/// `build_keyed`; this is for tests.
+#[cfg(test)]
 pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> String {
-    let words = split_fixed(words);
+    build_keyed(words, start, end, style, &BTreeSet::new())
+}
+
+/// `build`, with the words starting at `keys` (ms) as key words when the
+/// style shows them.
+pub fn build_keyed(words: &[Word], start: u64, end: u64, style: &CaptionStyle, keys: &BTreeSet<u64>) -> String {
+    let split = split_fixed(words);
+    // A word fixed into several: all its parts are key if it was.
+    let keys: BTreeSet<u64> = if style.key_words {
+        split.iter().filter(|(_, from)| keys.contains(from)).map(|(w, _)| w.start).collect()
+    } else {
+        BTreeSet::new()
+    };
+    let words: Vec<Word> = split.into_iter().map(|(w, _)| w).collect();
     let words: Vec<&Word> = words.iter().filter(|w| w.start >= start && w.start < end).collect();
-    let chunks = chunk(&words, style.max_words as usize, style.max_chars());
+    let is_key = |w: &Word| keys.contains(&w.start);
+    // Key words are bigger: they count for as many characters as they're wide.
+    let key_scale = style.key_scale as f64 / 100.0;
+    let width = |w: &Word| w.text.chars().count() as f64 * if is_key(w) { key_scale } else { 1.0 };
+    let chunks = chunk(&words, style.max_words as usize, style.max_chars(), &width);
     let duration = end - start;
     let mut out = String::from(HEADER) + &style_line(style) + EVENTS;
     let base = hex_to_ass(&style.color).unwrap_or("&HFFFFFF&".into());
@@ -175,7 +216,7 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
                 let to = beats.get(bi + 1).map_or(chunk_end, |n| ch[n.start].start);
                 let (from, to) = (from.saturating_sub(start).min(duration), to.saturating_sub(start).min(duration));
                 if to > from {
-                    out.push_str(&revealed(ch, beat.clone(), from, to, style));
+                    out.push_str(&revealed(ch, beat.clone(), from, to, style, &is_key));
                 }
             }
             continue;
@@ -188,7 +229,7 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
                 continue;
             }
             if style.highlight_mode == "box" {
-                out.push_str(&boxed(ch, i, from, to, style));
+                out.push_str(&boxed(ch, i, from, to, style, &is_key));
                 continue;
             }
             let text: Vec<String> = ch
@@ -196,12 +237,17 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
                 .enumerate()
                 .map(|(j, x)| {
                     let t = clean(&x.text, style.uppercase);
+                    let key = is_key(x);
+                    let s = style.scale(key);
                     match (j == i, style.highlight_mode.as_str()) {
+                        (true, "color") if key => format!("{{\\c{highlight}\\fscx{s}\\fscy{s}}}{t}{{\\c{base}\\fscx100\\fscy100}}"),
                         (true, "color") => format!("{{\\c{highlight}}}{t}{{\\c{base}}}"),
                         // Grows a little as it's spoken, then settles.
                         (true, "pop") => format!(
-                            "{{\\c{highlight}\\fscx118\\fscy118\\t(0,120,\\fscx100\\fscy100)}}{t}{{\\c{base}\\fscx100\\fscy100}}"
+                            "{{\\c{highlight}\\fscx{p}\\fscy{p}\\t(0,120,\\fscx{s}\\fscy{s})}}{t}{{\\c{base}\\fscx100\\fscy100}}",
+                            p = s * 118 / 100
                         ),
+                        _ if key => key_word(&t, style),
                         _ => t,
                     }
                 })
@@ -215,6 +261,14 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
         }
     }
     out
+}
+
+/// A key word drawn in the key color and size, then back to normal.
+fn key_word(text: &str, style: &CaptionStyle) -> String {
+    let key = hex_to_ass(&style.key_color).unwrap_or("&H3B3BFF&".into());
+    let base = hex_to_ass(&style.color).unwrap_or("&HFFFFFF&".into());
+    let s = style.key_scale;
+    format!("{{\\c{key}\\fscx{s}\\fscy{s}}}{text}{{\\c{base}\\fscx100\\fscy100}}")
 }
 
 /// Widest a caption line may be: the frame less the style's side margins.
@@ -240,11 +294,11 @@ fn box_space(space: f64, fs: f64, outline: u32) -> f64 {
 /// The "box" events for word `active` of a chunk: the text (lines broken
 /// here, so the layout is known) and, under it, a rounded box behind the
 /// word. The word takes the outline color and loses its outline and shadow.
-fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) -> String {
+fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle, is_key: &dyn Fn(&Word) -> bool) -> String {
     let fs = style.size as f64;
     let space_w = crate::fonts::text_width(&style.font, style.bold, " ", fs);
     let scale = (box_space(space_w, fs, style.outline) * 100.0).round();
-    let laid = Laid::new(ch, style, scale / 100.0);
+    let laid = Laid::new(ch, style, scale / 100.0, is_key);
     let Laid { words, widths, lines, .. } = &laid;
     let gap = format!("{{\\fscx{scale}}} {{\\fscx100}}");
 
@@ -258,8 +312,17 @@ fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) 
         .map(|line| {
             line.iter()
                 .map(|&j| {
-                    if j == active {
+                    let key = is_key(ch[j]);
+                    if j == active && key {
+                        let s = style.key_scale;
+                        format!(
+                            "{{\\c{ink}\\bord0\\shad0\\fscx{s}\\fscy{s}}}{}{{\\c{base}\\bord{}\\shad{shadow}\\fscx100\\fscy100}}",
+                            words[j], style.outline
+                        )
+                    } else if j == active {
                         format!("{{\\c{ink}\\bord0\\shad0}}{}{{\\c{base}\\bord{}\\shad{shadow}}}", words[j], style.outline)
+                    } else if key {
+                        key_word(&words[j], style)
                     } else {
                         words[j].clone()
                     }
@@ -274,9 +337,11 @@ fn boxed(ch: &[&Word], active: usize, from: u64, to: u64, style: &CaptionStyle) 
     // last one's bottom at the caption position.
     let bottom = 1920.0 - (style.position * 1920.0).round();
     let (left, line_bottom) = laid.place(active, bottom, fs);
+    // A key word is bigger, and so is its box.
+    let k = style.scale(is_key(ch[active])) as f64 / 100.0;
     let x = left - BOX_PAD_X * fs;
-    let y = line_bottom - fs + BOX_INSET_Y * fs;
-    let (bw, bh) = (widths[active] + 2.0 * BOX_PAD_X * fs, fs * (1.0 - 2.0 * BOX_INSET_Y));
+    let y = line_bottom - fs * k + BOX_INSET_Y * fs * k;
+    let (bw, bh) = (widths[active] + 2.0 * BOX_PAD_X * fs, fs * k * (1.0 - 2.0 * BOX_INSET_Y));
     let rect = crate::cta::rect(bw, bh, BOX_RADIUS * fs);
 
     let (from, to) = (timestamp(from), timestamp(to));
@@ -299,12 +364,17 @@ struct Laid {
 }
 
 impl Laid {
-    /// `space_scale`: spaces this many times their normal width.
-    fn new(ch: &[&Word], style: &CaptionStyle, space_scale: f64) -> Self {
+    /// `space_scale`: spaces this many times their normal width. Key words
+    /// are as much wider as they're bigger.
+    fn new(ch: &[&Word], style: &CaptionStyle, space_scale: f64, is_key: &dyn Fn(&Word) -> bool) -> Self {
         let fs = style.size as f64;
         let words: Vec<String> = ch.iter().map(|w| clean(&w.text, style.uppercase)).collect();
         let width = |t: &str| crate::fonts::text_width(&style.font, style.bold, t, fs);
-        let widths: Vec<f64> = words.iter().map(|t| width(t)).collect();
+        let widths: Vec<f64> = words
+            .iter()
+            .zip(ch)
+            .map(|(t, w)| width(t) * style.scale(is_key(w)) as f64 / 100.0)
+            .collect();
         let space = width(" ") * space_scale;
         let mut lines: Vec<Vec<usize>> = Vec::new();
         let mut line_w = 0.0;
@@ -352,16 +422,26 @@ fn beats(ch: &[&Word]) -> Vec<std::ops::Range<usize>> {
 /// each word of the beat drawn on its own at its place, popping in from
 /// nothing (centered, so neighbours don't move). The beat takes the highlight
 /// color unless the style has no highlight.
-fn revealed(ch: &[&Word], beat: std::ops::Range<usize>, from: u64, to: u64, style: &CaptionStyle) -> String {
+fn revealed(
+    ch: &[&Word],
+    beat: std::ops::Range<usize>,
+    from: u64,
+    to: u64,
+    style: &CaptionStyle,
+    is_key: &dyn Fn(&Word) -> bool,
+) -> String {
     let fs = style.size as f64;
-    let laid = Laid::new(ch, style, 1.0);
+    let laid = Laid::new(ch, style, 1.0, is_key);
     let bottom = 1920.0 - (style.position * 1920.0).round();
     let text = laid
         .lines
         .iter()
         .map(|line| {
             line.iter()
-                .map(|&j| if j == beat.start { format!("{{\\alpha&HFF&}}{}", laid.words[j]) } else { laid.words[j].clone() })
+                .map(|&j| {
+                    let word = if is_key(ch[j]) { key_word(&laid.words[j], style) } else { laid.words[j].clone() };
+                    if j == beat.start { format!("{{\\alpha&HFF&}}{word}") } else { word }
+                })
                 .collect::<Vec<_>>()
                 .join(" ")
         })
@@ -375,12 +455,14 @@ fn revealed(ch: &[&Word], beat: std::ops::Range<usize>, from: u64, to: u64, styl
         out.push_str(&format!("Dialogue: 0,{from},{to},Caption,,0,0,0,,{{\\an2\\pos(540,{bottom})\\q2}}{text}\n"));
     }
     for j in beat {
+        let s = style.scale(is_key(ch[j]));
+        let overshoot = REVEAL_OVERSHOOT * s / 100;
         let (left, line_bottom) = laid.place(j, bottom, fs);
         let cx = left + laid.widths[j] / 2.0;
         // Centered on the word: \\an5 at the middle of its line.
         let cy = line_bottom - fs / 2.0;
         out.push_str(&format!(
-            "Dialogue: 1,{from},{to},Caption,,0,0,0,,{{\\an5\\pos({},{})\\q2{color}\\fscx0\\fscy0\\t(0,{REVEAL_GROW_MS},\\fscx{REVEAL_OVERSHOOT}\\fscy{REVEAL_OVERSHOOT})\\t({REVEAL_GROW_MS},{REVEAL_SETTLE_MS},\\fscx100\\fscy100)}}{}\n",
+            "Dialogue: 1,{from},{to},Caption,,0,0,0,,{{\\an5\\pos({},{})\\q2{color}\\fscx0\\fscy0\\t(0,{REVEAL_GROW_MS},\\fscx{overshoot}\\fscy{overshoot})\\t({REVEAL_GROW_MS},{REVEAL_SETTLE_MS},\\fscx{s}\\fscy{s})}}{}\n",
             cx.round(),
             cy.round(),
             laid.words[j],
@@ -391,13 +473,14 @@ fn revealed(ch: &[&Word], beat: std::ops::Range<usize>, from: u64, to: u64, styl
 
 /// A word the user fixed into several ("dela" → "de la", or words added
 /// after it) becomes separate words again, so each is highlighted on its
-/// own: they share its time, up to the next word, by length.
-fn split_fixed(words: &[Word]) -> Vec<Word> {
+/// own: they share its time, up to the next word, by length. Each with the
+/// start of the word it came from.
+fn split_fixed(words: &[Word]) -> Vec<(Word, u64)> {
     let mut out = Vec::with_capacity(words.len());
     for (i, w) in words.iter().enumerate() {
         let parts: Vec<&str> = w.text.split_whitespace().collect();
         if parts.len() < 2 {
-            out.push(w.clone());
+            out.push((w.clone(), w.start));
             continue;
         }
         let until = words.get(i + 1).map_or(w.end, |n| n.start.max(w.end)).max(w.start + 1);
@@ -408,20 +491,21 @@ fn split_fixed(words: &[Word]) -> Vec<Word> {
             let from = w.start + (span * at as f64 / total as f64) as u64;
             at += p.chars().count();
             let to = w.start + (span * at as f64 / total as f64) as u64;
-            out.push(Word { start: from, end: to.min(until), text: p.to_string() });
+            out.push((Word { start: from, end: to.min(until), text: p.to_string() }, w.start));
         }
     }
     out
 }
 
-/// Group words into short chunks: break on length, pauses and punctuation.
-fn chunk<'a>(words: &[&'a Word], max_words: usize, max_chars: usize) -> Vec<Vec<&'a Word>> {
+/// Group words into short chunks: break on length (`width`: a word's length
+/// in characters), pauses and punctuation.
+fn chunk<'a>(words: &[&'a Word], max_words: usize, max_chars: usize, width: &dyn Fn(&Word) -> f64) -> Vec<Vec<&'a Word>> {
     let mut chunks: Vec<Vec<&Word>> = Vec::new();
     let mut cur: Vec<&Word> = Vec::new();
     for &w in words {
         if let Some(prev) = cur.last() {
-            let chars: usize = cur.iter().map(|x| x.text.chars().count() + 1).sum::<usize>() + w.text.chars().count();
-            if cur.len() >= max_words || chars > max_chars || w.start.saturating_sub(prev.end) > CHUNK_PAUSE_MS {
+            let chars: f64 = cur.iter().map(|x| width(x) + 1.0).sum::<f64>() + width(w);
+            if cur.len() >= max_words || chars > max_chars as f64 || w.start.saturating_sub(prev.end) > CHUNK_PAUSE_MS {
                 chunks.push(std::mem::take(&mut cur));
             }
         }
@@ -461,7 +545,7 @@ mod tests {
         let words = [w(1000, 1200, "dela"), w(1300, 1500, "partida")];
         let mut fixed = words.clone();
         fixed[0].text = "de la".into();
-        let out = split_fixed(&fixed);
+        let out: Vec<Word> = split_fixed(&fixed).into_iter().map(|(w, _)| w).collect();
         let texts: Vec<&str> = out.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, ["de", "la", "partida"]);
         // "de la" shares 1000..1300 (up to the next word) by length.
@@ -498,11 +582,20 @@ mod tests {
             w(2150, 2300, "tres"),
         ];
         let refs: Vec<&Word> = words.iter().collect();
-        let texts: Vec<String> = chunk(&refs, 3, 18)
+        let plain = |w: &Word| w.text.chars().count() as f64;
+        let texts: Vec<String> = chunk(&refs, 3, 18, &plain)
             .iter()
             .map(|c| c.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "))
             .collect();
         assert_eq!(texts, ["hola,", "qué", "pasa un dos", "tres"]);
+        // A bigger key word takes more room: "mataste" at 140% doesn't fit
+        // with "me" and "otra" in 18 characters any more.
+        let words = [w(0, 200, "me"), w(200, 400, "mataste"), w(400, 600, "otra"), w(600, 800, "vez")];
+        let refs: Vec<&Word> = words.iter().collect();
+        let len = |c: &Vec<Vec<&Word>>| c.iter().map(|c| c.len()).collect::<Vec<_>>();
+        assert_eq!(len(&chunk(&refs, 3, 18, &plain)), [3, 1]);
+        let keyed = |w: &Word| w.text.chars().count() as f64 * if w.text == "mataste" { 1.4 } else { 1.0 };
+        assert_eq!(len(&chunk(&refs, 4, 16, &keyed)), [2, 2]);
     }
 
     #[test]
@@ -576,12 +669,60 @@ mod tests {
         let words = [w(0, 100, "okay"), w(100, 200, "let"), w(200, 300, "me"), w(300, 400, "show"), w(400, 500, "something")];
         // One chunk regardless of max_chars, to force the wrap.
         let ch: Vec<&Word> = words.iter().collect();
-        let out = boxed(&ch, 4, 0, 500, &style);
+        let out = boxed(&ch, 4, 0, 500, &style, &|_| false);
         assert!(out.contains("\\N"), "{out}");
         let y: f64 = out.split("\\pos(").nth(1).unwrap().split([',', ')']).nth(1).unwrap().parse().unwrap();
         // The last word is on the second line, its box one line above the bottom.
         let bottom = 1920.0 - (style.position * 1920.0).round();
         assert!((y - (bottom - 120.0 + BOX_INSET_Y * 120.0)).abs() < 1.0, "{y}");
+    }
+
+    #[test]
+    fn key_words_keep_their_color_and_size() {
+        let words = [w(0, 300, "no"), w(300, 600, "puede"), w(600, 900, "ser")];
+        let keys = BTreeSet::from([300, 600]);
+        let style = CaptionStyle { key_words: true, ..CaptionStyle::default() };
+        let ev: Vec<String> = events(&build_keyed(&words, 0, 2000, &style, &keys)).into_iter().map(String::from).collect();
+        // While "no" is spoken: PUEDE and SER in the key color (#ff3b3b), 115%.
+        assert_eq!(
+            ev[0],
+            "Dialogue: 0,0:00:00.00,0:00:00.30,Caption,,0,0,0,,{\\c&H00D7FF&}NO{\\c&HFFFFFF&} \
+{\\c&H3B3BFF&\\fscx115\\fscy115}PUEDE{\\c&HFFFFFF&\\fscx100\\fscy100} \
+{\\c&H3B3BFF&\\fscx115\\fscy115}SER{\\c&HFFFFFF&\\fscx100\\fscy100}"
+        );
+        // A key word being spoken takes the highlight color, keeping its size.
+        assert!(ev[1].contains("{\\c&H00D7FF&\\fscx115\\fscy115}PUEDE{"), "{}", ev[1]);
+        // Off in the style: no key words, whatever is marked.
+        let off = build_keyed(&words, 0, 2000, &CaptionStyle::default(), &keys);
+        assert!(!off.contains("&H3B3BFF&") && !off.contains("fscx115"), "{off}");
+        // Pop grows a key word from its own size.
+        let pop = CaptionStyle { highlight_mode: "pop".into(), ..style.clone() };
+        assert!(build_keyed(&words, 0, 2000, &pop, &keys).contains("\\fscx135\\fscy135\\t(0,120,\\fscx115\\fscy115)"));
+    }
+
+    #[test]
+    fn a_key_word_fixed_into_several_stays_key() {
+        let mut words = [w(0, 300, "nopuede"), w(400, 600, "ser")];
+        words[0].text = "no puede".into();
+        let style = CaptionStyle { key_words: true, max_words: 5, ..CaptionStyle::default() };
+        let ass = build_keyed(&words, 0, 2000, &style, &BTreeSet::from([0]));
+        assert!(ass.contains("{\\c&H3B3BFF&\\fscx115\\fscy115}PUEDE{"), "{ass}");
+    }
+
+    #[test]
+    fn key_words_get_room_and_a_bigger_box() {
+        let style = CaptionStyle { highlight_mode: "box".into(), key_words: true, max_words: 5, ..CaptionStyle::default() }.sanitized();
+        let words = [w(0, 300, "gg"), w(300, 600, "gg")];
+        let ch: Vec<&Word> = words.iter().collect();
+        let width = |out: &str| -> f64 {
+            // The box's drawing: "m x0 y0 ... " — its widest x.
+            let draw = out.lines().next().unwrap().split("\\p1}").nth(1).unwrap();
+            draw.split_whitespace().filter_map(|t| t.parse::<f64>().ok()).step_by(2).fold(0.0, f64::max)
+        };
+        let plain = boxed(&ch, 1, 0, 300, &style, &|_| false);
+        let keyed = boxed(&ch, 1, 0, 300, &style, &|x: &Word| x.start == 300);
+        assert!(width(&keyed) > width(&plain) * 1.05, "{plain}\n{keyed}");
+        assert!(keyed.contains("\\fscx115\\fscy115}GG{"), "{keyed}");
     }
 
     #[test]
@@ -613,4 +754,18 @@ mod tests {
         let boxed = CaptionStyle { highlight_mode: "box".into(), ..style };
         assert!(!build(&words, 0, 2000, &boxed).contains("\\fscx0"));
     }
+}
+
+/// Writes a sample with key words to `ASS_OUT`, to look at in a frame:
+/// `ASS_OUT=/tmp/c.ass MODE=box cargo test sample_key_words -- --ignored`.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn sample_key_words() {
+    let w = |start: u64, text: &str| Word { start, end: start + 300, text: text.into() };
+    let words = [w(0, "no"), w(300, "puede"), w(600, "ser,"), w(1000, "me"), w(1300, "mató"), w(1600, "otra"), w(1900, "vez")];
+    let mode = std::env::var("MODE").unwrap_or("color".into());
+    let style = CaptionStyle { key_words: true, highlight_mode: mode, max_words: 4, ..CaptionStyle::default() }.sanitized();
+    let ass = build_keyed(&words, 0, 3000, &style, &BTreeSet::from([300, 600, 1300]));
+    std::fs::write(std::env::var("ASS_OUT").unwrap(), ass).unwrap();
 }

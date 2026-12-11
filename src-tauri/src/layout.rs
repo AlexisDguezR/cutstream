@@ -218,7 +218,8 @@ pub fn prepare(l: &Layout, work: &Path) -> Result<Vec<PathBuf>, String> {
 
 /// The ffmpeg filter graph for a layout, ending in captions as `[v]`.
 /// Input 0 is the video; floating layouts also need `prepare`'s images as
-/// inputs 1 and 2.
+/// inputs 1 and 2. The render uses `filter_tracked`; this is for tests.
+#[cfg(test)]
 pub fn filter(l: &Layout) -> String {
     filter_tracked(l, None)
 }

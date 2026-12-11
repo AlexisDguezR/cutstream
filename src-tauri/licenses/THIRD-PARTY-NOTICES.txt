@@ -67,7 +67,8 @@ in GGUF format by Unsloth
 Google Fonts
   Each font under the SIL Open Font License 1.1, the Apache License 2.0 or
   the Ubuntu Font License, as stated on its page at
-  https://fonts.google.com. Fonts are downloaded only when picked.
+  https://fonts.google.com. Fonts are downloaded only when picked; Noto
+  Emoji (SIL Open Font License 1.1) when a clip has emoji.
 
 
 Inside the app

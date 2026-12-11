@@ -794,6 +794,7 @@ fn remove_temp_files(dir: &Path, job: &Job) {
             || name == scoring::LOUDNESS_FILE
             || name == transcribe::EDITS_FILE
             || name == crate::translate::FILE
+            || name == crate::keywords::FILE
             || name == crate::posts::FILE
             || job.audio_path.as_deref().is_some_and(|a| Path::new(a) == path)
     };
