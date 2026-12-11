@@ -498,6 +498,8 @@ export const events = {
     listen<JobProgress>("job-progress", (e) => cb(e.payload)),
   onFollowProgress: (cb: (p: { jobId: string; percent: number }) => void): Promise<UnlistenFn> =>
     listen<{ jobId: string; percent: number }>("follow-progress", (e) => cb(e.payload)),
+  onTrackProgress: (cb: (p: { jobId: string; percent: number; atMs: number; x: number }) => void): Promise<UnlistenFn> =>
+    listen<{ jobId: string; percent: number; atMs: number; x: number }>("track-progress", (e) => cb(e.payload)),
   onKeyWordsProgress: (cb: (p: { jobId: string; detail: string }) => void): Promise<UnlistenFn> =>
     listen<{ jobId: string; detail: string }>("keywords-progress", (e) => cb(e.payload)),
   onPostsProgress: (cb: (p: { jobId: string; detail: string }) => void): Promise<UnlistenFn> =>

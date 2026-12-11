@@ -897,6 +897,7 @@ function ClipDetail(p: DetailProps) {
   const [trackBox, setTrackBox] = useState<CamRect>({ x: 0.43, y: 0.4, w: 0.14, h: 0.2 });
   const [trackTime, setTrackTime] = useState(0);
   const [trackFrame, setTrackFrame] = useState<string | null>(null);
+  const [trackingBusy, setTrackingBusy] = useState(false);
   useEffect(() => {
     if (!trackingOpen) return;
     let alive = true;
@@ -945,10 +946,10 @@ function ClipDetail(p: DetailProps) {
       alive = false;
     };
   }, [preview916, captionStyle]);
-  const [trackingBusy, setTrackingBusy] = useState(false);
   // Which button is working: drawing-box tracking or following the face.
   const [followingFace, setFollowingFace] = useState(false);
   const [followPercent, setFollowPercent] = useState(0);
+  const [trackProgress, setTrackProgress] = useState<{ percent: number; x: number } | null>(null);
   useEffect(() => {
     if (!followingFace) return;
     const off = events.onFollowProgress((e) => {
@@ -958,6 +959,20 @@ function ClipDetail(p: DetailProps) {
       off.then((f) => f());
     };
   }, [followingFace, job.id]);
+  useEffect(() => {
+    if (!trackingBusy || followingFace) {
+      setTrackProgress(null);
+      return;
+    }
+    const off = events.onTrackProgress((e) => {
+      if (e.jobId === job.id) {
+        setTrackProgress({ percent: e.percent, x: e.x });
+      }
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, [trackingBusy, followingFace, job.id]);
   const trackDrag = useRef<{ x0: number; y0: number } | null>(null);
   const layoutDialog = useDialog(editingLayout, () => setEditingLayout(false));
   const trackDialog = useDialog(trackingOpen && !!frame, () => !trackingBusy && setTrackingOpen(false));
@@ -1487,8 +1502,8 @@ function ClipDetail(p: DetailProps) {
                     {followingFace
                       ? text.review.followingFace(followPercent)
                       : text.locale.startsWith("es")
-                        ? "Siguiendo personaje…"
-                        : "Tracking subject…"}
+                        ? `Siguiendo personaje… ${trackProgress ? `${trackProgress.percent}%` : ""}`
+                        : `Tracking subject… ${trackProgress ? `${trackProgress.percent}%` : ""}`}
                   </span>
                 </div>
               )}

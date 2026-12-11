@@ -11,7 +11,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use tauri::AppHandle;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 
 use crate::layout::Rect;
 use crate::render;
@@ -26,7 +27,7 @@ const SEARCH_FRAC: f64 = 0.22;
 /// Minimum ZNCC correlation score to accept a match (below this, hold previous position).
 const MIN_SCORE: f32 = 0.32;
 /// Minimum ZNCC score to adapt the active template toward the matched patch.
-const ADAPT_SCORE: f32 = 0.62;
+const ADAPT_SCORE: f32 = 0.70;
 /// Tracked keyframes within this distance (ms) of a manual keyframe are dropped.
 const NEAR_MANUAL_MS: u64 = 1000;
 
@@ -40,6 +41,17 @@ pub struct Key {
     /// Set by the user: kept when the clip is tracked again.
     #[serde(default)]
     pub manual: bool,
+}
+
+pub const EVENT_PROGRESS: &str = "track-progress";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrackProgress {
+    job_id: String,
+    percent: u8,
+    at_ms: u64,
+    x: f64,
 }
 
 /// Track `target` (normalized `0..1` box on the frame at `ref_ms` from clip
@@ -61,7 +73,24 @@ pub fn track_clip(
     }
     let ref_idx = ((ref_ms as f64 / 1000.0) * SAMPLE_FPS).round() as usize;
     let ref_idx = ref_idx.min(frames.len() - 1);
-    let raw = track_frames(&frames, ref_idx, target);
+    let total = frames.len().max(1);
+    let mut done = 1usize;
+    let mut last_emit = Instant::now();
+    let raw = track_frames_with(&frames, ref_idx, target, |idx, x| {
+        done += 1;
+        if done == total || last_emit.elapsed() >= Duration::from_millis(160) {
+            last_emit = Instant::now();
+            let _ = app.emit(
+                EVENT_PROGRESS,
+                TrackProgress {
+                    job_id: id.to_string(),
+                    percent: ((done * 100) / total).min(100) as u8,
+                    at_ms: ((idx as f64 / SAMPLE_FPS) * 1000.0).round() as u64,
+                    x: x.clamp(0.0, 1.0),
+                },
+            );
+        }
+    });
     let smoothed = smooth_points(&raw);
     let simplified = simplify_keys(&smoothed, 40);
     Ok(match existing {
@@ -70,17 +99,21 @@ pub fn track_clip(
     })
 }
 
-/// Reduce redundant collinear keyframes (and cap at `max_pts`) so ffmpeg's
-/// crop expression stays well within `av_expr_parse` recursion limits.
+/// Uniformly downsample a smoothed path to at most `max_pts` evenly spaced
+/// keyframes (keeping start and end) so ffmpeg stays smooth and within
+/// `av_expr_parse` limits without introducing uneven RDP corners.
 fn simplify_keys(pts: &[Key], max_pts: usize) -> Vec<Key> {
-    let pairs: Vec<(u64, f64)> = pts.iter().map(|k| (k.at, k.x)).collect();
-    let mut tol = 0.015;
-    let mut out = crate::track::simplify(&pairs, tol);
-    while out.len() > max_pts && tol < 0.25 {
-        tol *= 1.5;
-        out = crate::track::simplify(&pairs, tol);
+    if pts.len() <= max_pts {
+        return pts.to_vec();
     }
-    out.into_iter().map(|(at, x)| Key { at, x, manual: false }).collect()
+    let last = pts.len() - 1;
+    let count = max_pts.max(2);
+    (0..count)
+        .map(|i| {
+            let idx = (i * last) / (count - 1);
+            pts[idx]
+        })
+        .collect()
 }
 
 struct Frame {
@@ -157,7 +190,17 @@ fn parse_ppms(mut data: &[u8]) -> Vec<Frame> {
 }
 
 /// Track `target` forward and backward from `ref_idx` across `frames`.
+#[cfg(test)]
 fn track_frames(frames: &[Frame], ref_idx: usize, target: Rect) -> Vec<Key> {
+    track_frames_with(frames, ref_idx, target, |_, _| {})
+}
+
+fn track_frames_with(
+    frames: &[Frame],
+    ref_idx: usize,
+    target: Rect,
+    mut on_step: impl FnMut(usize, f64),
+) -> Vec<Key> {
     let f0 = &frames[ref_idx];
     let tw = ((target.w * f0.w as f64).round() as usize).clamp(8, f0.w / 2);
     let th = ((target.h * f0.h as f64).round() as usize).clamp(8, f0.h / 2);
@@ -182,21 +225,27 @@ fn track_frames(frames: &[Frame], ref_idx: usize, target: Rect) -> Vec<Key> {
             cy = ny;
             missed = 0;
             if score >= ADAPT_SCORE {
-                let patch = extract_patch(&frames[i], nx, ny, tw, th);
-                let unflipped = if used_flip { flip_patch_x(&patch, tw, th) } else { patch };
-                blend_patch(&mut active_tmpl, &unflipped, 0.15);
-                active_flip = flip_patch_x(&active_tmpl, tw, th);
+                let orig_s = zncc_at(&frames[i], &template, nx, ny, tw, th, 2)
+                    .max(zncc_at(&frames[i], &flipped_template, nx, ny, tw, th, 2));
+                if orig_s >= 0.38 {
+                    let patch = extract_patch(&frames[i], nx, ny, tw, th);
+                    let unflipped = if used_flip { flip_patch_x(&patch, tw, th) } else { patch };
+                    blend_patch(&mut active_tmpl, &unflipped, 0.12);
+                    active_flip = flip_patch_x(&active_tmpl, tw, th);
+                }
             }
         } else {
             missed += 1;
         }
-        centers[i] = (cx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
+        let cx_norm = (cx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
+        centers[i] = cx_norm;
+        on_step(i, cx_norm);
     }
 
     // Backward
     let (mut cx, mut cy) = (tx, ty);
-    let mut active_tmpl = template;
-    let mut active_flip = flipped_template;
+    let mut active_tmpl = template.clone();
+    let mut active_flip = flipped_template.clone();
     let mut missed = 0usize;
     for i in (0..ref_idx).rev() {
         let radius_mul = if missed > 0 { 1.6 } else { 1.0 };
@@ -206,15 +255,21 @@ fn track_frames(frames: &[Frame], ref_idx: usize, target: Rect) -> Vec<Key> {
             cy = ny;
             missed = 0;
             if score >= ADAPT_SCORE {
-                let patch = extract_patch(&frames[i], nx, ny, tw, th);
-                let unflipped = if used_flip { flip_patch_x(&patch, tw, th) } else { patch };
-                blend_patch(&mut active_tmpl, &unflipped, 0.15);
-                active_flip = flip_patch_x(&active_tmpl, tw, th);
+                let orig_s = zncc_at(&frames[i], &template, nx, ny, tw, th, 2)
+                    .max(zncc_at(&frames[i], &flipped_template, nx, ny, tw, th, 2));
+                if orig_s >= 0.38 {
+                    let patch = extract_patch(&frames[i], nx, ny, tw, th);
+                    let unflipped = if used_flip { flip_patch_x(&patch, tw, th) } else { patch };
+                    blend_patch(&mut active_tmpl, &unflipped, 0.12);
+                    active_flip = flip_patch_x(&active_tmpl, tw, th);
+                }
             }
         } else {
             missed += 1;
         }
-        centers[i] = (cx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
+        let cx_norm = (cx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
+        centers[i] = cx_norm;
+        on_step(i, cx_norm);
     }
 
     centers
