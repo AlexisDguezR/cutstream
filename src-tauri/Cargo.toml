@@ -1,6 +1,6 @@
 [package]
 name = "cutstream"
-version = "1.0.3"
+version = "1.0.4"
 description = "Turn long streams into subtitled vertical clips"
 authors = []
 edition = "2024"
