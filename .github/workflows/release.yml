@@ -106,6 +106,62 @@ jobs:
             --generate-notes \
             --notes $'### Install\n- **macOS (`.dmg`)**: Drag **CutStream** into **Applications**. If macOS says *"CutStream is damaged and can\x27t be opened"*, run once in Terminal:\n  ```sh\n  xattr -cr /Applications/CutStream.app\n  ```\n- **Windows (`-setup.exe`)**: Run the installer (if SmartScreen appears, click **More info → Run anyway**).'
 
+  # Keep development ahead of the release: merge the release into it (its
+  # version commit and tag) and, unless development already holds a higher
+  # version, move it to the next patch. Dev builds then never see the release
+  # as an update, and the next release from development gets that version.
+  bump-development:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: development
+          fetch-depth: 0
+
+      - name: Merge the release into development and bump its version
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin tag "${TAG}" --no-tags
+          # Never resolve a conflict here: on one, skip the merge and only bump.
+          if ! git merge --no-edit "${TAG}" -m "Merge ${TAG} into development [skip ci]"; then
+            git merge --abort
+            echo "::warning::Merging ${TAG} into development conflicted; merge main into development by hand. Bumping the version only."
+          fi
+          node -e '
+            const fs = require("fs");
+            const released = process.env.TAG.replace(/^v/, "").split(".").map(Number);
+            const confPath = "src-tauri/tauri.conf.json";
+            const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+            const dev = conf.version.split(".").map(Number);
+            const ahead = dev[0] !== released[0] ? dev[0] > released[0] : dev[1] !== released[1] ? dev[1] > released[1] : dev[2] > released[2];
+            if (ahead) {
+              console.log(`development is already at ${conf.version}, ahead of ${process.env.TAG}`);
+              process.exit(0);
+            }
+            const version = [released[0], released[1], released[2] + 1].join(".");
+            conf.version = version;
+            fs.writeFileSync(confPath, JSON.stringify(conf, null, 2) + "\n");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = version;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            const cargoPath = "src-tauri/Cargo.toml";
+            fs.writeFileSync(cargoPath, fs.readFileSync(cargoPath, "utf8").replace(/^version = "[^"]+"/m, `version = "${version}"`));
+            const lockPath = "src-tauri/Cargo.lock";
+            fs.writeFileSync(lockPath, fs.readFileSync(lockPath, "utf8").replace(/(name = "cutstream"\nversion = )"[^"]+"/, `$1"${version}"`));
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/next-version", version);
+            console.log(`development moves to ${version}`);
+          '
+          NEXT="$(cat "${RUNNER_TEMP}/next-version" 2>/dev/null || true)"
+          if [ -n "${NEXT}" ]; then
+            git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+            git commit -m "Start ${NEXT} on development [skip ci]"
+          fi
+          git push origin HEAD:development
+
   build-windows:
     needs: version
     runs-on: windows-latest

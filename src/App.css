@@ -556,15 +556,8 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .welcome-skip { align-self: center; font-size: 12px; }
 .choice-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .choice { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px; text-align: left; white-space: normal; line-height: 1.4; font-size: 13px; border-radius: 10px; }
-/* Only the title shares a line with the radio; the text below runs full width. */
-.choice strong { font-size: 14px; padding-right: 26px; }
-/* A drawn radio in the corner: the card is a radio, so it says so. */
-.choice::after {
-  content: ""; position: absolute; top: 15px; right: 14px; width: 16px; height: 16px; border-radius: 50%;
-  border: 1.5px solid #3a3f4a; transition: border-color 120ms ease, background 120ms ease;
-}
+.choice strong { font-size: 14px; }
 .choice:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 5%, var(--panel-2)); }
-.choice:hover:not(:disabled)::after { border-color: var(--muted); }
 .choice:active:not(:disabled) { transform: scale(0.985); }
 .choice.active, .choice.active:hover:not(:disabled) {
   /* A 2px brand-gradient edge (padding drops 1px so nothing moves) and a neon glow. */
@@ -575,10 +568,6 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .choice.active:hover:not(:disabled) { box-shadow: var(--neon-glow-hot); }
 /* Secondary text on the magenta tint: lifted toward white so it keeps 4.5:1. */
 .choice.active .hint { color: color-mix(in srgb, color-mix(in srgb, var(--muted) 80%, var(--text)) 80%, var(--accent-2)); }
-.choice.active::after, .choice.active:hover:not(:disabled)::after {
-  top: 14px; right: 13px; border-color: transparent;
-  background: radial-gradient(circle, #fff 0 3px, transparent 3.5px), var(--brand-gradient);
-}
 @media (prefers-reduced-motion: reduce) { .choice:active:not(:disabled) { transform: none; } }
 .welcome-look { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: start; }
 .welcome-look-controls { display: flex; flex-direction: column; gap: 16px; }

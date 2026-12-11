@@ -157,7 +157,7 @@ A graphite-and-neon palette: three near-black neutrals, one magenta accent famil
 - **Soft Magenta** (accent-soft): accent text on dark (inline "go" links) and the in-range bars of the timeline's audio waveform.
 
 ### Secondary
-- **Brand Gradient** (brand-cyan → brand-indigo at 38% → brand-violet at 62% → brand-magenta, left to right): the "Stream" half of the wordmark, progress bars, and the 1–2px edge and radio dot of selected items. Cyan also tints the tracking box (cyan at 16% alpha).
+- **Brand Gradient** (brand-cyan → brand-indigo at 38% → brand-violet at 62% → brand-magenta, left to right): the "Stream" half of the wordmark, progress bars, and the 1–2px edge of selected items. Cyan also tints the tracking box (cyan at 16% alpha).
 - **Neon Fill** (`--neon-fill`: indigo → violet at 45% → Deep Magenta, 100°): the primary button. It skips cyan and ends on Deep Magenta so white text keeps ≥4.66:1 at every point.
 - **Neon Glow** (`--neon-glow`, `--neon-glow-hot` on hover): violet at 30–45% with a faint cyan halo, under the primary button and selected items only.
 
@@ -245,7 +245,7 @@ The intended feel is inviting, exciting and dynamic, with color used like an acc
 
 ### Segmented control and choice cards
 - **Segmented:** a Raised Graphite track (3px padding, 8px radius) with borderless options; the active one fills with Seam and Off-White text.
-- **Choice card:** a tall radio button (14px padding, 10px radius) with a 14px title (kept clear of the circle; the text below runs full width), Off-White description, Fog note and a drawn 16px radio circle in the top-right corner. Hover tints the card 5% magenta and brightens the circle; press scales to 98.5%. Active gets a 2px brand-gradient edge (padding drops to 13px so nothing shifts), a 14% magenta tint, the neon glow (hot on hover), text tinted toward Soft Magenta (notes lifted to stay ≥4.5:1), and the circle filled with the brand gradient around a white center. Used for picking modes (free, local AI, cloud) and hardware options.
+- **Choice card:** a tall radio button (14px padding, 10px radius) with a 14px title, Off-White description and Fog note, and no drawn radio circle (the edge and glow say which one is picked). Hover tints the card 5% magenta; press scales to 98.5%. Active gets a 2px brand-gradient edge (padding drops to 13px so nothing shifts), a 14% magenta tint, the neon glow (hot on hover) and text tinted toward Soft Magenta (notes lifted to stay ≥4.5:1). Used for picking modes (free, local AI, cloud) and hardware options.
 
 ### Chips and pills
 - **Chip:** 11px, 3px/8px, pill radius, Raised Graphite with Seam border and Fog text. The AI variant is magenta-tinted (18% fill, 50% border) with Off-White text.
