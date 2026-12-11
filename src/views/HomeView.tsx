@@ -9,6 +9,8 @@ import { fileManagerName } from "../lib/platform";
 import LatestStreams from "./LatestStreams";
 import { t, useT } from "../i18n";
 
+const thumbSrc = (t: string) => (/^https?:\/\//i.test(t) ? t : convertFileSrc(t));
+
 interface Props {
   settings: Settings;
   jobs: Job[];
@@ -109,7 +111,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
             {running.map((j) => (
               <li key={j.id}>
                 <button className="running-row" onClick={() => onOpenJob(j)}>
-                  {j.thumbnail ? <img src={j.thumbnail} alt="" className="running-thumb" /> : <span className="running-thumb" />}
+                  {j.thumbnail ? <img src={thumbSrc(j.thumbnail)} alt="" className="running-thumb" /> : <span className="running-thumb" />}
                   <span className="running-info">
                     <span className="running-title">{j.title ?? text.common.untitled}</span>
                     <span className="hint">
@@ -216,7 +218,7 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
             {filtered.slice(0, 9).map((p) => (
               <button key={p.job.id} className="project-card" onClick={() => onOpenJob(p.job)}>
                 {p.job.thumbnail ? (
-                  <img src={p.job.thumbnail} alt="" className="project-thumb" loading="lazy" />
+                  <img src={thumbSrc(p.job.thumbnail)} alt="" className="project-thumb" loading="lazy" />
                 ) : (
                   <span className="project-thumb empty" />
                 )}

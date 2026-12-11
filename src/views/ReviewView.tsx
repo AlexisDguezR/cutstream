@@ -744,6 +744,7 @@ function ClipPreview916({
   // Active caption chunk at `clip.start + position`.
   let capWords: string[] = [];
   let capActive = -1;
+  let capChunk = 0;
   if (clip.showCaptions !== false && captionStyle && words.length > 0) {
     const absMs = clip.start + position;
     const maxW = Math.max(1, captionStyle.maxWords);
@@ -758,6 +759,7 @@ function ClipPreview916({
     }
     if (idx < 0) idx = 0;
     const chunkStart = Math.floor(idx / maxW) * maxW;
+    capChunk = chunkStart;
     const chunk = words.slice(chunkStart, chunkStart + maxW);
     capWords = chunk.map((w) => w.text);
     capActive = playing ? idx - chunkStart : 0;
@@ -835,7 +837,7 @@ function ClipPreview916({
       <div className="layout-preview" style={{ width: PV_W, height: PV_H }}>
         {content}
         {captionStyle && capWords.length > 0 && (
-          <CaptionPreview style={captionStyle} words={capWords} active={capActive} k={PV_K} />
+          <CaptionPreview key={`c:${capChunk}`} style={captionStyle} words={capWords} active={capActive} k={PV_K} />
         )}
         {layout?.cta.enabled && layout.cta.mode === "bar" && (
           <CtaOverlay cta={layout.cta} language={language} k={PV_K} />
@@ -892,6 +894,7 @@ function ClipDetail(p: DetailProps) {
   };
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
   const [exportingCover, setExportingCover] = useState(false);
+  const [retranscribing, setRetranscribing] = useState(false);
   // The job's layout, for the crop strip of clips without their own.
   const [jobLayout, setJobLayout] = useState<Layout | null>(null);
   useEffect(() => {
@@ -1223,11 +1226,43 @@ function ClipDetail(p: DetailProps) {
           onError={p.onError}
           plain={<p className="clip-text">{words.length === 0 ? "…" : clipText}</p>}
           actions={
-            words.length > 0 && (
-              <button className="small-btn" onClick={() => setDraft(clipText)} title={rv.editTextTitle}>
-                {rv.editText}
+            <>
+              {words.length > 0 && (
+                <button className="small-btn" onClick={() => setDraft(clipText)} title={rv.editTextTitle}>
+                  {rv.editText}
+                </button>
+              )}
+              <button
+                className="small-btn"
+                disabled={retranscribing}
+                title={
+                  text.locale.startsWith("es")
+                    ? "Vuelve a transcribir solo el audio de este clip para mejorar tiempos o palabras"
+                    : "Re-transcribe just this clip's audio slice for tighter word timing"
+                }
+                onClick={async () => {
+                  setRetranscribing(true);
+                  try {
+                    const next = await api.retranscribeClip(job.id, clip.start, clip.end);
+                    p.onTranscript(next);
+                    p.onEdit({ renderedKey: null });
+                    toast.ok(text.locale.startsWith("es") ? "Clip re-transcrito" : "Clip re-transcribed");
+                  } catch (e) {
+                    p.onError(String(e));
+                  } finally {
+                    setRetranscribing(false);
+                  }
+                }}
+              >
+                {retranscribing
+                  ? text.locale.startsWith("es")
+                    ? "Transcribiendo…"
+                    : "Transcribing…"
+                  : text.locale.startsWith("es")
+                    ? "Re-transcribir"
+                    : "Re-transcribe"}
               </button>
-            )
+            </>
           }
         />
       ) : (

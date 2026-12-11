@@ -221,6 +221,141 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     Ok(())
 }
 
+/// Re-transcribe just `start_ms..end_ms` of a job's audio and replace the words in that range.
+pub fn retranscribe_range(app: &AppHandle, job_id: &str, start_ms: u64, end_ms: u64) -> Result<Transcript, String> {
+    if end_ms <= start_ms {
+        return Err(tr!("Invalid clip range.", "Rango de clip no válido."));
+    }
+    let job = jobs::load(app, job_id)?;
+    let input = job
+        .audio_path
+        .as_deref()
+        .or(job.video_path.as_deref())
+        .filter(|p| Path::new(p).is_file())
+        .ok_or_else(|| tr!("The source audio/video file is missing.", "Falta el archivo de audio o video de origen."))?
+        .to_string();
+    let dir = jobs::job_dir(app, job_id)?;
+    let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg").to_string())?;
+    let whisper = tools::find_binary("whisper-cli").ok_or_else(|| tools::missing("whisper-cli").to_string())?;
+
+    let settings = settings::load(app).unwrap_or_default();
+    let model_name = crate::system::effective(&settings).whisper_model;
+    let task = Task::default();
+    let step_msg = |e: StepError| match e {
+        StepError::Failed(m) => m,
+        StepError::Cancelled => "cancelled".into(),
+    };
+    let model = models::whisper(app, &task, job_id, &model_name).map_err(step_msg)?;
+    let vad = models::vad(app, &task, job_id).map_err(step_msg)?;
+    let whisper = match models::whisper_cuda(app, &task, job_id) {
+        Ok(Some(cuda)) => cuda,
+        _ => whisper,
+    };
+
+    let pad_start = start_ms.saturating_sub(500);
+    let pad_end = end_ms + 500;
+    let pad_dur_ms = pad_end - pad_start;
+    let ss = format!("{:.3}", pad_start as f64 / 1000.0);
+    let dur = format!("{:.3}", pad_dur_ms as f64 / 1000.0);
+
+    let slice_wav = dir.join("clip_slice.wav");
+    let slice_base = dir.join("clip_slice");
+    let slice_json = slice_base.with_extension("json");
+    let _ = fs::remove_file(&slice_wav);
+    let _ = fs::remove_file(&slice_json);
+
+    let ff_out = tools::command(&ffmpeg)
+        .args(["-nostdin", "-y", "-v", "error", "-ss", &ss, "-t", &dur, "-i"])
+        .arg(&input)
+        .args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
+        .arg(&slice_wav)
+        .output()
+        .map_err(|e| tr!("Could not extract clip audio: {e}", "No se pudo extraer el audio del clip: {e}"))?;
+    if !ff_out.status.success() {
+        return Err(tr!(
+            "Could not extract clip audio: {}",
+            "No se pudo extraer el audio del clip: {}",
+            String::from_utf8_lossy(&ff_out.stderr).trim()
+        ));
+    }
+
+    let threads = tools::heavy_threads();
+    let lang = job.language.as_deref().filter(|l| !l.trim().is_empty()).unwrap_or("auto");
+    let mut cmd = tools::heavy_command(&whisper);
+    cmd.arg("-m").arg(&model)
+        .arg("-f").arg(&slice_wav)
+        .args(["-l", lang])
+        .arg("--vad").arg("-vm").arg(&vad)
+        .args(["-vt", "0.2", "-ml", "1", "-sow", "-nfa", "-dtw", &dtw_preset(&model_name), "-ojf", "-pp"])
+        .args(["-t", &threads.to_string()])
+        .arg("-of").arg(&slice_base);
+    if let Some(prompt) = vocabulary_prompt(&settings.vocabulary) {
+        cmd.arg("--prompt").arg(prompt);
+    }
+
+    let mut chunks: Vec<SpeechChunk> = Vec::new();
+    let mut last_error = None;
+    tasks::run(&task, cmd, "whisper.cpp", |line| {
+        if let Some(c) = parse_speech_chunk(line) {
+            chunks.push(c);
+        } else if line.to_ascii_lowercase().contains("error") {
+            last_error = Some(line.to_string());
+        }
+    })
+    .map_err(|e| step_msg(e.with_detail(last_error.map(|l| tr!("whisper.cpp failed: {l}", "whisper.cpp falló: {l}")))))?;
+
+    let raw = fs::read(&slice_json)
+        .map_err(|e| tr!("whisper.cpp wrote no output: {e}", "whisper.cpp no generó resultados: {e}"))?;
+    let raw: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&raw))
+        .map_err(|e| tr!("Could not read whisper.cpp output: {e}", "No se pudo leer el resultado de whisper.cpp: {e}"))?;
+    let slice_t = parse_whisper_json(&raw, pad_dur_ms, &chunks);
+    let _ = fs::remove_file(&slice_wav);
+    let _ = fs::remove_file(&slice_json);
+
+    let new_words: Vec<Word> = slice_t
+        .words
+        .into_iter()
+        .map(|mut w| {
+            w.start += pad_start;
+            w.end += pad_start;
+            w
+        })
+        .filter(|w| w.start >= start_ms && w.start < end_ms)
+        .collect();
+
+    let t_path = dir.join(TRANSCRIPT_FILE);
+    let t_text = fs::read_to_string(&t_path)
+        .map_err(|e| tr!("No transcript yet: {e}", "Todavía no hay transcripción: {e}"))?;
+    let mut transcript: Transcript = serde_json::from_str(&t_text)
+        .map_err(|e| tr!("transcript.json is invalid: {e}", "transcript.json no es válido: {e}"))?;
+    transcript.words = splice_range(transcript.words, start_ms, end_ms, new_words);
+
+    let tmp = dir.join(format!("{TRANSCRIPT_FILE}.tmp"));
+    fs::write(&tmp, serde_json::to_string(&transcript).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &t_path).map_err(|e| e.to_string())?;
+
+    // Drop stale manual word edits inside the re-transcribed range.
+    let mut edits = load_edits(app, job_id);
+    let before = edits.len();
+    edits.retain(|e| e.start < start_ms || e.start >= end_ms);
+    if edits.len() != before {
+        let etmp = dir.join(format!("{EDITS_FILE}.tmp"));
+        if let Ok(s) = serde_json::to_string_pretty(&edits) {
+            let _ = fs::write(&etmp, s).and_then(|_| fs::rename(&etmp, dir.join(EDITS_FILE)));
+        }
+    }
+
+    load(app, job_id)
+}
+
+/// Replace all words in `start_ms..end_ms` with `replacement` and keep sorted order.
+fn splice_range(mut words: Vec<Word>, start_ms: u64, end_ms: u64, replacement: Vec<Word>) -> Vec<Word> {
+    words.retain(|w| w.start < start_ms || w.start >= end_ms);
+    words.extend(replacement);
+    words.sort_by_key(|w| w.start);
+    words
+}
+
 /// The saved transcript with the user's word fixes applied.
 pub fn load(app: &AppHandle, job_id: &str) -> Result<Transcript, String> {
     let path = jobs::job_dir(app, job_id)?.join(TRANSCRIPT_FILE);
@@ -725,5 +860,21 @@ mod tests {
         apply_edits(&mut words, &edits);
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, ["panda", "hola"]);
+    }
+
+    #[test]
+    fn splices_retranscribed_range() {
+        let orig = vec![
+            Word { start: 100, end: 200, text: "before".into() },
+            Word { start: 1000, end: 1500, text: "old".into() },
+            Word { start: 3000, end: 3200, text: "after".into() },
+        ];
+        let rep = vec![
+            Word { start: 1050, end: 1200, text: "new".into() },
+            Word { start: 1220, end: 1450, text: "words".into() },
+        ];
+        let out = splice_range(orig, 1000, 2000, rep);
+        let texts: Vec<&str> = out.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, vec!["before", "new", "words", "after"]);
     }
 }

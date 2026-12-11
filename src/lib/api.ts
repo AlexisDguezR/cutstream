@@ -602,6 +602,8 @@ export const api = {
   layoutFrame: (id: string, at: number) => invoke<string>("layout_frame", { id, at }),
   exportCover: (id: string, clipId: string, includeHook: boolean) =>
     invoke<string>("export_cover", { id, clipId, includeHook }),
+  retranscribeClip: (id: string, startMs: number, endMs: number) =>
+    invoke<Transcript>("retranscribe_clip", { id, startMs, endMs }),
   findFacecam: (id: string, times: number[]) => invoke<FoundFacecam>("find_facecam", { id, times }),
 };
 

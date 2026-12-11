@@ -54,7 +54,8 @@ export default function PostText({ jobId, clipId, keptIds, aiName, sectionProps 
     } catch (e) {
       // Earlier 6-clip batches may have been saved before cancel/failure.
       api.getPosts(jobId).then((p) => setPosts(p.clips)).catch(() => {});
-      toast.error(String(e));
+      // Cancel isn't a failure: no error toast for it.
+      if (String(e) !== text.job.cancelled) toast.error(String(e));
     } finally {
       setWriting(false);
     }
@@ -87,7 +88,7 @@ export default function PostText({ jobId, clipId, keptIds, aiName, sectionProps 
     <details className="clip-section post-text" {...sectionProps}>
       <summary>
         <span>{rv.postText}</span>
-        <span className="hint post-summary">{writing ? progress || rv.postWriting : post?.title || rv.postNone}</span>
+        <span className="hint post-summary">{writing ? rv.postWriting : post?.title || rv.postNone}</span>
       </summary>
       <div className="row spread">
         <span className="hint">{aiName ? rv.postHintCloud(aiName) : rv.postHintLocal}</span>

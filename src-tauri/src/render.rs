@@ -248,15 +248,23 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             } else if let Some(bg) = page_image {
                 cmd.args(["-loop", "1", "-i"]).arg(bg);
             }
+            let af = if outro_probe.is_some() { None } else { audio_filter(duration_ms, hold_ms, normalize_audio) };
+            // Tightened audio comes out of the filter graph, and ffmpeg won't
+            // take `-af` on a graph's output: its filters go in the graph.
+            let graph = match (&af, tightened) {
+                (Some(af), true) => format!("{graph};[_ta]{af}[_taf]"),
+                _ => graph.clone(),
+            };
             cmd.args(["-t", &secs(total_ms)])
                 .args(["-filter_complex", &graph]);
             if outro_probe.is_some() {
                 cmd.args(["-map", "[v]", "-map", "[a]"]);
+            } else if tightened {
+                cmd.args(["-map", "[v]", "-map", if af.is_some() { "[_taf]" } else { "[_ta]" }]);
             } else {
-                let amap = if tightened { "[_ta]" } else { "0:a?" };
-                cmd.args(["-map", "[v]", "-map", amap]);
-                if let Some(af) = audio_filter(duration_ms, hold_ms, normalize_audio) {
-                    cmd.args(["-af", &af]);
+                cmd.args(["-map", "[v]", "-map", "0:a?"]);
+                if let Some(af) = &af {
+                    cmd.args(["-af", af]);
                 }
             }
             cmd

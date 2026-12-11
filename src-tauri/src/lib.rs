@@ -597,6 +597,14 @@ async fn export_cover(app: tauri::AppHandle, id: String, clip_id: String, includ
         .map_err(|e| e.to_string())?
 }
 
+/// Re-transcribe just `start_ms..end_ms` of a job and return the updated transcript.
+#[tauri::command]
+async fn retranscribe_clip(app: tauri::AppHandle, id: String, start_ms: u64, end_ms: u64) -> Result<transcribe::Transcript, String> {
+    tauri::async_runtime::spawn_blocking(move || transcribe::retranscribe_range(&app, &id, start_ms, end_ms))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Look for the facecam in the job's frames at `times` (ms), for the
 /// layout editor to propose.
 #[tauri::command]
@@ -746,6 +754,7 @@ pub fn run() {
             save_caption_style,
             layout_frame,
             export_cover,
+            retranscribe_clip,
             find_facecam,
             outdated_clips,
             edit_words,

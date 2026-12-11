@@ -1,7 +1,7 @@
 import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { api, CamRect, CaptionStyle, Clip, Cta, FoundCamera, Job, Layout, LayoutKind, Watermark, WatermarkPosition } from "../lib/api";
-import CaptionPreview, { chunkWords } from "./CaptionPreview";
+import CaptionPreview from "./CaptionPreview";
 import CaptionControls from "./CaptionControls";
 import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
 import { HookControls, HookOverlay } from "./HookEditor";
@@ -910,11 +910,15 @@ function Preview({
   const baseWords = caption.split(/\s+/).filter(Boolean);
   const fillWords = ["esto", "va", "a", "ser", "épico"];
   while (baseWords.length < 5) baseWords.push(fillWords[baseWords.length]);
-  const words = captionStyle ? chunkWords(baseWords.join(" "), captionStyle) : [];
+  const maxW = captionStyle ? Math.max(1, captionStyle.maxWords) : 1;
+  const wordPos = beat % baseWords.length;
+  const chunkStart = Math.floor(wordPos / maxW) * maxW;
+  const words = captionStyle ? baseWords.slice(chunkStart, chunkStart + maxW) : [];
+  const activeWord = wordPos - chunkStart;
   const overlays = (
     <>
       {captionStyle && words.length > 0 && (
-        <CaptionPreview style={captionStyle} words={words} active={beat % words.length} k={K} />
+        <CaptionPreview key={maxW === 1 ? `w1:${beat}` : `c:${chunkStart}`} style={captionStyle} words={words} active={activeWord} k={K} />
       )}
       {layout.cta.enabled && layout.cta.mode === "page" && (
         /\.(mp4|mov|mkv|webm|m4v)$/i.test(layout.cta.pageImage ?? "") ? (

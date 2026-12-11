@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { api, events, Job, JobProgress, Stage, Transcript, Word } from "../lib/api";
@@ -273,7 +274,13 @@ export default function JobView({ initial, debugMode = false, onNew, onDeleted }
   return (
     <div className={`page ${job.status === "review" ? "wide" : ""}`}>
       <header className="job-header">
-        {job.thumbnail && <img className="thumb" src={job.thumbnail} alt="" />}
+        {job.thumbnail && (
+          <img
+            className="thumb"
+            src={/^https?:\/\//i.test(job.thumbnail) ? job.thumbnail : convertFileSrc(job.thumbnail)}
+            alt=""
+          />
+        )}
         <div className="job-heading">
           <h1 className="clamp2" title={job.title ?? undefined}>
             {job.title ?? jt.newJob}

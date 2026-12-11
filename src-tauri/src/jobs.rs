@@ -457,12 +457,52 @@ fn relocate(job: &mut Job, job_json: &Path) -> bool {
     changed
 }
 
+/// Extract a JPEG thumbnail for an imported local video file if none exists yet.
+fn ensure_file_thumbnail(app: &AppHandle, job: &mut Job) -> bool {
+    if job.thumbnail.is_some() || !matches!(job.source, Source::File { .. }) {
+        return false;
+    }
+    let Some(video) = job.video_path.as_deref().map(Path::new).filter(|p| p.is_file()) else {
+        return false;
+    };
+    let Ok(dir) = job_dir(app, &job.id) else {
+        return false;
+    };
+    let thumb = dir.join("thumbnail.jpg");
+    if !thumb.is_file() {
+        let Some(ffmpeg) = crate::tools::find_binary("ffmpeg") else {
+            return false;
+        };
+        for ss in ["5", "0"] {
+            let _ = crate::tools::command(&ffmpeg)
+                .args(["-nostdin", "-y", "-v", "error", "-ss", ss, "-i"])
+                .arg(video)
+                .args(["-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3"])
+                .arg(&thumb)
+                .output();
+            if thumb.is_file() {
+                break;
+            }
+        }
+    }
+    if thumb.is_file() {
+        job.thumbnail = Some(thumb.to_string_lossy().into_owned());
+        true
+    } else {
+        false
+    }
+}
+
 pub fn load(app: &AppHandle, id: &str) -> Result<Job, String> {
     let path = job_dir(app, id)?.join("job.json");
     let text = fs::read_to_string(&path).map_err(|e| format!("job {id} not found: {e}"))?;
     let mut job: Job =
         serde_json::from_str(&text).map_err(|e| format!("job.json is invalid: {e}"))?;
-    if relocate(&mut job, &path) {
+    let mut dirty = relocate(&mut job, &path);
+    if ensure_file_thumbnail(app, &mut job) {
+        dirty = true;
+    }
+    if dirty {
         save(app, &job)?;
     }
     // Work can't survive an app restart.
@@ -535,6 +575,7 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
             job.title = p.file_stem().map(|s| s.to_string_lossy().into_owned());
             job.video_path = Some(path);
             job.status = JobStatus::Transcribing;
+            ensure_file_thumbnail(app, &mut job);
         }
         Source::Url { url } => {
             let url = url.trim();
