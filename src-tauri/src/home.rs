@@ -77,7 +77,7 @@ fn collect(app: &AppHandle, with_outdated: bool) -> Result<(Vec<Project>, Vec<Re
         let posts = if with_outdated { crate::posts::load(app, &job.id) } else { Default::default() };
         let mut rendered = 0;
         for c in &list {
-            let Some(output) = c.output.as_deref().filter(|_| c.rendered_key.is_some()) else { continue };
+            let Some(output) = c.output.as_deref() else { continue };
             let Ok(meta) = Path::new(output).metadata() else { continue };
             rendered += 1;
             // Let the home screen play it (outputs live outside the app folder).

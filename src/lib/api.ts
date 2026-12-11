@@ -253,6 +253,10 @@ export interface Layout {
   cam: CamRect;
   /** Stacked: share of the height for the facecam. */
   camHeight: number;
+  /** Horizontal crop center for gameplay (0 = left, 0.5 = center, 1 = right). */
+  gameX?: number;
+  /** Optional custom gameplay crop rectangle (takes precedence over gameX). */
+  game?: CamRect | null;
   /** Floating: facecam width as a share of the clip's width. */
   camSize: number;
   /** Floating: center of the facecam, in fractions of the clip. */
@@ -429,6 +433,7 @@ export interface Clip {
   showCaptions?: boolean | null;
   tightenPauses?: boolean;
   coverMs?: number | null;
+  hookText?: string | null;
 }
 
 export interface TrackKey {

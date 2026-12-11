@@ -497,6 +497,7 @@ mod tests {
             show_captions: None,
             tighten_pauses: false,
             cover_ms: None,
+            hook_text: None,
         }
     }
 

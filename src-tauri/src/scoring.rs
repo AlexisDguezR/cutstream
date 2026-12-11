@@ -67,6 +67,9 @@ pub struct Clip {
     /// Relative offset within the clip (ms) for its cover/thumbnail frame (`None` = first frame).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_ms: Option<u64>,
+    /// Optional custom hook text for this clip (`None` = use `title`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_text: Option<String>,
 }
 
 /// Measure loudness, score the transcript and save suggested clips.
@@ -314,6 +317,7 @@ pub fn pick(
             show_captions: None,
             tighten_pauses: false,
             cover_ms: None,
+            hook_text: None,
         });
     }
     clips

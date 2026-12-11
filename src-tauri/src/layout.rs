@@ -59,6 +59,11 @@ pub struct Layout {
     pub cam: Rect,
     /// Stacked: share of the height that goes to the facecam.
     pub cam_height: f64,
+    /// Horizontal crop center for gameplay (`0.0` = left, `0.5` = center, `1.0` = right).
+    pub game_x: f64,
+    /// Optional custom gameplay crop rectangle (takes precedence over `game_x`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<Rect>,
     /// Floating: facecam width as a share of the clip's width.
     pub cam_size: f64,
     /// Floating: center of the facecam, in fractions of the clip.
@@ -90,6 +95,8 @@ impl Default for Layout {
             kind: "blur".into(),
             cam: Rect::default(),
             cam_height: 0.4,
+            game_x: 0.5,
+            game: None,
             cam_size: 0.42,
             cam_x: 0.5,
             cam_y: 0.17,
@@ -128,6 +135,14 @@ impl Layout {
         c.x = c.x.clamp(0.0, 1.0 - c.w);
         c.y = c.y.clamp(0.0, 1.0 - c.h);
         self.cam_height = self.cam_height.clamp(0.2, 0.6);
+        self.game_x = self.game_x.clamp(0.0, 1.0);
+        self.game = self.game.map(|mut g| {
+            g.w = g.w.clamp(0.04, 1.0);
+            g.h = g.h.clamp(0.04, 1.0);
+            g.x = g.x.clamp(0.0, 1.0 - g.w);
+            g.y = g.y.clamp(0.0, 1.0 - g.h);
+            g
+        });
         self.cam_size = self.cam_size.clamp(0.15, 0.8);
         self.cam_x = self.cam_x.clamp(0.0, 1.0);
         self.cam_y = self.cam_y.clamp(0.0, 1.0);
@@ -247,6 +262,14 @@ pub fn filter_tracked(l: &Layout, track: Option<&[crate::tracker::Key]>) -> Stri
         Some(pts) if !pts.is_empty() => format!(
             "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:{}:(ih-oh)/2,setsar=1",
             crate::tracker::crop_x_expr(pts)
+        ),
+        _ if l.game.is_some() => {
+            let g = l.game.unwrap();
+            format!("crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4},{}", g.w, g.h, g.x, g.y, fill(w, h))
+        }
+        _ if (l.game_x - 0.5).abs() > 0.001 => format!(
+            "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{:.4}:(ih-oh)/2,setsar=1",
+            l.game_x.clamp(0.0, 1.0)
         ),
         _ => fill(w, h),
     };

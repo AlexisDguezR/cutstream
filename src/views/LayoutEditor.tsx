@@ -12,7 +12,7 @@ import SafeAreaOverlay from "../components/SafeAreaOverlay";
 /** What the layout belongs to: one job, one clip override, or a channel's default. */
 export type LookTarget =
   | { kind: "job"; job: Job }
-  | { kind: "clip"; job: Job; clip: Clip; onSave: (layout: Layout) => void }
+  | { kind: "clip"; job: Job; clip: Clip; onSave: (layout: Layout) => void; onHookText?: (hookText: string | null) => void; onTrack?: () => void }
   /** `frameJob`: a job of the channel to take frames from, if there is one. */
   | { kind: "channel"; channel: string; frameJob: Job | null };
 
@@ -51,6 +51,23 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 /** Width/height the facecam is cropped to in the clip. */
 function camAspect(l: Layout) {
   return l.kind === "stacked" ? OUT_W / even(OUT_H * l.camHeight) : 1;
+}
+
+const usesGame = (l: Layout) =>
+  l.kind === "stacked" || l.kind === "center" || (isFloating(l.kind) && l.background === "center");
+const gameAspect = (l: Layout) =>
+  l.kind === "stacked" ? OUT_W / Math.max(2, OUT_H - even(OUT_H * l.camHeight)) : OUT_W / OUT_H;
+
+function defaultGameRect(l: Layout, nw: number, nh: number): CamRect {
+  const aspect = gameAspect(l);
+  const gx = l.gameX ?? 0.5;
+  let h = 1;
+  let w = (aspect * nh) / nw;
+  if (w > 1) {
+    w = 1;
+    h = (w * nw) / (aspect * nh);
+  }
+  return { x: clamp(gx * (1 - w), 0, 1 - w), y: clamp((1 - h) / 2, 0, 1 - h), w, h };
 }
 
 /** Reshape the facecam box to `aspect` (in pixels), keeping its center. */
@@ -108,7 +125,7 @@ function floatGeometry(l: Layout) {
 }
 
 /** Styles that show `rect` of the frame filling a box, like ffmpeg's scale + crop. */
-function cover(src: string, nw: number, nh: number, rect: CamRect, bw: number, bh: number): CSSProperties {
+function cover(src: string, nw: number, nh: number, rect: CamRect, bw: number, bh: number, panX = 0.5): CSSProperties {
   const rw = rect.w * nw;
   const rh = rect.h * nh;
   const s = Math.max(bw / rw, bh / rh);
@@ -117,7 +134,7 @@ function cover(src: string, nw: number, nh: number, rect: CamRect, bw: number, b
     height: bh,
     backgroundImage: `url("${src}")`,
     backgroundSize: `${nw * s}px ${nh * s}px`,
-    backgroundPosition: `${-(rect.x * nw * s) - (rw * s - bw) / 2}px ${-(rect.y * nh * s) - (rh * s - bh) / 2}px`,
+    backgroundPosition: `${-(rect.x * nw * s) - (rw * s - bw) * panX}px ${-(rect.y * nh * s) - (rh * s - bh) / 2}px`,
   };
 }
 
@@ -213,6 +230,11 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   // "Saving…" while changes wait to be saved, then "Saved" for a moment
   // (`saves` counts them, to restart its fade).
   const [saveState, setSaveState] = useState<{ state: "idle" | "saving" | "saved"; saves: number }>({ state: "idle", saves: 0 });
+
+  const [hookText, setHookText] = useState(target.kind === "clip" ? target.clip.hookText ?? "" : "");
+  useEffect(() => {
+    setHookText(target.kind === "clip" ? target.clip.hookText ?? "" : "");
+  }, [targetKey]);
 
   useEffect(() => {
     setLayout(null);
@@ -444,12 +466,15 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
               <p className="hint">{kind.hint}</p>
 
               {frame ? (
-                usesCam(layout.kind) ? (
+                usesCam(layout.kind) || usesGame(layout) ? (
                   <CamPicker
                     frame={frame}
-                    cam={layout.cam}
+                    cam={usesCam(layout.kind) ? layout.cam : null}
                     aspect={camAspect(layout)}
                     onChange={(cam) => change({ cam })}
+                    game={usesGame(layout) ? (layout.game ?? defaultGameRect(layout, frame.w, frame.h)) : null}
+                    gameAspect={gameAspect(layout)}
+                    onGameChange={(game) => change({ game })}
                   />
                 ) : (
                   <img className="layout-frame" src={frame.src} alt={lt.frameAlt} />
@@ -470,6 +495,11 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
                     : lt.pickCam}
                 </span>
                 <span className="row">
+                  {target.kind === "clip" && target.onTrack && usesGame(layout) && (
+                    <button className="link-btn" onClick={target.onTrack}>
+                      {t().review.track}
+                    </button>
+                  )}
                   {job && frame && (
                     <button className="link-btn" disabled={finding} onClick={() => findCam(false)}>
                       {finding ? lt.findingCam : lt.findCam}
@@ -546,6 +576,31 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
                     max={60}
                     value={Math.round(layout.camHeight * 100)}
                     onChange={(e) => change({ camHeight: Number(e.target.value) / 100 })}
+                  />
+                </label>
+              )}
+
+              {(layout.kind === "stacked" ||
+                layout.kind === "center" ||
+                (isFloating(layout.kind) && layout.background === "center")) && (
+                <label>
+                  <span className="row spread">
+                    <span>
+                      {t().locale.startsWith("es") ? "Recorte del juego" : "Gameplay crop"} (
+                      {Math.round((layout.gameX ?? 0.5) * 100)}%)
+                    </span>
+                    {(layout.game || Math.abs((layout.gameX ?? 0.5) - 0.5) > 0.01) && (
+                      <button type="button" className="link-btn" onClick={() => change({ game: null, gameX: 0.5 })}>
+                        {t().locale.startsWith("es") ? "Centrar" : "Center"}
+                      </button>
+                    )}
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round((layout.gameX ?? 0.5) * 100)}
+                    onChange={(e) => change({ game: null, gameX: Number(e.target.value) / 100 })}
                   />
                 </label>
               )}
@@ -711,7 +766,20 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
           )}
 
           {section === "hook" && (
-            <HookControls hook={layout.hook} onChange={(patch) => change({ hook: { ...layout.hook, ...patch } })} />
+            <HookControls
+              hook={layout.hook}
+              onChange={(patch) => change({ hook: { ...layout.hook, ...patch } })}
+              customText={target.kind === "clip" ? hookText : undefined}
+              customPlaceholder={target.kind === "clip" ? target.clip.title : undefined}
+              onCustomText={
+                target.kind === "clip" && target.onHookText
+                  ? (v) => {
+                      setHookText(v);
+                      target.onHookText?.(v.trim() ? v : null);
+                    }
+                  : undefined
+              }
+            />
           )}
 
           {target.kind === "job" && section !== "captions" && (
@@ -735,6 +803,7 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
             layout={layout}
             frame={frame}
             caption={caption}
+            hookTitle={target.kind === "clip" ? hookText.trim() || caption : caption}
             language={language}
             captionStyle={captionStyle}
             replay={replay}
@@ -816,59 +885,80 @@ function safeWarnings(
   return out;
 }
 
-/** The frame with a draggable, resizable box over the facecam. */
+/** The frame with draggable, resizable boxes over the facecam (magenta) and gameplay (cyan). */
 function CamPicker({
   frame,
   cam,
   aspect,
   onChange,
+  game,
+  gameAspect: gAspect,
+  onGameChange,
 }: {
   frame: { src: string; w: number; h: number };
-  cam: CamRect;
+  cam: CamRect | null;
   aspect: number;
   onChange: (cam: CamRect) => void;
+  game?: CamRect | null;
+  gameAspect?: number;
+  onGameChange?: (game: CamRect) => void;
 }) {
   const lt = useT().layout;
   const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ mode: "move" | "resize"; px: number; py: number; cam: CamRect } | null>(null);
+  const drag = useRef<{ which: "cam" | "game"; mode: "move" | "resize"; px: number; py: number; rect: CamRect } | null>(null);
 
-  function down(e: PointerEvent, mode: "move" | "resize") {
+  function down(e: PointerEvent, which: "cam" | "game", mode: "move" | "resize", rect: CamRect) {
     e.preventDefault();
     e.stopPropagation();
     (e.target as Element).setPointerCapture(e.pointerId);
-    drag.current = { mode, px: e.clientX, py: e.clientY, cam };
+    drag.current = { which, mode, px: e.clientX, py: e.clientY, rect };
   }
 
   function move(e: PointerEvent) {
     const d = drag.current;
-    const rect = box.current?.getBoundingClientRect();
-    if (!d || !rect) return;
-    const dx = (e.clientX - d.px) / rect.width;
-    const dy = (e.clientY - d.py) / rect.height;
+    const el = box.current?.getBoundingClientRect();
+    if (!d || !el) return;
+    const dx = (e.clientX - d.px) / el.width;
+    const dy = (e.clientY - d.py) / el.height;
+    const targetAspect = d.which === "cam" ? aspect : (gAspect ?? 9 / 16);
+    const apply = d.which === "cam" ? onChange : (onGameChange ?? onChange);
     if (d.mode === "move") {
-      onChange({ ...d.cam, x: clamp(d.cam.x + dx, 0, 1 - d.cam.w), y: clamp(d.cam.y + dy, 0, 1 - d.cam.h) });
+      apply({ ...d.rect, x: clamp(d.rect.x + dx, 0, 1 - d.rect.w), y: clamp(d.rect.y + dy, 0, 1 - d.rect.h) });
     } else {
       // Width follows the pointer; height follows the shape.
-      const ratio = frame.w / (aspect * frame.h);
-      const maxW = Math.min(1 - d.cam.x, (1 - d.cam.y) / ratio);
-      const w = clamp(d.cam.w + dx, 0.04, maxW);
-      onChange({ ...d.cam, w, h: w * ratio });
+      const ratio = frame.w / (targetAspect * frame.h);
+      const maxW = Math.min(1 - d.rect.x, (1 - d.rect.y) / ratio);
+      const w = clamp(d.rect.w + dx, 0.04, maxW);
+      apply({ ...d.rect, w, h: w * ratio });
     }
   }
 
   const up = () => (drag.current = null);
+  const two = !!(cam && game);
 
   return (
-    <div className="cam-picker" ref={box} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div className={`cam-picker ${two ? "two-boxes" : ""}`} ref={box} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <img className="layout-frame" src={frame.src} alt={lt.frameAlt} draggable={false} />
-      <div
-        className="cam-box"
-        style={{ left: `${cam.x * 100}%`, top: `${cam.y * 100}%`, width: `${cam.w * 100}%`, height: `${cam.h * 100}%` }}
-        onPointerDown={(e) => down(e, "move")}
-      >
-        <span className="cam-label">{lt.facecam}</span>
-        <div className="cam-handle" onPointerDown={(e) => down(e, "resize")} aria-label={lt.resize} />
-      </div>
+      {game && (
+        <div
+          className="cam-box game-box"
+          style={{ left: `${game.x * 100}%`, top: `${game.y * 100}%`, width: `${game.w * 100}%`, height: `${game.h * 100}%` }}
+          onPointerDown={(e) => down(e, "game", "move", game)}
+        >
+          <span className="cam-label game-label">{lt.gameplay}</span>
+          <div className="cam-handle game-handle" onPointerDown={(e) => down(e, "game", "resize", game)} aria-label={lt.resize} />
+        </div>
+      )}
+      {cam && (
+        <div
+          className="cam-box"
+          style={{ left: `${cam.x * 100}%`, top: `${cam.y * 100}%`, width: `${cam.w * 100}%`, height: `${cam.h * 100}%` }}
+          onPointerDown={(e) => down(e, "cam", "move", cam)}
+        >
+          <span className="cam-label">{lt.facecam}</span>
+          <div className="cam-handle" onPointerDown={(e) => down(e, "cam", "resize", cam)} aria-label={lt.resize} />
+        </div>
+      )}
     </div>
   );
 }
@@ -878,6 +968,7 @@ function Preview({
   layout,
   frame,
   caption,
+  hookTitle,
   language,
   captionStyle,
   replay,
@@ -891,6 +982,7 @@ function Preview({
   layout: Layout;
   frame: { src: string; w: number; h: number } | null;
   caption: string;
+  hookTitle: string;
   language: string | null;
   captionStyle: CaptionStyle | null;
   replay: number;
@@ -956,7 +1048,7 @@ function Preview({
         <HookOverlay
           key={`hook:${replay}:${layout.hook.enabled}:${layout.hook.style}:${layout.hook.animation}`}
           hook={layout.hook}
-          title={caption}
+          title={hookTitle}
           captionStyle={captionStyle}
           k={K}
           onMove={onMoveHook}
@@ -977,7 +1069,11 @@ function Preview({
     );
 
   const { src, w: nw, h: nh } = frame;
-  const fullFill = cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H);
+  const gx = layout.gameX ?? 0.5;
+  const gameFill = layout.game
+    ? cover(src, nw, nh, layout.game, PREVIEW_W, PREVIEW_H)
+    : cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H, gx);
+  const fullFill = cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H, 0.5);
   const blurred = (
     <>
       <div className="pv-layer pv-blur" style={fullFill} />
@@ -990,13 +1086,21 @@ function Preview({
 
   let content;
   if (layout.kind === "center") {
-    content = <div className="pv-layer" style={fullFill} />;
+    content = <div className="pv-layer" style={gameFill} />;
   } else if (layout.kind === "stacked") {
     const camH = even(OUT_H * layout.camHeight) * K;
     content = (
       <>
         <div className="pv-layer" style={cover(src, nw, nh, layout.cam, PREVIEW_W, camH)} />
-        <div className="pv-layer" style={{ ...cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H - camH), top: camH }} />
+        <div
+          className="pv-layer"
+          style={{
+            ...(layout.game
+              ? cover(src, nw, nh, layout.game, PREVIEW_W, PREVIEW_H - camH)
+              : cover(src, nw, nh, FULL, PREVIEW_W, PREVIEW_H - camH, gx)),
+            top: camH,
+          }}
+        />
       </>
     );
   } else if (isFloating(layout.kind)) {
@@ -1005,7 +1109,7 @@ function Preview({
     const innerRadius = layout.kind === "circle" ? "50%" : `${Math.max(g.outer * CORNER - g.border, 0) * K}px`;
     content = (
       <>
-        {layout.background === "center" ? <div className="pv-layer" style={fullFill} /> : blurred}
+        {layout.background === "center" ? <div className="pv-layer" style={gameFill} /> : blurred}
         <div
           className="pv-cam"
           style={{

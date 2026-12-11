@@ -64,9 +64,23 @@ function luminance(hex: string) {
 }
 
 /** Settings for the hook. */
-export function HookControls({ hook, onChange }: { hook: Hook; onChange: (patch: Partial<Hook>) => void }) {
-  const h = useT().hook;
-  const c = useT().cta;
+export function HookControls({
+  hook,
+  onChange,
+  customText,
+  customPlaceholder,
+  onCustomText,
+}: {
+  hook: Hook;
+  onChange: (patch: Partial<Hook>) => void;
+  customText?: string;
+  customPlaceholder?: string;
+  onCustomText?: (text: string) => void;
+}) {
+  const text = useT();
+  const h = text.hook;
+  const c = text.cta;
+  const isEs = text.locale.startsWith("es");
   return (
     <div className="cta-controls">
       <label className="check">
@@ -77,6 +91,17 @@ export function HookControls({ hook, onChange }: { hook: Hook; onChange: (patch:
       </label>
       {hook.enabled && (
         <>
+          {onCustomText && (
+            <label>
+              {isEs ? "Texto personalizado del hook (opcional)" : "Custom hook text (optional)"}
+              <input
+                type="text"
+                value={customText ?? ""}
+                placeholder={customPlaceholder}
+                onChange={(e) => onCustomText(e.target.value)}
+              />
+            </label>
+          )}
           <div className="field">
             <span>{c.style}</span>
             <div className="segmented">

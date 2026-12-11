@@ -190,6 +190,9 @@ fn current_title<'a>(t: &'a Translations, lang: &str, clip: &Clip) -> Option<&'a
 /// The hook's text: the title in the captions' language once translated,
 /// else as written.
 pub fn hook_title<'a>(job: &Job, t: &'a Translations, clip: &'a Clip) -> &'a str {
+    if let Some(custom) = clip.hook_text.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return custom;
+    }
     target(job)
         .and_then(|lang| current_title(t, &lang, clip))
         .map_or(clip.title.as_str(), |x| x.text.as_str())
@@ -442,6 +445,7 @@ mod tests {
             show_captions: None,
             tighten_pauses: false,
             cover_ms: None,
+            hook_text: None,
         }
     }
 

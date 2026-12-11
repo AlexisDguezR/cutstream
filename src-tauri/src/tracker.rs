@@ -18,11 +18,15 @@ use crate::render;
 use crate::tools;
 
 /// Sample rate for tracking (frames per second).
-const SAMPLE_FPS: f64 = 2.0;
+const SAMPLE_FPS: f64 = 4.0;
 /// Downscaled width for fast template matching.
 const SAMPLE_W: usize = 320;
 /// Search radius as a fraction of frame size per step.
 const SEARCH_FRAC: f64 = 0.22;
+/// Minimum ZNCC correlation score to accept a match (below this, hold previous position).
+const MIN_SCORE: f32 = 0.32;
+/// Minimum ZNCC score to adapt the active template toward the matched patch.
+const ADAPT_SCORE: f32 = 0.62;
 /// Tracked keyframes within this distance (ms) of a manual keyframe are dropped.
 const NEAR_MANUAL_MS: u64 = 1000;
 
@@ -59,10 +63,24 @@ pub fn track_clip(
     let ref_idx = ref_idx.min(frames.len() - 1);
     let raw = track_frames(&frames, ref_idx, target);
     let smoothed = smooth_points(&raw);
+    let simplified = simplify_keys(&smoothed, 40);
     Ok(match existing {
-        Some(prev) => merge_manual(prev, &smoothed),
-        None => smoothed,
+        Some(prev) => merge_manual(prev, &simplified),
+        None => simplified,
     })
+}
+
+/// Reduce redundant collinear keyframes (and cap at `max_pts`) so ffmpeg's
+/// crop expression stays well within `av_expr_parse` recursion limits.
+fn simplify_keys(pts: &[Key], max_pts: usize) -> Vec<Key> {
+    let pairs: Vec<(u64, f64)> = pts.iter().map(|k| (k.at, k.x)).collect();
+    let mut tol = 0.015;
+    let mut out = crate::track::simplify(&pairs, tol);
+    while out.len() > max_pts && tol < 0.25 {
+        tol *= 1.5;
+        out = crate::track::simplify(&pairs, tol);
+    }
+    out.into_iter().map(|(at, x)| Key { at, x, manual: false }).collect()
 }
 
 struct Frame {
@@ -146,26 +164,57 @@ fn track_frames(frames: &[Frame], ref_idx: usize, target: Rect) -> Vec<Key> {
     let tx = ((target.x * f0.w as f64).round() as usize).min(f0.w - tw);
     let ty = ((target.y * f0.h as f64).round() as usize).min(f0.h - th);
     let template = extract_patch(f0, tx, ty, tw, th);
+    let flipped_template = flip_patch_x(&template, tw, th);
 
     let mut centers = vec![0.0f64; frames.len()];
     centers[ref_idx] = (tx as f64 + tw as f64 / 2.0) / f0.w as f64;
 
     // Forward
     let (mut cx, mut cy) = (tx, ty);
+    let mut active_tmpl = template.clone();
+    let mut active_flip = flipped_template.clone();
+    let mut missed = 0usize;
     for i in (ref_idx + 1)..frames.len() {
-        let (nx, ny) = match_patch(&frames[i], &template, tw, th, cx, cy);
-        cx = nx;
-        cy = ny;
-        centers[i] = (nx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
+        let radius_mul = if missed > 0 { 1.6 } else { 1.0 };
+        let (nx, ny, score, used_flip) = match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, radius_mul);
+        if score >= MIN_SCORE {
+            cx = nx;
+            cy = ny;
+            missed = 0;
+            if score >= ADAPT_SCORE {
+                let patch = extract_patch(&frames[i], nx, ny, tw, th);
+                let unflipped = if used_flip { flip_patch_x(&patch, tw, th) } else { patch };
+                blend_patch(&mut active_tmpl, &unflipped, 0.15);
+                active_flip = flip_patch_x(&active_tmpl, tw, th);
+            }
+        } else {
+            missed += 1;
+        }
+        centers[i] = (cx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
     }
 
     // Backward
     let (mut cx, mut cy) = (tx, ty);
+    let mut active_tmpl = template;
+    let mut active_flip = flipped_template;
+    let mut missed = 0usize;
     for i in (0..ref_idx).rev() {
-        let (nx, ny) = match_patch(&frames[i], &template, tw, th, cx, cy);
-        cx = nx;
-        cy = ny;
-        centers[i] = (nx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
+        let radius_mul = if missed > 0 { 1.6 } else { 1.0 };
+        let (nx, ny, score, used_flip) = match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, radius_mul);
+        if score >= MIN_SCORE {
+            cx = nx;
+            cy = ny;
+            missed = 0;
+            if score >= ADAPT_SCORE {
+                let patch = extract_patch(&frames[i], nx, ny, tw, th);
+                let unflipped = if used_flip { flip_patch_x(&patch, tw, th) } else { patch };
+                blend_patch(&mut active_tmpl, &unflipped, 0.15);
+                active_flip = flip_patch_x(&active_tmpl, tw, th);
+            }
+        } else {
+            missed += 1;
+        }
+        centers[i] = (cx as f64 + tw as f64 / 2.0) / frames[i].w as f64;
     }
 
     centers
@@ -194,34 +243,91 @@ fn extract_patch(f: &Frame, x: usize, y: usize, w: usize, h: usize) -> Vec<f32> 
     out
 }
 
-/// Find the best-matching `(x, y)` in `f` near `(prev_x, prev_y)` via ZNCC.
-fn match_patch(f: &Frame, tmpl: &[f32], tw: usize, th: usize, prev_x: usize, prev_y: usize) -> (usize, usize) {
-    let rx = ((f.w as f64 * SEARCH_FRAC).round() as usize).max(8);
-    let ry = ((f.h as f64 * SEARCH_FRAC).round() as usize).max(8);
+fn flip_patch_x(tmpl: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; tmpl.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let src = (y * w + x) * 3;
+            let dst = (y * w + (w - 1 - x)) * 3;
+            out[dst..dst + 3].copy_from_slice(&tmpl[src..src + 3]);
+        }
+    }
+    out
+}
+
+fn blend_patch(dst: &mut [f32], src: &[f32], alpha: f32) {
+    let keep = 1.0 - alpha;
+    for (d, s) in dst.iter_mut().zip(src.iter()) {
+        *d = *d * keep + *s * alpha;
+    }
+}
+
+/// Find the best-matching `(x, y, score, flipped)` in `f` near `(prev_x, prev_y)` via ZNCC.
+fn match_patch_both(
+    f: &Frame,
+    tmpl: &[f32],
+    flip: &[f32],
+    tw: usize,
+    th: usize,
+    prev_x: usize,
+    prev_y: usize,
+    radius_mul: f64,
+) -> (usize, usize, f32, bool) {
+    let rx = ((f.w as f64 * SEARCH_FRAC * radius_mul).round() as usize).max(8);
+    let ry = ((f.h as f64 * SEARCH_FRAC * radius_mul).round() as usize).max(8);
     let x_min = prev_x.saturating_sub(rx);
     let y_min = prev_y.saturating_sub(ry);
     let x_max = (prev_x + rx).min(f.w.saturating_sub(tw));
     let y_max = (prev_y + ry).min(f.h.saturating_sub(th));
 
-    let tmpl_norm = tmpl.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-5);
-    let stride = if tw * th > 900 { 2 } else { 1 };
+    let coarse = if tw * th > 400 { 3 } else { 2 };
 
     let mut best_score = f32::NEG_INFINITY;
     let mut best = (prev_x.min(x_max), prev_y.min(y_max));
+    let mut best_flip = false;
 
-    for cy in (y_min..=y_max).step_by(stride) {
-        for cx in (x_min..=x_max).step_by(stride) {
-            let score = zncc_at(f, tmpl, tmpl_norm, cx, cy, tw, th, stride);
-            if score > best_score {
-                best_score = score;
+    for cy in (y_min..=y_max).step_by(coarse) {
+        for cx in (x_min..=x_max).step_by(coarse) {
+            let s1 = zncc_at(f, tmpl, cx, cy, tw, th, coarse);
+            if s1 > best_score {
+                best_score = s1;
                 best = (cx, cy);
+                best_flip = false;
+            }
+            let s2 = zncc_at(f, flip, cx, cy, tw, th, coarse);
+            if s2 > best_score {
+                best_score = s2;
+                best = (cx, cy);
+                best_flip = true;
             }
         }
     }
-    best
+    // Fine refinement around the coarse winner.
+    let fx0 = best.0.saturating_sub(coarse).max(x_min);
+    let fy0 = best.1.saturating_sub(coarse).max(y_min);
+    let fx1 = (best.0 + coarse).min(x_max);
+    let fy1 = (best.1 + coarse).min(y_max);
+    let fine_step = if tw * th > 1600 { 2 } else { 1 };
+    for cy in fy0..=fy1 {
+        for cx in fx0..=fx1 {
+            let s1 = zncc_at(f, tmpl, cx, cy, tw, th, fine_step);
+            if s1 > best_score {
+                best_score = s1;
+                best = (cx, cy);
+                best_flip = false;
+            }
+            let s2 = zncc_at(f, flip, cx, cy, tw, th, fine_step);
+            if s2 > best_score {
+                best_score = s2;
+                best = (cx, cy);
+                best_flip = true;
+            }
+        }
+    }
+    (best.0, best.1, best_score, best_flip)
 }
 
-fn zncc_at(f: &Frame, tmpl: &[f32], tmpl_norm: f32, x: usize, y: usize, tw: usize, th: usize, step: usize) -> f32 {
+fn zncc_at(f: &Frame, tmpl: &[f32], x: usize, y: usize, tw: usize, th: usize, step: usize) -> f32 {
     let mut sum = 0.0f32;
     let mut count = 0usize;
     for py in (0..th).step_by(step) {
@@ -235,6 +341,7 @@ fn zncc_at(f: &Frame, tmpl: &[f32], tmpl_norm: f32, x: usize, y: usize, tw: usiz
     let mean = sum / count.max(1) as f32;
     let mut dot = 0.0f32;
     let mut img_sq = 0.0f32;
+    let mut tmpl_sq = 0.0f32;
     for py in (0..th).step_by(step) {
         let row = ((y + py) * f.w + x) * 3;
         let trow = py * tw * 3;
@@ -243,12 +350,14 @@ fn zncc_at(f: &Frame, tmpl: &[f32], tmpl_norm: f32, x: usize, y: usize, tw: usiz
             let tidx = trow + px * 3;
             for c in 0..3 {
                 let iv = f.rgb[idx + c] as f32 - mean;
-                dot += iv * tmpl[tidx + c];
+                let tv = tmpl[tidx + c];
+                dot += iv * tv;
                 img_sq += iv * iv;
+                tmpl_sq += tv * tv;
             }
         }
     }
-    dot / (tmpl_norm * img_sq.sqrt().max(1e-5))
+    dot / (tmpl_sq.sqrt().max(1e-5) * img_sq.sqrt().max(1e-5))
 }
 
 /// Merge `tracked` keyframes with `existing` manual keyframes (manual wins
@@ -264,20 +373,24 @@ pub fn merge_manual(existing: &[Key], tracked: &[Key]) -> Vec<Key> {
     out.sort_by_key(|k| k.at);
     out
 }
-/// 3-tap moving average to remove single-frame jitter.
+/// Smooth 5-tap Gaussian-like filter (two passes) for cinema-style camera panning.
 fn smooth_points(pts: &[Key]) -> Vec<Key> {
     if pts.len() <= 2 {
         return pts.to_vec();
     }
-    pts.iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let lo = i.saturating_sub(1);
-            let hi = (i + 1).min(pts.len() - 1);
-            let avg = pts[lo..=hi].iter().map(|q| q.x).sum::<f64>() / (hi - lo + 1) as f64;
-            Key { at: p.at, x: avg, manual: p.manual }
-        })
-        .collect()
+    let pass = |src: &[Key]| -> Vec<Key> {
+        let n = src.len();
+        src.iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let g = |idx: isize| src[idx.clamp(0, n as isize - 1) as usize].x;
+                let ii = i as isize;
+                let x = (g(ii - 2) + 4.0 * g(ii - 1) + 6.0 * g(ii) + 4.0 * g(ii + 1) + g(ii + 2)) / 16.0;
+                Key { at: p.at, x, manual: p.manual }
+            })
+            .collect()
+    };
+    pass(&pass(pts))
 }
 
 /// One stretch between two keyframes: the shot's middle is
@@ -343,6 +456,13 @@ fn segments(pts: &[Key]) -> Vec<Segment> {
 /// path being `segments` (commas escaped for a filter graph; no `;`, which
 /// would end the filter).
 pub fn crop_x_expr(pts: &[Key]) -> String {
+    let owned;
+    let pts = if pts.len() > 40 {
+        owned = simplify_keys(pts, 40);
+        &owned
+    } else {
+        pts
+    };
     let Some(last) = pts.last() else {
         return "(iw-ow)/2".into();
     };

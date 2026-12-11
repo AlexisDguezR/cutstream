@@ -291,7 +291,7 @@ fn fill(seen: &[Option<f64>]) -> Option<Vec<f64>> {
 /// The points a path turns at, so that straight lines between them stay
 /// within `within` of it (Ramer-Douglas-Peucker, measured along x). A path
 /// that barely moves is one point.
-fn simplify(path: &[(u64, f64)], within: f64) -> Vec<(u64, f64)> {
+pub(crate) fn simplify(path: &[(u64, f64)], within: f64) -> Vec<(u64, f64)> {
     if path.len() < 2 {
         return path.to_vec();
     }

@@ -1,5 +1,6 @@
 import { wordFixes } from "../lib/textEdit";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, CamRect, CaptionStyle, events, Clip, Layout, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
@@ -14,7 +15,6 @@ import { CtaOverlay } from "./CtaEditor";
 import { HookOverlay } from "./HookEditor";
 import LayoutEditor, { ProgressBarOverlay, WatermarkOverlay } from "./LayoutEditor";
 import KeyWords from "../components/KeyWords";
-import Menu, { MenuEntry } from "../components/Menu";
 import PostText from "./PostText";
 import ClipShelf from "./ClipShelf";
 import Timeline from "./Timeline";
@@ -56,8 +56,15 @@ export default function ReviewView({ job, transcript, onTranscript, onError, jus
   const clipsRef = useRef<Clip[] | null>(null);
   clipsRef.current = clips;
   const [selected, setSelected] = useState<string | null>(() => lastSelected.get(job.id) ?? null);
+  const scrolledInitial = useRef(false);
   useEffect(() => {
-    if (selected && clips?.some((c) => c.id === selected)) lastSelected.set(job.id, selected);
+    if (selected && clips?.some((c) => c.id === selected)) {
+      lastSelected.set(job.id, selected);
+      if (!scrolledInitial.current) {
+        scrolledInitial.current = true;
+        requestAnimationFrame(() => document.getElementById(`clip-row-${selected}`)?.scrollIntoView({ block: "nearest" }));
+      }
+    }
   }, [job.id, selected, clips]);
   const [finding, setFinding] = useState(false);
   const [noMore, setNoMore] = useState(false);
@@ -663,7 +670,10 @@ function ClipPreview916({
   onPosition: (ms: number) => void;
 }) {
   const camVideoRef = useRef<HTMLVideoElement | null>(null);
-  const cx = trackX(clip.track ?? [], position) ?? 0.5;
+  const cx = trackX(clip.track ?? [], position) ?? layout?.gameX ?? 0.5;
+  const gameRect = !clip.track?.length ? layout?.game ?? null : null;
+  const mainStyle = (boxW: number, boxH: number) =>
+    gameRect ? camCropStyle(gameRect) : coverStyle(boxW, boxH, cx);
   const kind = layout?.kind ?? "blur";
 
   function coverStyle(boxW: number, boxH: number, centerX: number): React.CSSProperties {
@@ -767,7 +777,7 @@ function ClipPreview916({
 
   let content: React.ReactNode;
   if (kind === "center") {
-    content = <div className="pv-layer" style={{ inset: 0, overflow: "hidden" }}>{renderMain(coverStyle(PV_W, PV_H, cx))}</div>;
+    content = <div className="pv-layer" style={{ inset: 0, overflow: "hidden" }}>{renderMain(mainStyle(PV_W, PV_H))}</div>;
   } else if (kind === "stacked" && layout) {
     const camH = Math.round(PV_H * layout.camHeight);
     content = (
@@ -776,7 +786,7 @@ function ClipPreview916({
           {renderCam(layout.cam)}
         </div>
         <div className="pv-layer" style={{ top: camH, left: 0, width: PV_W, height: PV_H - camH, overflow: "hidden" }}>
-          {renderMain(coverStyle(PV_W, PV_H - camH, cx))}
+          {renderMain(mainStyle(PV_W, PV_H - camH))}
         </div>
       </>
     );
@@ -792,7 +802,7 @@ function ClipPreview916({
     content = (
       <>
         {layout.background === "center" ? (
-          <div className="pv-layer" style={{ inset: 0, overflow: "hidden" }}>{renderMain(coverStyle(PV_W, PV_H, cx))}</div>
+          <div className="pv-layer" style={{ inset: 0, overflow: "hidden" }}>{renderMain(mainStyle(PV_W, PV_H))}</div>
         ) : (
           <>
             {frame && <img src={frame} alt="" className="pv-layer pv-blur" style={{ ...coverStyle(PV_W, PV_H, 0.5), objectFit: "cover" }} />}
@@ -886,6 +896,22 @@ function ClipDetail(p: DetailProps) {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackBox, setTrackBox] = useState<CamRect>({ x: 0.43, y: 0.4, w: 0.14, h: 0.2 });
   const [trackTime, setTrackTime] = useState(0);
+  const [trackFrame, setTrackFrame] = useState<string | null>(null);
+  useEffect(() => {
+    if (!trackingOpen) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      const at = Math.min(clip.end, clip.start + Math.round(trackTime));
+      api
+        .layoutFrame(job.id, at)
+        .then((path) => alive && setTrackFrame(convertFileSrc(path)))
+        .catch(() => {});
+    }, 200);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [trackingOpen, trackTime, job.id, clip.id, clip.start, clip.end]);
   const [frameAspect, setFrameAspect] = useState(16 / 9);
   const [preview916, setPreview916Raw] = useState(prefer916);
   const setPreview916 = (on: boolean) => {
@@ -1052,27 +1078,6 @@ function ClipDetail(p: DetailProps) {
     }
   }
 
-  // What's set in the Framing menu, shown under the controls.
-  const framingSet = [
-    clip.layout && rv.clipLayoutSet,
-    clip.track && rv.tracked(clip.track.length),
-    clip.coverMs != null && rv.coverAt((clip.coverMs / 1000).toFixed(1)),
-  ].filter(Boolean) as string[];
-  const framingEntries: MenuEntry[] = [
-    { label: clip.layout ? rv.editClipLayout : rv.clipLayout, onSelect: () => setEditingLayout(true) },
-    ...(clip.layout ? [{ label: rv.resetLayout, onSelect: () => p.onEdit({ layout: null, renderedKey: null }) }] : []),
-    { label: clip.track ? rv.editTrack : rv.track, disabled: !frame, onSelect: () => setTrackingOpen(true) },
-    ...(clip.track ? [{ label: rv.clearTrack, onSelect: () => p.onEdit({ track: null, renderedKey: null }) }] : []),
-    "separator",
-    { heading: rv.coverHeading },
-    {
-      label: rv.setCoverHere((p.position / 1000).toFixed(1)),
-      hint: rv.coverTitle,
-      onSelect: () => p.onEdit({ coverMs: Math.round(p.position) }),
-    },
-    { label: exportingCover ? rv.exporting : rv.exportCover, disabled: exportingCover, onSelect: exportCover },
-  ];
-
   return (
     <section className="card clip-detail">
       <div className={`clip-top ${preview916 ? "is-916" : ""}`}>
@@ -1099,7 +1104,7 @@ function ClipDetail(p: DetailProps) {
               videoClip={p.videoClip}
               videoRef={p.videoRef}
               playing={p.playing}
-              hookTitle={p.hookTitle?.text || clip.title}
+              hookTitle={clip.hookText?.trim() || p.hookTitle?.text || clip.title}
               language={p.translateTo ?? job.language}
               onStop={p.onStop}
               onPosition={p.onPosition}
@@ -1178,7 +1183,22 @@ function ClipDetail(p: DetailProps) {
               <input type="checkbox" checked={clip.keep} onChange={(e) => p.onEdit({ keep: e.target.checked })} />
               {rv.keepClip(p.number)}
             </label>
-            <Menu label={rv.framing} active={framingSet.length > 0} entries={framingEntries} />
+            <button className="small-btn" onClick={() => setEditingLayout(true)}>
+              {clip.layout ? `${rv.clipLayoutSet} ✓` : rv.clipLayout}
+            </button>
+            {clip.layout && (
+              <button className="link-btn" onClick={() => p.onEdit({ layout: null, renderedKey: null })}>
+                {rv.resetLayout}
+              </button>
+            )}
+            <button className="small-btn" onClick={() => setTrackingOpen(true)} disabled={!frame}>
+              {clip.track ? `${rv.tracked(clip.track.length)} ✓` : rv.track}
+            </button>
+            {clip.track && (
+              <button className="link-btn" onClick={() => p.onEdit({ track: null, renderedKey: null })}>
+                {rv.clearTrack}
+              </button>
+            )}
             <label className="check" title={rv.captionsTitle}>
               <input
                 type="checkbox"
@@ -1195,6 +1215,12 @@ function ClipDetail(p: DetailProps) {
               />
               {rv.tighten}
             </label>
+            <button className="small-btn" onClick={() => p.onEdit({ coverMs: Math.round(p.position) })} title={rv.coverTitle}>
+              {clip.coverMs != null ? `${rv.coverAt((clip.coverMs / 1000).toFixed(1))} ✓` : rv.setCoverHere((p.position / 1000).toFixed(1))}
+            </button>
+            <button className="small-btn" onClick={exportCover} disabled={exportingCover}>
+              {exportingCover ? rv.exporting : rv.exportCover}
+            </button>
             <span className="score" title={rv.scoreTitle}>
               <span className="score-label">{rv.score(clip.score)}</span>
               <span className="score-bar">
@@ -1202,7 +1228,6 @@ function ClipDetail(p: DetailProps) {
               </span>
             </span>
           </div>
-          {framingSet.length > 0 && <span className="hint clip-state">{framingSet.join(" · ")}</span>}
         </div>
       </div>
 
@@ -1328,35 +1353,46 @@ function ClipDetail(p: DetailProps) {
 
       <PostText jobId={job.id} clipId={clip.id} keptIds={p.keptIds} aiName={p.aiName} sectionProps={sectionProps("post")} />
 
-      {editingLayout && (
-        <div className="modal-backdrop" onClick={() => setEditingLayout(false)}>
-          <div
-            ref={layoutDialog}
-            className="modal modal-wide card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="clip-layout-title"
-            tabIndex={-1}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="row spread">
-              <h2 id="clip-layout-title">{rv.layoutTitle(clip.title)}</h2>
-              <button className="small-btn" onClick={() => setEditingLayout(false)} aria-label={rv.close}>
-                ×
-              </button>
+      {editingLayout &&
+        createPortal(
+          <div className="modal-backdrop" onClick={() => setEditingLayout(false)}>
+            <div
+              ref={layoutDialog}
+              className="modal modal-wide card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="clip-layout-title"
+              tabIndex={-1}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="row spread">
+                <h2 id="clip-layout-title">{rv.layoutTitle(clip.title)}</h2>
+                <button className="small-btn" onClick={() => setEditingLayout(false)} aria-label={rv.close}>
+                  ×
+                </button>
+              </div>
+              <LayoutEditor
+                target={{
+                  kind: "clip",
+                  job,
+                  clip,
+                  onSave: (layout) => p.onEdit({ layout, renderedKey: null }),
+                  onHookText: (hookText) => p.onEdit({ hookText, renderedKey: null }),
+                  onTrack: frame ? () => { setEditingLayout(false); setTrackingOpen(true); } : undefined,
+                }}
+                frameTimes={[Math.min(clip.start + 3000, clip.end)]}
+                caption={clip.title}
+                onError={p.onError}
+              />
             </div>
-            <LayoutEditor
-              target={{ kind: "clip", job, clip, onSave: (layout) => p.onEdit({ layout, renderedKey: null }) }}
-              frameTimes={[Math.min(clip.start + 3000, clip.end)]}
-              caption={clip.title}
-              onError={p.onError}
-            />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
-      {trackingOpen && frame && (
-        <div className="modal-backdrop" onClick={() => !trackingBusy && setTrackingOpen(false)}>
+      {trackingOpen &&
+        frame &&
+        createPortal(
+          <div className="modal-backdrop" onClick={() => !trackingBusy && setTrackingOpen(false)}>
           <div
             ref={trackDialog}
             className="modal modal-wide card"
@@ -1382,8 +1418,9 @@ function ClipDetail(p: DetailProps) {
                 const x0 = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1);
                 const y0 = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
                 e.currentTarget.setPointerCapture(e.pointerId);
+                const next = { x: Math.min(Math.max(x0 - 0.07, 0), 0.86), y: Math.min(Math.max(y0 - 0.1, 0), 0.8), w: 0.14, h: 0.2 };
                 trackDrag.current = { x0, y0 };
-                setTrackBox({ x: Math.min(Math.max(x0 - 0.07, 0), 0.86), y: Math.min(Math.max(y0 - 0.1, 0), 0.8), w: 0.14, h: 0.2 });
+                setTrackBox(next);
               }}
               onPointerMove={(e) => {
                 const d = trackDrag.current;
@@ -1397,10 +1434,20 @@ function ClipDetail(p: DetailProps) {
                   setTrackBox({ x: Math.min(d.x0, x1), y: Math.min(d.y0, y1), w, h });
                 }
               }}
-              onPointerUp={() => (trackDrag.current = null)}
+              onPointerUp={() => {
+                if (!trackDrag.current) return;
+                trackDrag.current = null;
+                if ((clip.track?.length ?? 0) > 0) {
+                  const x = Math.min(Math.max(trackBox.x + trackBox.w / 2, 0), 1);
+                  const next = (clip.track ?? []).filter((k) => Math.abs(k.at - trackTime) > 400);
+                  next.push({ at: Math.round(trackTime), x, manual: true });
+                  next.sort((a, b) => a.at - b.at);
+                  p.onEdit({ track: next, renderedKey: null });
+                }
+              }}
             >
               <img
-                src={frame}
+                src={trackFrame ?? frame}
                 alt=""
                 draggable={false}
                 onLoad={(e) => {
@@ -1412,7 +1459,9 @@ function ClipDetail(p: DetailProps) {
                 // Show where the crop strip sits at `trackTime`, as wide
                 // and moving as the render's.
                 const stripW = cropShare(clip.layout ?? jobLayout, frameAspect);
-                const cx = trackX(clip.track ?? [], trackTime) ?? trackBox.x + trackBox.w / 2;
+                const cx = trackDrag.current
+                  ? trackBox.x + trackBox.w / 2
+                  : (trackX(clip.track ?? [], trackTime) ?? trackBox.x + trackBox.w / 2);
                 const left = Math.min(Math.max(cx - stripW / 2, 0), 1 - stripW);
                 return (
                   <div
@@ -1430,6 +1479,19 @@ function ClipDetail(p: DetailProps) {
                   height: `${trackBox.h * 100}%`,
                 }}
               />
+              {trackingBusy && (
+                <div className="track-scanning" aria-live="polite">
+                  <div className="track-scan-beam" />
+                  <span className="track-scan-pill">
+                    <span className="spinner" aria-hidden="true" />
+                    {followingFace
+                      ? text.review.followingFace(followPercent)
+                      : text.locale.startsWith("es")
+                        ? "Siguiendo personaje…"
+                        : "Tracking subject…"}
+                  </span>
+                </div>
+              )}
             </div>
             {(() => {
               const dur = Math.max(1000, clip.end - clip.start);
@@ -1486,6 +1548,15 @@ function ClipDetail(p: DetailProps) {
                           {rv.removePoint}
                         </button>
                       )}
+                      {keys.length > 0 && (
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => p.onEdit({ track: null, renderedKey: null })}
+                        >
+                          {text.locale.startsWith("es") ? "Borrar todos" : "Clear all"}
+                        </button>
+                      )}
                     </div>
                     <span className="hint">
                       {keys.length > 0 ? rv.points(keys.length, keys.filter((k) => k.manual).length) : ""}
@@ -1531,7 +1602,7 @@ function ClipDetail(p: DetailProps) {
                   onClick={async () => {
                     setTrackingBusy(true);
                     try {
-                      const refMs = Math.min(3000, Math.max(0, clip.end - clip.start));
+                      const refMs = Math.min(Math.round(trackTime), Math.max(0, clip.end - clip.start));
                       const merged = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox, clip.track);
                       p.onEdit({ track: merged, renderedKey: null });
                       toast.ok(rv.trackSaved(merged.length));
@@ -1547,8 +1618,9 @@ function ClipDetail(p: DetailProps) {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
 
       {(rendered || (clip.keep && p.stale)) && (
         <div className="rendered">

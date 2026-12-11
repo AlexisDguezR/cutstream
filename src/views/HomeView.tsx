@@ -8,6 +8,7 @@ import { toast } from "../lib/toast";
 import { fileManagerName } from "../lib/platform";
 import LatestStreams from "./LatestStreams";
 import { t, useT } from "../i18n";
+import { selectClipOnOpen } from "../lib/reviewSelection";
 
 const thumbSrc = (t: string) => (/^https?:\/\//i.test(t) ? t : convertFileSrc(t));
 
@@ -164,7 +165,10 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
                     title={c.jobTitle ?? undefined}
                     onClick={() => {
                       const job = jobs.find((j) => j.id === c.jobId);
-                      if (job) onOpenJob(job);
+                      if (job) {
+                        selectClipOnOpen(c.jobId, c.clipId);
+                        onOpenJob(job);
+                      }
                     }}
                   >
                     {formatTime(c.durationMs)} · {h.openStream}
