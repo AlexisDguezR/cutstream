@@ -64,6 +64,8 @@ export interface KeyWords {
   clips: Record<string, number[]>;
   /** Words the user made key (on) or not (off), by start. */
   marks: { on: number[]; off: number[] };
+  /** Clips whose key words the AI picked (keywords.rs AiPick). */
+  ai: string[];
 }
 
 /** A translated caption line (translate.rs Line). */
@@ -473,6 +475,8 @@ export const events = {
     listen<JobProgress>("job-progress", (e) => cb(e.payload)),
   onFollowProgress: (cb: (p: { jobId: string; percent: number }) => void): Promise<UnlistenFn> =>
     listen<{ jobId: string; percent: number }>("follow-progress", (e) => cb(e.payload)),
+  onKeyWordsProgress: (cb: (p: { jobId: string; detail: string }) => void): Promise<UnlistenFn> =>
+    listen<{ jobId: string; detail: string }>("keywords-progress", (e) => cb(e.payload)),
   onPostsProgress: (cb: (p: { jobId: string; detail: string }) => void): Promise<UnlistenFn> =>
     listen<{ jobId: string; detail: string }>("posts-progress", (e) => cb(e.payload)),
   /** Words as whisper recognizes them, in batches. */
@@ -534,6 +538,8 @@ export const api = {
   /** Translated caption lines by clip id (none when captions are as spoken). */
   getTranslations: (id: string) => invoke<Translations>("get_translations", { id }),
   getKeyWords: (id: string) => invoke<KeyWords>("get_key_words", { id }),
+  /** Key words by the AI: `again` picked anew, other kept clips if not yet. */
+  pickKeyWords: (id: string, again: string[]) => invoke<KeyWords>("pick_key_words", { id, again }),
   /** key: true makes the word key, false not key, null automatic. */
   markKeyWord: (id: string, start: number, key: boolean | null) =>
     invoke<KeyWords>("mark_key_word", { id, start, key }),

@@ -303,6 +303,15 @@ async fn get_key_words(app: tauri::AppHandle, id: String) -> Result<keywords::Fo
     .map_err(|e| e.to_string())?
 }
 
+/// Pick key words with the AI: `again` anew, and the other kept clips it
+/// hasn't seen.
+#[tauri::command]
+async fn pick_key_words(app: tauri::AppHandle, id: String, again: Vec<String>) -> Result<keywords::ForReview, String> {
+    tauri::async_runtime::spawn_blocking(move || keywords::pick_with_ai(&app, &id, again))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Make a word key (true), not key (false), or automatic (null); returns
 /// every clip's key words again.
 #[tauri::command]
@@ -676,6 +685,7 @@ pub fn run() {
             edit_translation,
             get_key_words,
             mark_key_word,
+            pick_key_words,
             edit_title_translation,
             set_caption_language,
             update_ytdlp,

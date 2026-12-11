@@ -10,7 +10,6 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
   - **Next step:** transcribe a long stream on Windows and read the log (Settings → About → Show log file). Each `whisper.cpp progress N% at T s: W words so far, newest at X s` line shows whether words keep coming (then the stall is in the app or the UI) or stop (then it's whisper, and ConPTY might help).
 
 ## 2. Feature ideas
-- **Key words picked by the AI:** today key words come from reaction words and shouts (`keywords.rs`). The AI (local or cloud, `ai::Session`) could mark the 1-3 punchline words per line, like it writes titles; it should run with picking or at render (like translation) and respect the user's marks.
 - **Color emoji:** typed emoji render in one color (Noto Emoji, `emoji.rs`) because libass can't draw color fonts. Color would need each emoji drawn as an image (e.g. Noto Color Emoji or Twemoji PNGs, both open licenses) and overlaid at its measured place and time in the render's filter graph.
 
 ---

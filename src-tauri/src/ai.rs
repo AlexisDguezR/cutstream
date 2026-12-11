@@ -79,6 +79,17 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, engine: Engine) -> Result<()
         return Err(tr!("The AI didn't pick any of the moments.", "La IA no eligió ninguno de los momentos.").into());
     }
     scoring::save_clips(app, &job.id, &clips)?;
+
+    // While the model is loaded: the kept clips' key words, if the
+    // captions show them. A failure leaves the free picks.
+    if settings::load(app).unwrap_or_default().caption_style.key_words {
+        let kept: Vec<&Clip> = clips.iter().filter(|c| c.keep).collect();
+        match crate::keywords::ensure_ai(app, &session, &job.id, &kept, &words, false, &report) {
+            Err(StepError::Cancelled) => return Err(StepError::Cancelled),
+            Err(StepError::Failed(m)) => log::warn!("job {}: key words with AI failed: {m}", job.id),
+            Ok(()) => {}
+        }
+    }
     Ok(())
 }
 

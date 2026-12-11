@@ -693,6 +693,13 @@ export const es: Dict = {
     translated: "Los subtítulos traducidos no muestran palabras clave.",
     mark: (word: string) => `Hacer "${word}" una palabra clave`,
     unmark: (word: string) => `Hacer "${word}" una palabra normal`,
+    pickAi: "Elegir con IA",
+    pickAiAgain: "Elegir de nuevo con IA",
+    pickAiHint: "La IA elige las palabras que llevan el momento, para este clip y los demás clips conservados que no ha visto. Usa la IA de la selección de clips: tu IA en la nube, o la IA local gratuita en esta computadora (descarga 2.5 GB una vez).",
+    picking: "Eligiendo…",
+    cancel: "Cancelar",
+    byAi: "Elegidas por la IA.",
+    free: "Elegidas por las palabras de reacción y los gritos.",
   },
 
   cta: {

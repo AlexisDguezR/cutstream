@@ -695,6 +695,13 @@ export const en = {
     translated: "Translated captions don't show key words.",
     mark: (word: string) => `Make "${word}" a key word`,
     unmark: (word: string) => `Make "${word}" a normal word`,
+    pickAi: "Pick with AI",
+    pickAiAgain: "Pick again with AI",
+    pickAiHint: "The AI picks the words that carry the moment, for this clip and the other kept clips it hasn't seen. Uses the AI set for clip picking: your cloud AI, or the free local AI on this computer (downloads 2.5 GB once).",
+    picking: "Picking…",
+    cancel: "Cancel",
+    byAi: "Picked by the AI.",
+    free: "Picked from reaction words and shouts.",
   },
 
   cta: {

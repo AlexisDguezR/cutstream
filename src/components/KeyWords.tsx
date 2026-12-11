@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, KeyWords as KeyWordsData, Word } from "../lib/api";
+import { api, events, KeyWords as KeyWordsData, Word } from "../lib/api";
 import { useT } from "../i18n";
 
 interface Props {
@@ -22,6 +22,8 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
   const text = useT().keyWords;
   const [data, setData] = useState<KeyWordsData | null>(null);
   const [busy, setBusy] = useState(false);
+  // The AI is picking: its progress, or "" before the first report.
+  const [picking, setPicking] = useState<string | null>(null);
   // Shown only while the caption style has key words on.
   const [color, setColor] = useState<string | null>(null);
 
@@ -44,6 +46,16 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
     // Again when the clip is trimmed: its words change.
   }, [jobId, clipId, words[0]?.start, words.length]);
 
+  useEffect(() => {
+    if (picking === null) return;
+    const off = events.onKeyWordsProgress((e) => {
+      if (e.jobId === jobId) setPicking(e.detail);
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, [picking === null, jobId]);
+
   if (!color) return null;
   if (translated) {
     return (
@@ -56,6 +68,21 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
   if (!data || words.length === 0) return null;
   const keys = new Set(data.clips[clipId] ?? []);
   const marked = new Set([...data.marks.on, ...data.marks.off]);
+
+  const byAi = data.ai.includes(clipId);
+
+  async function pickWithAi() {
+    setPicking("");
+    try {
+      setData(await api.pickKeyWords(jobId, [clipId]));
+      onChange();
+    } catch (e) {
+      // Cancel ends it with "cancelled": nothing to report.
+      if (String(e) !== "cancelled") onError(String(e));
+    } finally {
+      setPicking(null);
+    }
+  }
 
   async function toggle(w: Word) {
     const isKey = keys.has(w.start);
@@ -84,7 +111,7 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
               key={`${w.start}-${i}`}
               className={`key-word ${key ? "on" : ""}`}
               style={key ? { color } : undefined}
-              disabled={busy}
+              disabled={busy || picking !== null}
               aria-pressed={key}
               aria-label={key ? text.unmark(w.text) : text.mark(w.text)}
               onClick={() => toggle(w)}
@@ -94,7 +121,19 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
           );
         })}
       </p>
-      <span className="hint">{text.hint}</span>
+      <span className="hint">
+        {byAi ? text.byAi : text.free} {text.hint}
+      </span>
+      <div className="row">
+        <button className="small-btn" title={text.pickAiHint} disabled={busy || picking !== null} onClick={pickWithAi}>
+          {picking !== null ? picking || text.picking : byAi ? text.pickAiAgain : text.pickAi}
+        </button>
+        {picking !== null && (
+          <button className="small-btn" onClick={() => api.cancelJob(jobId)}>
+            {text.cancel}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
