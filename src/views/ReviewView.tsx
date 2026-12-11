@@ -595,6 +595,8 @@ function ClipDetail(p: DetailProps) {
   const [trackBox, setTrackBox] = useState<CamRect>({ x: 0.43, y: 0.4, w: 0.14, h: 0.2 });
   const [trackTime, setTrackTime] = useState(0);
   const [trackingBusy, setTrackingBusy] = useState(false);
+  // Which button is working: drawing-box tracking or following the face.
+  const [followingFace, setFollowingFace] = useState(false);
   const trackDrag = useRef<{ x0: number; y0: number } | null>(null);
   // Set by Escape, so the blur that follows doesn't save the draft.
   const cancelLine = useRef(false);
@@ -1051,31 +1053,56 @@ function ClipDetail(p: DetailProps) {
                   ? "Funciona con los diseños Centro, Apilado y cámara flotante con fondo Centro."
                   : "Works with Center, Stacked, and floating cam with Center background."}
               </span>
-              <button
-                className="primary"
-                disabled={trackingBusy}
-                onClick={async () => {
-                  setTrackingBusy(true);
-                  try {
-                    const refMs = Math.min(3000, Math.max(0, clip.end - clip.start));
-                    const merged = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox, clip.track);
-                    p.onEdit({ track: merged, renderedKey: null });
-                    toast.ok(text.locale.startsWith("es") ? `Seguimiento guardado (${merged.length} puntos)` : `Tracking saved (${merged.length} keyframes)`);
-                  } catch (e) {
-                    p.onError(String(e));
-                  } finally {
-                    setTrackingBusy(false);
-                  }
-                }}
-              >
-                {trackingBusy
-                  ? text.locale.startsWith("es")
-                    ? "Siguiendo…"
-                    : "Tracking…"
-                  : text.locale.startsWith("es")
-                    ? "Seguir ahora"
-                    : "Track now"}
-              </button>
+              <div className="row">
+                <button
+                  title={text.review.followFaceHint}
+                  disabled={trackingBusy}
+                  onClick={async () => {
+                    setTrackingBusy(true);
+                    setFollowingFace(true);
+                    try {
+                      const found = await api.followFace(job.id, clip.start, clip.end, clip.track);
+                      const tracked = found.keys.filter((k) => !k.manual).length;
+                      p.onEdit({ track: found.keys.length > 0 ? found.keys : null, renderedKey: null });
+                      if (tracked === 0) toast.info(text.review.noFace);
+                      else if (found.overlay) toast.info(text.review.faceIsOverlay);
+                      else toast.ok(text.review.followedFace(found.keys.length));
+                    } catch (e) {
+                      p.onError(String(e));
+                    } finally {
+                      setTrackingBusy(false);
+                      setFollowingFace(false);
+                    }
+                  }}
+                >
+                  {followingFace ? text.review.followingFace : text.review.followFace}
+                </button>
+                <button
+                  className="primary"
+                  disabled={trackingBusy}
+                  onClick={async () => {
+                    setTrackingBusy(true);
+                    try {
+                      const refMs = Math.min(3000, Math.max(0, clip.end - clip.start));
+                      const merged = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox, clip.track);
+                      p.onEdit({ track: merged, renderedKey: null });
+                      toast.ok(text.locale.startsWith("es") ? `Seguimiento guardado (${merged.length} puntos)` : `Tracking saved (${merged.length} keyframes)`);
+                    } catch (e) {
+                      p.onError(String(e));
+                    } finally {
+                      setTrackingBusy(false);
+                    }
+                  }}
+                >
+                  {trackingBusy && !followingFace
+                    ? text.locale.startsWith("es")
+                      ? "Siguiendo…"
+                      : "Tracking…"
+                    : text.locale.startsWith("es")
+                      ? "Seguir ahora"
+                      : "Track now"}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -417,6 +417,12 @@ export interface TrackKey {
   manual?: boolean;
 }
 
+export interface Followed {
+  keys: TrackKey[];
+  /** The face is facecam-overlay small: Stacked shows it better. */
+  overlay: boolean;
+}
+
 export interface ClipVideo {
   path: string;
   offsetMs: number;
@@ -506,6 +512,8 @@ export const api = {
   /** Track an object/character box across start..end (ms) of a job. */
   trackClip: (id: string, start: number, end: number, refMs: number, target: CamRect, existing?: TrackKey[] | null) =>
     invoke<TrackKey[]>("track_clip", { id, start, end, refMs, target, existing: existing ?? null }),
+  followFace: (id: string, start: number, end: number, existing?: TrackKey[] | null) =>
+    invoke<Followed>("follow_face", { id, start, end, existing: existing ?? null }),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),
   retryJob: (id: string) => invoke<Job>("retry_job", { id }),
   getTranscript: (id: string) => invoke<Transcript>("get_transcript", { id }),

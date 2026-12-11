@@ -562,6 +562,12 @@ export const es: Dict = {
     postHashtags: "Hashtags",
     postHintLocal: "Un título, una descripción y hashtags para pegar al publicar. Los escribe la IA local gratuita en esta computadora (descarga 2.5 GB una vez).",
     postHintCloud: (name: string) => `Un título, una descripción y hashtags para pegar al publicar. Los escribe ${name} con tu clave.`,
+    followFace: "Seguir cara",
+    followingFace: "Siguiendo…",
+    followFaceHint: "O deja que el recorte siga a la persona en cámara, para clips donde la cámara ocupa toda la pantalla. No hace falta dibujar un recuadro.",
+    followedFace: (n: number) => `Siguiendo la cara (${n} puntos)`,
+    noFace: "No se encontró ninguna cara en este clip, así que el recorte no se mueve.",
+    faceIsOverlay: "La cara es pequeña, como una facecam sobre el juego: el recorte se fue a su esquina. Apilado muestra la cámara y el juego juntos.",
   },
 
   reasons: {

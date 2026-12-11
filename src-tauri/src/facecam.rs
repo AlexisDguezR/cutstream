@@ -60,27 +60,27 @@ pub struct Found {
 }
 
 /// An RGB picture.
-struct Image {
-    w: usize,
-    h: usize,
-    rgb: Vec<u8>,
+pub(crate) struct Image {
+    pub w: usize,
+    pub h: usize,
+    pub rgb: Vec<u8>,
 }
 
 /// A face, in pixels of its frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Face {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    score: f32,
+pub(crate) struct Face {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub score: f32,
 }
 
 impl Face {
-    fn cx(&self) -> f32 {
+    pub fn cx(&self) -> f32 {
         self.x + self.w / 2.0
     }
-    fn cy(&self) -> f32 {
+    pub fn cy(&self) -> f32 {
         self.y + self.h / 2.0
     }
 }
@@ -149,10 +149,10 @@ fn find_in(images: &[Image]) -> Result<Found, String> {
     Ok(Found { cameras, frames: images.len() })
 }
 
-type Model = TypedRunnableModel<TypedModel>;
+pub(crate) type Model = TypedRunnableModel<TypedModel>;
 
 /// The detector, loaded once.
-fn model() -> Result<Arc<Model>, String> {
+pub(crate) fn model() -> Result<Arc<Model>, String> {
     static MODEL_PLAN: OnceLock<Result<Arc<Model>, String>> = OnceLock::new();
     MODEL_PLAN
         .get_or_init(|| {
@@ -185,7 +185,7 @@ fn read_image(ffmpeg: &Path, path: &Path) -> Result<Image, String> {
 }
 
 /// A binary PPM (P6, 8-bit).
-fn parse_ppm(data: &[u8]) -> Option<Image> {
+pub(crate) fn parse_ppm(data: &[u8]) -> Option<Image> {
     // Header: "P6", width, height, maxval, each after whitespace, then one
     // whitespace byte before the pixels.
     let mut fields = Vec::new();
@@ -209,7 +209,7 @@ fn parse_ppm(data: &[u8]) -> Option<Image> {
 }
 
 /// Faces in a picture, in its pixels.
-fn detect(model: &Model, img: &Image) -> TractResult<Vec<Face>> {
+pub(crate) fn detect(model: &Model, img: &Image) -> TractResult<Vec<Face>> {
     // Scaled to fit the square, top-left, the rest black.
     let scale = SIZE as f32 / img.w.max(img.h) as f32;
     let (sw, sh) = ((img.w as f32 * scale) as usize, (img.h as f32 * scale) as usize);

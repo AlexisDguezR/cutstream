@@ -564,6 +564,12 @@ export const en = {
     postHashtags: "Hashtags",
     postHintLocal: "A title, caption and hashtags to paste when you post. Written by the free local AI on this computer (downloads 2.5 GB once).",
     postHintCloud: (name: string) => `A title, caption and hashtags to paste when you post. Written by ${name} with your key.`,
+    followFace: "Follow face",
+    followingFace: "Following…",
+    followFaceHint: "Or let the crop follow the person on camera, for clips that are the camera full screen. No box needed.",
+    followedFace: (n: number) => `Following the face (${n} keyframes)`,
+    noFace: "No face found in this clip, so the crop stays put.",
+    faceIsOverlay: "The face is small, like a facecam overlay: the crop moved to its corner. Stacked shows the camera and the game together.",
   },
 
   /** Why a moment was picked (made in scoring.rs and ai.rs, in English). */

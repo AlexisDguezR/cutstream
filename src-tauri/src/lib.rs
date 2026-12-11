@@ -30,6 +30,7 @@ mod transcribe;
 mod ytdlp;
 mod translate;
 mod tools;
+mod track;
 
 use jobs::{Job, JobOptions, Source};
 use scoring::Clip;
@@ -168,6 +169,32 @@ async fn track_clip(
     tauri::async_runtime::spawn_blocking(move || tracker::track_clip(&app, &id, start, end, ref_ms, target, existing.as_deref()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Follow the biggest face across `start..end` of a job (full-screen
+/// camera clips): keyframes for the crop, with the user's `manual` ones in
+/// `existing` kept.
+#[tauri::command]
+async fn follow_face(
+    app: tauri::AppHandle,
+    id: String,
+    start: u64,
+    end: u64,
+    existing: Option<Vec<tracker::Key>>,
+) -> Result<track::Followed, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let video = render::clip_video(&app, &id, start, end)?;
+        let work = jobs::job_dir(&app, &id)?;
+        let followed = track::follow(&tasks::Task::default(), std::path::Path::new(&video.path), video.offset_ms, video.duration_ms, &work)
+            .map_err(|e| match e {
+                tasks::StepError::Cancelled => tr!("Cancelled", "Cancelado"),
+                tasks::StepError::Failed(m) => m,
+            })?;
+        let keys = tracker::merge_manual(existing.as_deref().unwrap_or_default(), &followed.keys);
+        Ok(track::Followed { keys, ..followed })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -678,6 +705,7 @@ pub fn run() {
             clip_preview,
             clip_video,
             track_clip,
+            follow_face,
             cancel_job,
             retry_job,
             get_transcript,
