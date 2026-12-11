@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { KeyboardEvent, ReactNode, useEffect, useState } from "react";
 import { api, events, KeyWords as KeyWordsData, Word } from "../lib/api";
 import { useT } from "../i18n";
 
@@ -12,14 +12,21 @@ interface Props {
   /** A word was marked or unmarked (clips may need rendering again). */
   onChange: () => void;
   onError: (msg: string) => void;
+  /** The clip's text as plain words, shown when key words are off. */
+  plain: ReactNode;
+  /** Buttons for the text (Edit text), in the row under it. */
+  actions?: ReactNode;
 }
 
 /**
- * The clip's words, key words in their color: a click makes a word key or
- * normal (keywords.rs). Picked words the user leaves alone stay automatic.
+ * The clip's text. With key words on, each word is a button, key words in
+ * their color: a click makes a word key or normal (keywords.rs). Picked words
+ * the user leaves alone stay automatic. One tab stop; arrow keys move.
  */
-export default function KeyWords({ jobId, clipId, words, translated, onChange, onError }: Props) {
-  const text = useT().keyWords;
+export default function KeyWords({ jobId, clipId, words, translated, onChange, onError, plain, actions }: Props) {
+  const all = useT();
+  const text = all.keyWords;
+  const [focus, setFocus] = useState(0);
   const [data, setData] = useState<KeyWordsData | null>(null);
   const [busy, setBusy] = useState(false);
   // The AI is picking: its progress, or "" before the first report.
@@ -56,16 +63,17 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
     };
   }, [picking === null, jobId]);
 
-  if (!color) return null;
-  if (translated) {
-    return (
-      <div className="key-words">
-        <span className="field-label">{text.title}</span>
-        <span className="hint">{text.translated}</span>
-      </div>
-    );
-  }
-  if (!data || words.length === 0) return null;
+  const simple = (note?: string) => (
+    <div className="key-words">
+      <span className="field-label">{all.review.clipText}</span>
+      {plain}
+      {note && <span className="hint">{note}</span>}
+      {actions && <div className="row">{actions}</div>}
+    </div>
+  );
+  if (!color) return simple();
+  if (translated) return simple(text.translated);
+  if (!data || words.length === 0) return simple();
   const keys = new Set(data.clips[clipId] ?? []);
   const marked = new Set([...data.marks.on, ...data.marks.off]);
 
@@ -100,10 +108,20 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
     }
   }
 
+  const current = Math.min(focus, words.length - 1);
+  function onWordsKey(e: KeyboardEvent<HTMLParagraphElement>) {
+    const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -Infinity, End: Infinity };
+    if (!(e.key in step)) return;
+    e.preventDefault();
+    const next = Math.min(words.length - 1, Math.max(0, current + step[e.key]));
+    setFocus(next);
+    e.currentTarget.querySelectorAll<HTMLButtonElement>(".key-word")[next]?.focus();
+  }
+
   return (
     <div className="key-words">
-      <span className="field-label">{text.title}</span>
-      <p className="key-words-text">
+      <span className="field-label">{all.review.clipText}</span>
+      <p className="key-words-text" role="group" aria-label={text.title} onKeyDown={onWordsKey}>
         {words.map((w, i) => {
           const key = keys.has(w.start);
           return (
@@ -111,6 +129,8 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
               key={`${w.start}-${i}`}
               className={`key-word ${key ? "on" : ""}`}
               style={key ? { color } : undefined}
+              tabIndex={i === current ? 0 : -1}
+              onFocus={() => setFocus(i)}
               disabled={busy || picking !== null}
               aria-pressed={key}
               aria-label={key ? text.unmark(w.text) : text.mark(w.text)}
@@ -125,6 +145,7 @@ export default function KeyWords({ jobId, clipId, words, translated, onChange, o
         {byAi ? text.byAi : text.free} {text.hint}
       </span>
       <div className="row">
+        {actions}
         <button className="small-btn" title={text.pickAiHint} disabled={busy || picking !== null} onClick={pickWithAi}>
           {picking !== null ? picking || text.picking : byAi ? text.pickAiAgain : text.pickAi}
         </button>

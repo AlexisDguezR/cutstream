@@ -770,7 +770,22 @@ fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job, only: Option<&[S
     job.status = JobStatus::Review;
     job.render_only = None;
     job.error = match result {
-        Ok(note) => note,
+        Ok(note) => {
+            // The payoff: say the clips are ready, even when the window is away.
+            let ready = scoring::load_clips(app, &job.id)
+                .map(|c| c.iter().filter(|c| c.keep && c.output.is_some() && c.rendered_key.is_some()).count())
+                .unwrap_or(0);
+            if ready > 0 {
+                let name = notify::job_name(job);
+                let body = if ready == 1 {
+                    tr!("{name} · 1 clip ready to post", "{name} · 1 clip listo para publicar")
+                } else {
+                    tr!("{name} · {ready} clips ready to post", "{name} · {ready} clips listos para publicar")
+                };
+                notify::send(app, &tr!("Clips ready", "Clips listos"), &body);
+            }
+            note
+        }
         Err(StepError::Cancelled) => Some(tr!("Rendering was cancelled. Finished clips were kept.", "Se canceló el renderizado. Los clips terminados se conservaron.")),
         Err(StepError::Failed(msg)) => {
             job.error_detail = task.take_failure();

@@ -7,13 +7,16 @@ import { toast } from "../lib/toast";
 import { cropShare, trackX } from "../lib/track";
 import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
+import { useDialog } from "../lib/useDialog";
 import { Dict, t, useT } from "../i18n";
 import CaptionPreview from "./CaptionPreview";
 import { CtaOverlay } from "./CtaEditor";
 import { HookOverlay } from "./HookEditor";
 import LayoutEditor, { ProgressBarOverlay, WatermarkOverlay } from "./LayoutEditor";
 import KeyWords from "../components/KeyWords";
+import Menu, { MenuEntry } from "../components/Menu";
 import PostText from "./PostText";
+import ClipShelf from "./ClipShelf";
 import Timeline from "./Timeline";
 
 interface Props {
@@ -21,6 +24,10 @@ interface Props {
   transcript: Transcript | null;
   onTranscript: (t: Transcript) => void;
   onError: (msg: string) => void;
+  /** A render just finished (the shelf of finished clips comes into view). */
+  justRendered?: boolean;
+  /** Every kept clip is rendered and up to date (the job's last step is done). */
+  onAllRendered?: (done: boolean) => void;
 }
 
 type Tab = "clips" | "look";
@@ -29,16 +36,33 @@ type Tab = "clips" | "look";
  * replaces it), so the user comes back to the clip they were on. */
 const lastSelected = new Map<string, string>();
 
+/** The preview shape last picked, and the detail sections left open, kept across clips. */
+let prefer916 = true;
+const openSections = new Set<string>();
+
+function sectionProps(id: string) {
+  return {
+    open: openSections.has(id),
+    onToggle: (e: React.SyntheticEvent<HTMLDetailsElement>) => {
+      if (e.currentTarget.open) openSections.add(id);
+      else openSections.delete(id);
+    },
+  };
+}
+
 /** Open `clipId` selected the next time the review screen of `jobId` shows (My Clips → Edit). */
 export function selectClipOnOpen(jobId: string, clipId: string) {
   lastSelected.set(jobId, clipId);
 }
 
-export default function ReviewView({ job, transcript, onTranscript, onError }: Props) {
+export default function ReviewView({ job, transcript, onTranscript, onError, justRendered = false, onAllRendered }: Props) {
   const text = useT();
   const rv = text.review;
   const [tab, setTab] = useState<Tab>("clips");
   const [clips, setClips] = useState<Clip[] | null>(null);
+  // The latest clips, for actions that run later (Undo in a toast).
+  const clipsRef = useRef<Clip[] | null>(null);
+  clipsRef.current = clips;
   const [selected, setSelected] = useState<string | null>(() => lastSelected.get(job.id) ?? null);
   useEffect(() => {
     if (selected && clips?.some((c) => c.id === selected)) lastSelected.set(job.id, selected);
@@ -226,6 +250,11 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     }
   }
 
+  // Kept clips with an up-to-date rendered file: the shelf, and the last step done.
+  const ready = clips && outdated ? clips.filter((c) => c.keep && c.output && c.renderedKey && !outdated.includes(c.id)) : [];
+  const allRendered = !!clips && !!outdated && ready.length > 0 && ready.length === clips.filter((c) => c.keep).length;
+  useEffect(() => onAllRendered?.(allRendered), [allRendered]);
+
   const reviewKeyRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => reviewKeyRef.current(e);
@@ -249,6 +278,8 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     if (tab !== "clips" || !clips || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+    // Not for the clip behind an open window or menu.
+    if (document.querySelector('[role="dialog"]') || target?.closest('[role="menu"]')) return;
     if (e.key === " ") {
       // Let focused buttons/tabs activate on Space as expected.
       if (target && (target.tagName === "BUTTON" || target.getAttribute("role") === "listbox")) return;
@@ -274,7 +305,17 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   function keepWhere(test: (c: Clip, rank: number) => boolean) {
     if (!clips) return;
     const rank = new Map(best.map((c, i) => [c.id, i]));
-    update(clips.map((c) => ({ ...c, keep: test(c, rank.get(c.id) ?? 0) })));
+    const before = new Map(clips.map((c) => [c.id, c.keep]));
+    const next = clips.map((c) => ({ ...c, keep: test(c, rank.get(c.id) ?? 0) }));
+    update(next);
+    // Every keep decision changed at once: offer the way back.
+    toast.ok(rv.bulkKept(next.filter((c) => c.keep).length), {
+      label: rv.undo,
+      run: () => {
+        const now = clipsRef.current;
+        if (now) update(now.map((c) => (before.has(c.id) ? { ...c, keep: before.get(c.id)! } : c)));
+      },
+    });
   }
 
   function onListKey(e: KeyboardEvent) {
@@ -350,6 +391,19 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
         )}
       </div>
 
+      {tab === "clips" && ready.length > 0 && (
+        <ClipShelf
+          jobId={job.id}
+          clips={ready}
+          justRendered={justRendered}
+          onSelect={(id) => {
+            setSelected(id);
+            document.getElementById(`clip-row-${id}`)?.scrollIntoView({ block: "nearest" });
+          }}
+          onError={onError}
+        />
+      )}
+
       {tab === "clips" && clips.length === 0 && (
         <section className="card">
           <p className="muted">{rv.noMoments}</p>
@@ -375,7 +429,14 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
                 {rv.none}
               </button>
             </div>
-            <ul className="clip-list" role="listbox" aria-label={rv.momentsAria} tabIndex={0} onKeyDown={onListKey}>
+            <ul
+              className="clip-list"
+              role="listbox"
+              aria-label={rv.momentsAria}
+              aria-activedescendant={clip ? `clip-row-${clip.id}` : undefined}
+              tabIndex={0}
+              onKeyDown={onListKey}
+            >
               {clips.map((c, i) => {
                 const stale = outdated?.includes(c.id) && !!c.output;
                 const done = !!c.output && !!c.renderedKey && !stale;
@@ -400,7 +461,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
                         <span className="muted">{i + 1}.</span> {c.title}
                       </span>
                       <span className="clip-row-meta">
-                        {c.aiNote && <span className="badge ai">AI</span>}
+                        {c.aiNote && <span className="badge ai">{rv.aiBadge}</span>}
                         <span>{Math.round((c.end - c.start) / 1000)} s</span>
                         <span className="mini-score" title={rv.score(c.score)}>
                           <span style={{ width: `${c.score}%` }} />
@@ -415,7 +476,8 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
             </ul>
             <span className="hint shortcut-hint">
               <kbd>↑</kbd>
-              <kbd>↓</kbd> {rv.keyMove} · <kbd>{rv.keySpace}</kbd> {rv.keyPlay} · <kbd>K</kbd> {rv.keyKeep} · <kbd>X</kbd> {rv.keyDrop}
+              <kbd>↓</kbd> {rv.keyMove} · <kbd>J</kbd>
+              <kbd>L</kbd> {rv.keyPrevNext} · <kbd>{rv.keySpace}</kbd> {rv.keyPlay} · <kbd>K</kbd> {rv.keyKeep} · <kbd>X</kbd> {rv.keyDrop}
             </span>
             <div className="clip-list-foot">
               {noMore ? (
@@ -831,7 +893,11 @@ function ClipDetail(p: DetailProps) {
   const [trackBox, setTrackBox] = useState<CamRect>({ x: 0.43, y: 0.4, w: 0.14, h: 0.2 });
   const [trackTime, setTrackTime] = useState(0);
   const [frameAspect, setFrameAspect] = useState(16 / 9);
-  const [preview916, setPreview916] = useState(false);
+  const [preview916, setPreview916Raw] = useState(prefer916);
+  const setPreview916 = (on: boolean) => {
+    prefer916 = on;
+    setPreview916Raw(on);
+  };
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
   const [exportingCover, setExportingCover] = useState(false);
   // The job's layout, for the crop strip of clips without their own.
@@ -872,6 +938,8 @@ function ClipDetail(p: DetailProps) {
     };
   }, [followingFace, job.id]);
   const trackDrag = useRef<{ x0: number; y0: number } | null>(null);
+  const layoutDialog = useDialog(editingLayout, () => setEditingLayout(false));
+  const trackDialog = useDialog(trackingOpen && !!frame, () => !trackingBusy && setTrackingOpen(false));
   // Set by Escape, so the blur that follows doesn't save the draft.
   const cancelLine = useRef(false);
 
@@ -930,7 +998,15 @@ function ClipDetail(p: DetailProps) {
     setFrameError(null);
     api
       .layoutFrame(job.id, Math.min(clip.start + 3000, clip.end))
-      .then((path) => alive && setFrame(convertFileSrc(path)))
+      .then((path) => {
+        if (!alive) return;
+        const src = convertFileSrc(path);
+        setFrame(src);
+        // The source's shape, for the 9:16 preview's crop.
+        const img = new Image();
+        img.onload = () => alive && img.naturalWidth > 0 && setFrameAspect(img.naturalWidth / img.naturalHeight);
+        img.src = src;
+      })
       .catch((e) => alive && setFrameError(frameReason(String(e))));
     return () => {
       alive = false;
@@ -967,83 +1043,172 @@ function ClipDetail(p: DetailProps) {
 
   const rendered = clip.output && clip.renderedKey;
 
+  async function exportCover() {
+    setExportingCover(true);
+    try {
+      const l = clip.layout ?? jobLayout;
+      const path = await api.exportCover(job.id, clip.id, !!l?.hook.enabled);
+      toast.ok(rv.coverSaved);
+      revealItemInDir(path).catch(() => {});
+    } catch (e) {
+      p.onError(String(e));
+    } finally {
+      setExportingCover(false);
+    }
+  }
+
+  // What's set in the Framing menu, shown under the controls.
+  const framingSet = [
+    clip.layout && rv.clipLayoutSet,
+    clip.track && rv.tracked(clip.track.length),
+    clip.coverMs != null && rv.coverAt((clip.coverMs / 1000).toFixed(1)),
+  ].filter(Boolean) as string[];
+  const framingEntries: MenuEntry[] = [
+    { label: clip.layout ? rv.editClipLayout : rv.clipLayout, onSelect: () => setEditingLayout(true) },
+    ...(clip.layout ? [{ label: rv.resetLayout, onSelect: () => p.onEdit({ layout: null, renderedKey: null }) }] : []),
+    { label: clip.track ? rv.editTrack : rv.track, disabled: !frame, onSelect: () => setTrackingOpen(true) },
+    ...(clip.track ? [{ label: rv.clearTrack, onSelect: () => p.onEdit({ track: null, renderedKey: null }) }] : []),
+    "separator",
+    { heading: rv.coverHeading },
+    {
+      label: rv.setCoverHere((p.position / 1000).toFixed(1)),
+      hint: rv.coverTitle,
+      onSelect: () => p.onEdit({ coverMs: Math.round(p.position) }),
+    },
+    { label: exportingCover ? rv.exporting : rv.exportCover, disabled: exportingCover, onSelect: exportCover },
+  ];
+
   return (
     <section className="card clip-detail">
-      <div className="clip-media">
-        {(p.videoClip || frame) && (
-          <div className="clip-view-toggle segmented" role="group" aria-label="Preview aspect">
-            <button className={!preview916 ? "active" : ""} onClick={() => setPreview916(false)}>
-              16:9
-            </button>
-            <button className={preview916 ? "active" : ""} onClick={() => setPreview916(true)}>
-              9:16
-            </button>
-          </div>
-        )}
-        {preview916 && (p.videoClip || frame) ? (
-          <ClipPreview916
-            layout={clip.layout ?? jobLayout}
-            captionStyle={captionStyle}
-            clip={clip}
-            words={words}
-            position={p.position}
-            frame={frame}
-            frameAspect={frameAspect}
-            videoClip={p.videoClip}
-            videoRef={p.videoRef}
-            playing={p.playing}
-            hookTitle={p.hookTitle?.text || clip.title}
-            language={p.translateTo ?? job.language}
-            onStop={p.onStop}
-            onPosition={p.onPosition}
-          />
-        ) : p.videoClip ? (
-          <video
-            ref={p.videoRef}
-            key={p.videoClip.src}
-            src={p.videoClip.src}
-            className="clip-frame"
-            playsInline
-            onLoadedMetadata={(e) => {
-              e.currentTarget.currentTime = p.videoClip!.offsetMs / 1000;
-              if (p.playing) e.currentTarget.play().catch(() => {});
-            }}
-            onTimeUpdate={(e) => {
-              const rel = e.currentTarget.currentTime * 1000 - p.videoClip!.offsetMs;
-              if (rel >= p.videoClip!.durationMs) {
-                p.onStop();
-              } else {
-                p.onPosition(Math.max(0, rel));
-              }
-            }}
-            onEnded={p.onStop}
-          />
-        ) : frame ? (
-          <img
-            src={frame}
-            alt=""
-            className="clip-frame"
-            onLoad={(e) => {
-              const img = e.currentTarget;
-              if (img.naturalWidth && img.naturalHeight) setFrameAspect(img.naturalWidth / img.naturalHeight);
-            }}
-          />
-        ) : (
-          frameError ? (
-            <button className="clip-frame empty" onClick={() => setFrameTry((n) => n + 1)} title={rv.tryAgain}>
-              <span className="hint">
-                {rv.noFrame(frameError)}
-                <br />
-                {rv.clickRetry}
-              </span>
-            </button>
+      <div className={`clip-top ${preview916 ? "is-916" : ""}`}>
+        <div className="clip-media">
+          {(p.videoClip || frame) && (
+            <div className="clip-view-toggle segmented" role="group" aria-label={rv.previewShape}>
+              <button className={!preview916 ? "active" : ""} onClick={() => setPreview916(false)}>
+                16:9
+              </button>
+              <button className={preview916 ? "active" : ""} onClick={() => setPreview916(true)}>
+                9:16
+              </button>
+            </div>
+          )}
+          {preview916 && (p.videoClip || frame) ? (
+            <ClipPreview916
+              layout={clip.layout ?? jobLayout}
+              captionStyle={captionStyle}
+              clip={clip}
+              words={words}
+              position={p.position}
+              frame={frame}
+              frameAspect={frameAspect}
+              videoClip={p.videoClip}
+              videoRef={p.videoRef}
+              playing={p.playing}
+              hookTitle={p.hookTitle?.text || clip.title}
+              language={p.translateTo ?? job.language}
+              onStop={p.onStop}
+              onPosition={p.onPosition}
+            />
+          ) : p.videoClip ? (
+            <video
+              ref={p.videoRef}
+              key={p.videoClip.src}
+              src={p.videoClip.src}
+              className="clip-frame"
+              playsInline
+              onLoadedMetadata={(e) => {
+                e.currentTarget.currentTime = p.videoClip!.offsetMs / 1000;
+                if (p.playing) e.currentTarget.play().catch(() => {});
+              }}
+              onTimeUpdate={(e) => {
+                const rel = e.currentTarget.currentTime * 1000 - p.videoClip!.offsetMs;
+                if (rel >= p.videoClip!.durationMs) {
+                  p.onStop();
+                } else {
+                  p.onPosition(Math.max(0, rel));
+                }
+              }}
+              onEnded={p.onStop}
+            />
+          ) : frame ? (
+            <img
+              src={frame}
+              alt=""
+              className="clip-frame"
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth && img.naturalHeight) setFrameAspect(img.naturalWidth / img.naturalHeight);
+              }}
+            />
           ) : (
-            <div className="clip-frame skeleton-block" />
-          )
-        )}
-        <button className="play-btn" onClick={p.onPlay} disabled={p.loadingAudio} aria-label={p.playing ? rv.stop : rv.play}>
-          {p.loadingAudio ? <span className="spinner" aria-hidden="true" /> : p.playing ? "■" : "▶"}
-        </button>
+            frameError ? (
+              <button className="clip-frame empty" onClick={() => setFrameTry((n) => n + 1)} title={rv.tryAgain}>
+                <span className="hint">
+                  {rv.noFrame(frameError)}
+                  <br />
+                  {rv.clickRetry}
+                </span>
+              </button>
+            ) : (
+              <div className="clip-frame skeleton-block" />
+            )
+          )}
+          <button className="play-btn" onClick={p.onPlay} disabled={p.loadingAudio} aria-label={p.playing ? rv.stop : rv.play}>
+            {p.loadingAudio ? <span className="spinner" aria-hidden="true" /> : p.playing ? "■" : "▶"}
+          </button>
+        </div>
+
+        <div className="clip-summary">
+          <label className="title-field" title={rv.renameTitle}>
+            <input
+              className="title"
+              value={clip.title}
+              onChange={(e) => p.onEdit({ title: e.target.value })}
+              aria-label={rv.clipTitle}
+            />
+            <span className="title-pencil" aria-hidden="true">✎</span>
+          </label>
+
+          <div className="chips">
+            {clip.reasons.map((r) => (
+              <span key={r} className={`chip ${r === "AI pick" ? "ai" : ""}`}>
+                {reasonText(r, text)}
+              </span>
+            ))}
+          </div>
+          {clip.aiNote && <p className="ai-note">{clip.aiNote}</p>}
+
+          <div className="clip-controls">
+            <label className="check">
+              <input type="checkbox" checked={clip.keep} onChange={(e) => p.onEdit({ keep: e.target.checked })} />
+              {rv.keepClip(p.number)}
+            </label>
+            <Menu label={rv.framing} active={framingSet.length > 0} entries={framingEntries} />
+            <label className="check" title={rv.captionsTitle}>
+              <input
+                type="checkbox"
+                checked={clip.showCaptions !== false}
+                onChange={(e) => p.onEdit({ showCaptions: e.target.checked, renderedKey: null })}
+              />
+              {rv.captions}
+            </label>
+            <label className="check" title={rv.tightenTitle}>
+              <input
+                type="checkbox"
+                checked={!!clip.tightenPauses}
+                onChange={(e) => p.onEdit({ tightenPauses: e.target.checked, renderedKey: null })}
+              />
+              {rv.tighten}
+            </label>
+            <span className="score" title={rv.scoreTitle}>
+              <span className="score-label">{rv.score(clip.score)}</span>
+              <span className="score-bar">
+                <span style={{ width: `${clip.score}%` }} />
+              </span>
+            </span>
+          </div>
+          {framingSet.length > 0 && <span className="hint clip-state">{framingSet.join(" · ")}</span>}
+        </div>
       </div>
 
       <Timeline
@@ -1056,149 +1221,23 @@ function ClipDetail(p: DetailProps) {
         onDraft={setDragged}
       />
 
-      <div className="row spread">
-        <div className="row">
-          <label className="check">
-            <input type="checkbox" checked={clip.keep} onChange={(e) => p.onEdit({ keep: e.target.checked })} />
-            {rv.keepClip(p.number)}
-          </label>
-          <button className="small-btn" onClick={() => setEditingLayout(true)}>
-            {clip.layout
-              ? text.locale.startsWith("es")
-                ? "Diseño propio ✓"
-                : "Custom crop ✓"
-              : text.locale.startsWith("es")
-                ? "Recorte del clip"
-                : "Clip crop"}
-          </button>
-          {clip.layout && (
-            <button className="link-btn" onClick={() => p.onEdit({ layout: null, renderedKey: null })}>
-              {text.locale.startsWith("es") ? "Restablecer" : "Reset"}
-            </button>
-          )}
-          <button className="small-btn" onClick={() => setTrackingOpen(true)} disabled={!frame}>
-            {clip.track
-              ? text.locale.startsWith("es")
-                ? `Seguimiento (${clip.track.length}) ✓`
-                : `Tracked (${clip.track.length}) ✓`
-              : text.locale.startsWith("es")
-                ? "Seguir personaje"
-                : "Track character"}
-          </button>
-          {clip.track && (
-            <button className="link-btn" onClick={() => p.onEdit({ track: null, renderedKey: null })}>
-              {text.locale.startsWith("es") ? "Quitar seguimiento" : "Clear track"}
-            </button>
-          )}
-          <label
-            className="check"
-            title={
-              text.locale.startsWith("es")
-                ? "Activa o desactiva los subtítulos quemados solo en este clip"
-                : "Show or hide burned-in captions for this clip only"
-            }
-          >
-            <input
-              type="checkbox"
-              checked={clip.showCaptions !== false}
-              onChange={(e) => p.onEdit({ showCaptions: e.target.checked, renderedKey: null })}
-            />
-            {text.locale.startsWith("es") ? "Subtítulos" : "Captions"}
-          </label>
-          <label
-            className="check"
-            title={
-              text.locale.startsWith("es")
-                ? "Recorta pausas largas (>1.5s de silencio) en el render"
-                : "Jump-cut long silent pauses (>1.5s) when rendering"
-            }
-          >
-            <input
-              type="checkbox"
-              checked={!!clip.tightenPauses}
-              onChange={(e) => p.onEdit({ tightenPauses: e.target.checked, renderedKey: null })}
-            />
-            {text.locale.startsWith("es") ? "Cortar pausas" : "Tighten pauses"}
-          </label>
-          <button
-            className="small-btn"
-            onClick={() => p.onEdit({ coverMs: Math.round(p.position) })}
-            title={
-              text.locale.startsWith("es")
-                ? "Usa el instante actual como portada del clip (por defecto es el primer frame)"
-                : "Use the current playback position as this clip's cover frame (default is the 1st frame)"
-            }
-          >
-            {clip.coverMs != null
-              ? text.locale.startsWith("es")
-                ? `Portada (${(clip.coverMs / 1000).toFixed(1)}s) ✓`
-                : `Cover (${(clip.coverMs / 1000).toFixed(1)}s) ✓`
-              : text.locale.startsWith("es")
-                ? "Portada aquí"
-                : "Set cover"}
-          </button>
-          <button
-            className="small-btn"
-            disabled={exportingCover}
-            onClick={async () => {
-              setExportingCover(true);
-              try {
-                const l = clip.layout ?? jobLayout;
-                const path = await api.exportCover(job.id, clip.id, !!l?.hook.enabled);
-                toast.ok(text.locale.startsWith("es") ? "Portada guardada" : "Cover saved");
-                revealItemInDir(path).catch(() => {});
-              } catch (e) {
-                p.onError(String(e));
-              } finally {
-                setExportingCover(false);
-              }
-            }}
-          >
-            {exportingCover
-              ? text.locale.startsWith("es")
-                ? "Exportando…"
-                : "Exporting…"
-              : text.locale.startsWith("es")
-                ? "Exportar portada"
-                : "Export cover"}
-          </button>
-        </div>
-        <span className="score" title={rv.scoreTitle}>
-          <span className="score-label">{rv.score(clip.score)}</span>
-          <span className="score-bar">
-            <span style={{ width: `${clip.score}%` }} />
-          </span>
-        </span>
-      </div>
-
-      <label className="title-field" title={rv.renameTitle}>
-        <input
-          className="title"
-          value={clip.title}
-          onChange={(e) => p.onEdit({ title: e.target.value })}
-          aria-label={rv.clipTitle}
-        />
-        <span className="title-pencil" aria-hidden="true">✎</span>
-      </label>
-
-      <div className="chips">
-        {clip.reasons.map((r) => (
-          <span key={r} className={`chip ${r === "AI pick" ? "ai" : ""}`}>
-            {reasonText(r, text)}
-          </span>
-        ))}
-      </div>
-      {clip.aiNote && <p className="ai-note">{clip.aiNote}</p>}
-
       {draft === null ? (
-        <div className="clip-text-row">
-          <p className="clip-text">{words.length === 0 ? "…" : clipText}</p>
-          {words.length > 0 && (
-            <button className="small-btn" onClick={() => setDraft(clipText)} title={rv.editTextTitle}>
-              {rv.editText}
-            </button>
-          )}
-        </div>
+        <KeyWords
+          jobId={job.id}
+          clipId={clip.id}
+          words={words}
+          translated={!!p.translateTo}
+          onChange={p.onKeyWords}
+          onError={p.onError}
+          plain={<p className="clip-text">{words.length === 0 ? "…" : clipText}</p>}
+          actions={
+            words.length > 0 && (
+              <button className="small-btn" onClick={() => setDraft(clipText)} title={rv.editTextTitle}>
+                {rv.editText}
+              </button>
+            )
+          }
+        />
       ) : (
         <div className="text-fix">
           <textarea
@@ -1232,8 +1271,11 @@ function ClipDetail(p: DetailProps) {
       )}
 
       {p.translateTo && (
-        <div className="translation">
-          <span className="field-label">{rv.captionsIn(languageLabel(p.translateTo))}</span>
+        <details className="clip-section translation" {...sectionProps("translation")}>
+          <summary>
+            <span>{rv.captionsIn(languageLabel(p.translateTo))}</span>
+            <span className="hint">{p.translation ? rv.lines(p.translation.length) : rv.translatedOnRender}</span>
+          </summary>
           {p.hookTitle && (
             <div className="translation-hook" title={p.hookTitle.source}>
               <span className="hint">{rv.hookLabel}</span>
@@ -1254,26 +1296,25 @@ function ClipDetail(p: DetailProps) {
           {(p.translation || p.hookTitle) && !fixingLine && (
             <span className="hint">{rv.lineHint}</span>
           )}
-        </div>
+        </details>
       )}
 
-      <KeyWords
-        jobId={job.id}
-        clipId={clip.id}
-        words={words}
-        translated={!!p.translateTo}
-        onChange={p.onKeyWords}
-        onError={p.onError}
-      />
-
-      <PostText jobId={job.id} clipId={clip.id} keptIds={p.keptIds} aiName={p.aiName} />
+      <PostText jobId={job.id} clipId={clip.id} keptIds={p.keptIds} aiName={p.aiName} sectionProps={sectionProps("post")} />
 
       {editingLayout && (
         <div className="modal-backdrop" onClick={() => setEditingLayout(false)}>
-          <div className="modal modal-wide card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={layoutDialog}
+            className="modal modal-wide card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clip-layout-title"
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="row spread">
-              <h2>{text.locale.startsWith("es") ? `Recorte: ${clip.title}` : `Clip crop: ${clip.title}`}</h2>
-              <button className="small-btn" onClick={() => setEditingLayout(false)} aria-label="Close">
+              <h2 id="clip-layout-title">{rv.layoutTitle(clip.title)}</h2>
+              <button className="small-btn" onClick={() => setEditingLayout(false)} aria-label={rv.close}>
                 ×
               </button>
             </div>
@@ -1289,17 +1330,23 @@ function ClipDetail(p: DetailProps) {
 
       {trackingOpen && frame && (
         <div className="modal-backdrop" onClick={() => !trackingBusy && setTrackingOpen(false)}>
-          <div className="modal modal-wide card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={trackDialog}
+            className="modal modal-wide card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clip-track-title"
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="row spread">
-              <h2>{text.locale.startsWith("es") ? "Seguir personaje u objeto" : "Track character or object"}</h2>
-              <button className="small-btn" onClick={() => !trackingBusy && setTrackingOpen(false)} aria-label="Close">
+              <h2 id="clip-track-title">{rv.trackTitle}</h2>
+              <button className="small-btn" onClick={() => !trackingBusy && setTrackingOpen(false)} aria-label={rv.close}>
                 ×
               </button>
             </div>
             <p className="hint">
-              {text.locale.startsWith("es")
-                ? "Haz clic o arrastra sobre el personaje u objeto en la imagen para que la cámara vertical lo siga."
-                : "Click or drag a box around the character or object on the frame so the vertical crop follows them."}
+              {rv.trackHelp}
             </p>
             <div
               className="track-stage"
@@ -1383,7 +1430,7 @@ function ClipDetail(p: DetailProps) {
                       step={100}
                       value={Math.min(trackTime, dur)}
                       onChange={(e) => setTrackTime(Number(e.target.value))}
-                      aria-label={text.locale.startsWith("es") ? "Tiempo del clip" : "Clip time"}
+                      aria-label={rv.clipTime}
                     />
                     <div className="track-dots" aria-hidden="true">
                       {keys.map((k, i) => (
@@ -1405,20 +1452,16 @@ function ClipDetail(p: DetailProps) {
                     <div className="row">
                       <span className="hint">{(trackTime / 1000).toFixed(1)}s</span>
                       <button type="button" className="small-btn" onClick={pinManual}>
-                        {text.locale.startsWith("es") ? "Fijar fotograma clave" : "Pin keyframe"}
+                        {rv.pinPoint}
                       </button>
                       {nearIdx >= 0 && (
                         <button type="button" className="small-btn" onClick={removeNear}>
-                          {text.locale.startsWith("es") ? "Quitar punto" : "Remove keyframe"}
+                          {rv.removePoint}
                         </button>
                       )}
                     </div>
                     <span className="hint">
-                      {keys.length > 0
-                        ? text.locale.startsWith("es")
-                          ? `${keys.length} puntos (${keys.filter((k) => k.manual).length} manuales)`
-                          : `${keys.length} keyframes (${keys.filter((k) => k.manual).length} manual)`
-                        : ""}
+                      {keys.length > 0 ? rv.points(keys.length, keys.filter((k) => k.manual).length) : ""}
                     </span>
                   </div>
                 </div>
@@ -1426,9 +1469,7 @@ function ClipDetail(p: DetailProps) {
             })()}
             <div className="row spread">
               <span className="hint">
-                {text.locale.startsWith("es")
-                  ? "Funciona con los diseños Centro, Apilado y cámara flotante con fondo Centro."
-                  : "Works with Center, Stacked, and floating cam with Center background."}
+                {rv.trackWorksWith}
               </span>
               <div className="row">
                 <button
@@ -1466,7 +1507,7 @@ function ClipDetail(p: DetailProps) {
                       const refMs = Math.min(3000, Math.max(0, clip.end - clip.start));
                       const merged = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox, clip.track);
                       p.onEdit({ track: merged, renderedKey: null });
-                      toast.ok(text.locale.startsWith("es") ? `Seguimiento guardado (${merged.length} puntos)` : `Tracking saved (${merged.length} keyframes)`);
+                      toast.ok(rv.trackSaved(merged.length));
                     } catch (e) {
                       p.onError(String(e));
                     } finally {
@@ -1474,13 +1515,7 @@ function ClipDetail(p: DetailProps) {
                     }
                   }}
                 >
-                  {trackingBusy && !followingFace
-                    ? text.locale.startsWith("es")
-                      ? "Siguiendo…"
-                      : "Tracking…"
-                    : text.locale.startsWith("es")
-                      ? "Seguir ahora"
-                      : "Track now"}
+                  {trackingBusy && !followingFace ? rv.trackingNow : rv.trackNow}
                 </button>
               </div>
             </div>

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { SyntheticEvent, useEffect, useState } from "react";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { api, events, Post } from "../lib/api";
 import { confirmIfBusy } from "../lib/busy";
 import { copyText } from "../lib/clipboard";
@@ -12,10 +13,12 @@ interface Props {
   keptIds: string[];
   /** The cloud AI's name, or null for the local model. */
   aiName: string | null;
+  /** Open state of the collapsible section, kept across clips by the parent. */
+  sectionProps: { open: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void };
 }
 
 /** A clip's post text (posts.rs): title, caption and hashtags to paste when posting it. */
-export default function PostText({ jobId, clipId, keptIds, aiName }: Props) {
+export default function PostText({ jobId, clipId, keptIds, aiName, sectionProps }: Props) {
   const text = useT();
   const rv = text.review;
   const [posts, setPosts] = useState<Record<string, Post>>({});
@@ -74,10 +77,20 @@ export default function PostText({ jobId, clipId, keptIds, aiName }: Props) {
   // "Write" does this clip and every kept clip that has no text yet, sharing the model's start.
   const missing = [...new Set([clipId, ...keptIds])].filter((id) => !posts[id]);
 
+  // Writing again replaces the text, edits included: ask first.
+  const rewrite = async () => {
+    const ok = await ask(rv.postRewriteAsk, { title: rv.postRewrite, kind: "warning", okLabel: rv.postRewrite, cancelLabel: text.job.cancel });
+    if (ok) write([clipId]);
+  };
+
   return (
-    <div className="post-text">
+    <details className="clip-section post-text" {...sectionProps}>
+      <summary>
+        <span>{rv.postText}</span>
+        <span className="hint post-summary">{writing ? progress || rv.postWriting : post?.title || rv.postNone}</span>
+      </summary>
       <div className="row spread">
-        <span className="field-label">{rv.postText}</span>
+        <span className="hint">{aiName ? rv.postHintCloud(aiName) : rv.postHintLocal}</span>
         {writing ? (
           <span className="row">
             <span className="hint">{progress || rv.postWriting}</span>
@@ -90,7 +103,7 @@ export default function PostText({ jobId, clipId, keptIds, aiName }: Props) {
             <button className="small-btn" onClick={() => draft && copy(all(draft))}>
               {rv.postCopyAll}
             </button>
-            <button className="link-btn" onClick={() => write([clipId])} title={rv.postRewriteTitle}>
+            <button className="link-btn" onClick={rewrite} title={rv.postRewriteTitle}>
               {rv.postRewrite}
             </button>
           </span>
@@ -129,9 +142,7 @@ export default function PostText({ jobId, clipId, keptIds, aiName }: Props) {
             />
           </label>
         </div>
-      ) : (
-        !writing && <span className="hint">{aiName ? rv.postHintCloud(aiName) : rv.postHintLocal}</span>
-      )}
-    </div>
+      ) : null}
+    </details>
   );
 }

@@ -185,16 +185,6 @@ export default function NewJob({
         </div>
       )}
 
-      <LatestStreams
-        channels={settings.channels}
-        jobs={jobs}
-        statusLabels={statusLabels}
-        starting={startingUrl}
-        disabled={starting || !lengthsValid}
-        onPick={(u) => start(u)}
-        onOpenJob={onOpenJob}
-      />
-
       <section className={`card new-source ${dragging ? "drop-target" : ""}`}>
         <div className="segmented">
           <button className={kind === "url" ? "active" : ""} onClick={() => setKind("url")}>{n.streamLink}</button>
@@ -232,10 +222,20 @@ export default function NewJob({
           ) : (
             n.fileHint
           )}
-          {n.dropHint}
         </span>
+        <span className="hint">{n.dropHint}</span>
         {!lengthsValid && <span className="warn-text small">{n.lengthsInvalid}</span>}
       </section>
+
+      <LatestStreams
+        channels={settings.channels}
+        jobs={jobs}
+        statusLabels={statusLabels}
+        starting={startingUrl}
+        disabled={starting || !lengthsValid}
+        onPick={(u) => start(u)}
+        onOpenJob={onOpenJob}
+      />
 
       <details className="card more-options">
         <summary>
@@ -268,6 +268,7 @@ export default function NewJob({
             <select value={crop} onChange={(e) => setCrop(e.target.value as Settings["cropMode"])}>
               {CROP_MODES.map((c) => <option key={c.id} value={c.id}>{(text.cropModes as Record<string, { label: string }>)[c.id]?.label ?? c.label}</option>)}
             </select>
+            <span className="hint">{n.layoutFallbackHint}</span>
           </label>
         </div>
         <label>

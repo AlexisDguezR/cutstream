@@ -125,6 +125,9 @@ export default function Timeline({ start, end, durationMs, loudness, playhead, o
             role="slider"
             tabIndex={0}
             aria-label={edge === "start" ? tl.clipStart : tl.clipEnd}
+            aria-valuemin={0}
+            aria-valuemax={durationMs}
+            aria-valuenow={Math.round(edge === "start" ? s : e)}
             aria-valuetext={formatTime(edge === "start" ? s : e)}
             onKeyDown={(ev) => {
               // Arrows nudge 1 s; with Shift, 5 s.

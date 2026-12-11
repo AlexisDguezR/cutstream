@@ -58,11 +58,20 @@ function formatDate(d: string | null): string | null {
   return date.toLocaleDateString(t().locale, { month: "short", day: "numeric", year: "numeric" });
 }
 
-function StepTracker({ job }: { job: Job }) {
+function StepTracker({ job, finished }: { job: Job; finished: boolean }) {
   const steps = useT().job.steps;
   const current = STEPS.findIndex((s) => (s.statuses as readonly string[]).includes(job.status));
-  // Failed/cancelled: show how far it got from what exists.
-  const reached = current >= 0 ? current : job.wordCount != null ? 2 : job.audioPath || job.videoPath ? 1 : 0;
+  // Failed/cancelled: show how far it got from what exists. Every kept clip
+  // rendered and up to date: all steps are done.
+  const reached = finished
+    ? STEPS.length
+    : current >= 0
+      ? current
+      : job.wordCount != null
+        ? 2
+        : job.audioPath || job.videoPath
+          ? 1
+          : 0;
   const stopped = current < 0;
   return (
     <ol className="steps">
@@ -86,6 +95,16 @@ export default function JobView({ initial, debugMode = false, onNew, onDeleted }
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [live, setLive] = useState<Word[]>([]);
+  // Every kept clip is rendered and up to date (reported by the review).
+  const [allRendered, setAllRendered] = useState(false);
+  // A render just ended here: the review brings the finished clips into view.
+  const [justRendered, setJustRendered] = useState(false);
+  const lastStatus = useRef(initial.status);
+  useEffect(() => {
+    if (lastStatus.current === "rendering" && job.status === "review") setJustRendered(true);
+    else if (job.status !== "review") setJustRendered(false);
+    lastStatus.current = job.status;
+  }, [job.status]);
   const liveBox = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
@@ -280,7 +299,7 @@ export default function JobView({ initial, debugMode = false, onNew, onDeleted }
         )}
       </header>
 
-      <StepTracker job={job} />
+      <StepTracker job={job} finished={job.status === "review" && allRendered} />
 
       {job.status === "failed" && (
         <div className="banner error banner-action">
@@ -391,7 +410,7 @@ export default function JobView({ initial, debugMode = false, onNew, onDeleted }
         </section>
       )}
 
-      {done && (
+      {job.status === "transcribed" && (
         <section className="card">
           <div className="stats">
             <div>
@@ -420,13 +439,46 @@ export default function JobView({ initial, debugMode = false, onNew, onDeleted }
 
       {job.status === "review" && job.error && <div className="banner warn">{job.error}</div>}
 
-      {job.status === "review" && <ReviewView job={job} transcript={transcript} onTranscript={setTranscript} onError={toast.error} />}
+      {job.status === "review" && (
+        <ReviewView
+          job={job}
+          transcript={transcript}
+          onTranscript={setTranscript}
+          onError={toast.error}
+          justRendered={justRendered}
+          onAllRendered={setAllRendered}
+        />
+      )}
 
       {done && (
-        <details className="card">
+        <details className="card about-stream">
           <summary>
-            <h2>{jt.fullTranscript}</h2>
+            <h2>{job.status === "review" ? jt.aboutStream : jt.fullTranscript}</h2>
           </summary>
+          {job.status === "review" && (
+            <>
+              <div className="stats">
+                <div>
+                  <span className="stat-value">{job.durationMs != null ? formatTime(job.durationMs) : "?"}</span>
+                  <span className="hint">{jt.length}</span>
+                </div>
+                <div>
+                  <span className="stat-value">{languageName(job.language)}</span>
+                  <span className="hint">{jt.language}</span>
+                </div>
+                <div>
+                  <span className="stat-value">{job.wordCount?.toLocaleString(text.locale) ?? "?"}</span>
+                  <span className="hint">{jt.words}</span>
+                </div>
+              </div>
+              {media && (
+                <div className="actions">
+                  <button onClick={() => run(() => revealItemInDir(media))}>{revealLabel()}</button>
+                </div>
+              )}
+              <h2>{jt.fullTranscript}</h2>
+            </>
+          )}
           {!transcript ? (
             <p className="muted">{text.common.loading}</p>
           ) : lines.length === 0 ? (

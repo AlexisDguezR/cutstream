@@ -5,10 +5,16 @@ import { error as logError } from "@tauri-apps/plugin-log";
 
 export type ToastKind = "ok" | "error" | "info";
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface Toast {
   id: number;
   kind: ToastKind;
   text: string;
+  action?: ToastAction;
 }
 
 type Listener = (toasts: Toast[]) => void;
@@ -26,18 +32,20 @@ export function dismiss(id: number) {
   emit();
 }
 
-function show(kind: ToastKind, text: string) {
-  // The same message twice in a row: keep one.
-  if (toasts.some((t) => t.text === text)) return;
+function show(kind: ToastKind, text: string, action?: ToastAction) {
+  // The same message twice in a row: keep one (a new action replaces the old).
+  const same = toasts.find((t) => t.text === text);
+  if (same && !action) return;
+  if (same) dismiss(same.id);
   const id = nextId++;
-  toasts = [...toasts.slice(-3), { id, kind, text }];
+  toasts = [...toasts.slice(-3), { id, kind, text, action }];
   emit();
-  // Errors stay longer: they usually need reading.
-  window.setTimeout(() => dismiss(id), kind === "error" ? 9000 : 3500);
+  // Errors stay longer: they usually need reading. So does a toast with an action.
+  window.setTimeout(() => dismiss(id), kind === "error" ? 9000 : action ? 7000 : 3500);
 }
 
 export const toast = {
-  ok: (text: string) => show("ok", text),
+  ok: (text: string, action?: ToastAction) => show("ok", text, action),
   info: (text: string) => show("info", text),
   // Also written to the log file, for bug reports.
   error: (e: unknown) => {
