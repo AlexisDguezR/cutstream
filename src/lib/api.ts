@@ -323,6 +323,7 @@ export interface Settings {
   maxClipSeconds: number;
   outputDir: string;
   defaultPrompt: string;
+  normalizeAudio: boolean;
 }
 
 export interface ToolStatus {
@@ -411,6 +412,8 @@ export interface Clip {
   layout?: Layout | null;
   /** Tracked horizontal path for panning the gameplay crop along a subject. */
   track?: TrackKey[] | null;
+  showCaptions?: boolean | null;
+  tightenPauses?: boolean;
 }
 
 export interface TrackKey {

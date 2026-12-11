@@ -100,6 +100,8 @@ pub struct Settings {
     pub output_dir: String,
     /// Default instructions sent to Claude along with the transcript.
     pub default_prompt: String,
+    /// Normalize exported clip audio to -14 LUFS (`ffmpeg` `loudnorm`).
+    pub normalize_audio: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -148,6 +150,7 @@ impl Default for Settings {
             min_clip_seconds: 20,
             max_clip_seconds: 60,
             output_dir: String::new(),
+            normalize_audio: false,
             default_prompt: "Find the funniest and most interesting moments of this stream. \
 Each clip must make sense on its own and hook the viewer in the first 3 seconds."
                 .into(),

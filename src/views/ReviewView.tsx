@@ -2,12 +2,15 @@ import { wordFixes } from "../lib/textEdit";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, CamRect, events, Clip, Layout, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
+import { api, CamRect, CaptionStyle, events, Clip, Layout, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
 import { toast } from "../lib/toast";
 import { cropShare, trackX } from "../lib/track";
 import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
 import { Dict, t, useT } from "../i18n";
+import CaptionPreview from "./CaptionPreview";
+import { CtaOverlay } from "./CtaEditor";
+import { HookOverlay } from "./HookEditor";
 import LayoutEditor from "./LayoutEditor";
 import KeyWords from "../components/KeyWords";
 import PostText from "./PostText";
@@ -569,6 +572,228 @@ function frameReason(error: string): string {
   return short.endsWith(".") || short.endsWith("…") ? short : `${short}.`;
 }
 
+const PV_W = 252;
+const PV_H = 448;
+const PV_K = PV_W / 1080;
+
+/** Live 9:16 composited preview of the clip with layout, tracking, captions, hook, and bar CTA. */
+function ClipPreview916({
+  layout,
+  captionStyle,
+  clip,
+  words,
+  position,
+  frame,
+  frameAspect,
+  videoClip,
+  videoRef,
+  playing,
+  hookTitle,
+  language,
+  onStop,
+  onPosition,
+}: {
+  layout: Layout | null;
+  captionStyle: CaptionStyle | null;
+  clip: Clip;
+  words: Word[];
+  position: number;
+  frame: string | null;
+  frameAspect: number;
+  videoClip: { src: string; offsetMs: number; durationMs: number } | null;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  playing: boolean;
+  hookTitle: string;
+  language: string | null;
+  onStop: () => void;
+  onPosition: (ms: number) => void;
+}) {
+  const camVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cx = trackX(clip.track ?? [], position) ?? 0.5;
+  const kind = layout?.kind ?? "blur";
+
+  function coverStyle(boxW: number, boxH: number, centerX: number): React.CSSProperties {
+    const scaledW = Math.max(boxW, boxH * frameAspect);
+    const scaledH = scaledW / frameAspect;
+    const maxLeft = Math.max(0, scaledW - boxW);
+    const left = -Math.min(Math.max(centerX * scaledW - boxW / 2, 0), maxLeft);
+    const top = -(scaledH - boxH) / 2;
+    return { position: "absolute", width: scaledW, height: scaledH, left, top, maxWidth: "none", maxHeight: "none" };
+  }
+
+  function camCropStyle(cam: CamRect): React.CSSProperties {
+    return {
+      position: "absolute",
+      width: `${(1 / cam.w) * 100}%`,
+      height: `${(1 / cam.h) * 100}%`,
+      left: `${-(cam.x / cam.w) * 100}%`,
+      top: `${-(cam.y / cam.h) * 100}%`,
+      maxWidth: "none",
+      maxHeight: "none",
+    };
+  }
+
+  function syncCam(main: HTMLVideoElement) {
+    const cam = camVideoRef.current;
+    if (!cam) return;
+    if (Math.abs(cam.currentTime - main.currentTime) > 0.08) cam.currentTime = main.currentTime;
+    if (main.paused && !cam.paused) cam.pause();
+    else if (!main.paused && cam.paused) cam.play().catch(() => {});
+  }
+
+  const renderMain = (style: React.CSSProperties) =>
+    videoClip ? (
+      <video
+        ref={videoRef}
+        key={videoClip.src}
+        src={videoClip.src}
+        style={style}
+        playsInline
+        onLoadedMetadata={(e) => {
+          e.currentTarget.currentTime = videoClip.offsetMs / 1000;
+          if (playing) e.currentTarget.play().catch(() => {});
+        }}
+        onTimeUpdate={(e) => {
+          syncCam(e.currentTarget);
+          const rel = e.currentTarget.currentTime * 1000 - videoClip.offsetMs;
+          if (rel >= videoClip.durationMs) onStop();
+          else onPosition(Math.max(0, rel));
+        }}
+        onPlay={(e) => syncCam(e.currentTarget)}
+        onPause={(e) => syncCam(e.currentTarget)}
+        onEnded={onStop}
+      />
+    ) : frame ? (
+      <img src={frame} alt="" style={style} />
+    ) : null;
+
+  const renderCam = (cam: CamRect) => {
+    const style = camCropStyle(cam);
+    return videoClip ? (
+      <video
+        ref={camVideoRef}
+        key={`cam:${videoClip.src}`}
+        src={videoClip.src}
+        style={style}
+        muted
+        playsInline
+        onLoadedMetadata={(e) => {
+          e.currentTarget.currentTime = videoRef.current?.currentTime ?? videoClip.offsetMs / 1000;
+          if (playing) e.currentTarget.play().catch(() => {});
+        }}
+      />
+    ) : frame ? (
+      <img src={frame} alt="" style={style} />
+    ) : null;
+  };
+
+  // Active caption chunk at `clip.start + position`.
+  let capWords: string[] = [];
+  let capActive = -1;
+  if (clip.showCaptions !== false && captionStyle && words.length > 0) {
+    const absMs = clip.start + position;
+    const maxW = Math.max(1, captionStyle.maxWords);
+    let idx = words.findIndex((w) => absMs >= w.start && absMs <= w.end);
+    if (idx < 0) {
+      for (let i = words.length - 1; i >= 0; i--) {
+        if (words[i].start <= absMs) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx < 0) idx = 0;
+    const chunkStart = Math.floor(idx / maxW) * maxW;
+    const chunk = words.slice(chunkStart, chunkStart + maxW);
+    capWords = chunk.map((w) => w.text);
+    capActive = playing ? idx - chunkStart : 0;
+  }
+
+  let content: React.ReactNode;
+  if (kind === "center") {
+    content = <div className="pv-layer" style={{ inset: 0, overflow: "hidden" }}>{renderMain(coverStyle(PV_W, PV_H, cx))}</div>;
+  } else if (kind === "stacked" && layout) {
+    const camH = Math.round(PV_H * layout.camHeight);
+    content = (
+      <>
+        <div className="pv-layer" style={{ top: 0, left: 0, width: PV_W, height: camH, overflow: "hidden" }}>
+          {renderCam(layout.cam)}
+        </div>
+        <div className="pv-layer" style={{ top: camH, left: 0, width: PV_W, height: PV_H - camH, overflow: "hidden" }}>
+          {renderMain(coverStyle(PV_W, PV_H - camH, cx))}
+        </div>
+      </>
+    );
+  } else if ((kind === "circle" || kind === "rounded") && layout) {
+    const size = layout.camSize * 1080;
+    const border = layout.border ? layout.borderWidth : 0;
+    const outer = size + 2 * border;
+    const x = layout.camX * (1080 - outer);
+    const y = layout.camY * (1920 - outer);
+    const radius = kind === "circle" ? "50%" : `${outer * 0.14 * PV_K}px`;
+    const innerRadius = kind === "circle" ? "50%" : `${Math.max(outer * 0.14 - border, 0) * PV_K}px`;
+    const fitH = PV_W / frameAspect;
+    content = (
+      <>
+        {layout.background === "center" ? (
+          <div className="pv-layer" style={{ inset: 0, overflow: "hidden" }}>{renderMain(coverStyle(PV_W, PV_H, cx))}</div>
+        ) : (
+          <>
+            {frame && <img src={frame} alt="" className="pv-layer pv-blur" style={{ ...coverStyle(PV_W, PV_H, 0.5), objectFit: "cover" }} />}
+            <div className="pv-layer" style={{ left: 0, top: (PV_H - fitH) / 2, width: PV_W, height: fitH, overflow: "hidden" }}>
+              {renderMain(coverStyle(PV_W, fitH, 0.5))}
+            </div>
+          </>
+        )}
+        <div
+          className="pv-cam"
+          style={{
+            left: x * PV_K,
+            top: y * PV_K,
+            width: outer * PV_K,
+            height: outer * PV_K,
+            padding: border * PV_K,
+            borderRadius: radius,
+            background: layout.border ? layout.borderColor : "transparent",
+            boxShadow: layout.shadow ? `0 ${14 * PV_K}px ${30 * PV_K}px rgba(0,0,0,0.55)` : "none",
+          }}
+        >
+          <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", borderRadius: innerRadius }}>
+            {renderCam(layout.cam)}
+          </div>
+        </div>
+      </>
+    );
+  } else {
+    const fitH = PV_W / frameAspect;
+    content = (
+      <>
+        {frame && <img src={frame} alt="" className="pv-layer pv-blur" style={{ ...coverStyle(PV_W, PV_H, 0.5), objectFit: "cover" }} />}
+        <div className="pv-layer" style={{ left: 0, top: (PV_H - fitH) / 2, width: PV_W, height: fitH, overflow: "hidden" }}>
+          {renderMain(coverStyle(PV_W, fitH, 0.5))}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="clip-preview-916">
+      <div className="layout-preview" style={{ width: PV_W, height: PV_H }}>
+        {content}
+        {captionStyle && capWords.length > 0 && (
+          <CaptionPreview style={captionStyle} words={capWords} active={capActive} k={PV_K} />
+        )}
+        {layout?.cta.enabled && layout.cta.mode === "bar" && (
+          <CtaOverlay cta={layout.cta} language={language} k={PV_K} />
+        )}
+        {layout?.hook.enabled && captionStyle && position <= layout.hook.seconds * 1000 && (
+          <HookOverlay hook={layout.hook} title={hookTitle} captionStyle={captionStyle} k={PV_K} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Everything about the selected clip. */
 function ClipDetail(p: DetailProps) {
   const { job, clip } = p;
@@ -596,10 +821,12 @@ function ClipDetail(p: DetailProps) {
   const [trackBox, setTrackBox] = useState<CamRect>({ x: 0.43, y: 0.4, w: 0.14, h: 0.2 });
   const [trackTime, setTrackTime] = useState(0);
   const [frameAspect, setFrameAspect] = useState(16 / 9);
+  const [preview916, setPreview916] = useState(false);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
   // The job's layout, for the crop strip of clips without their own.
   const [jobLayout, setJobLayout] = useState<Layout | null>(null);
   useEffect(() => {
-    if (!trackingOpen || clip.layout) return;
+    if ((!trackingOpen && !preview916) || clip.layout) return;
     let alive = true;
     api
       .getLayout(job.id)
@@ -608,7 +835,18 @@ function ClipDetail(p: DetailProps) {
     return () => {
       alive = false;
     };
-  }, [trackingOpen, job.id, clip.layout]);
+  }, [trackingOpen, preview916, job.id, clip.layout]);
+  useEffect(() => {
+    if (!preview916 || captionStyle) return;
+    let alive = true;
+    api
+      .getSettings()
+      .then((s) => alive && setCaptionStyle(s.captionStyle))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [preview916, captionStyle]);
   const [trackingBusy, setTrackingBusy] = useState(false);
   // Which button is working: drawing-box tracking or following the face.
   const [followingFace, setFollowingFace] = useState(false);
@@ -721,7 +959,34 @@ function ClipDetail(p: DetailProps) {
   return (
     <section className="card clip-detail">
       <div className="clip-media">
-        {p.videoClip ? (
+        {(p.videoClip || frame) && (
+          <div className="clip-view-toggle segmented" role="group" aria-label="Preview aspect">
+            <button className={!preview916 ? "active" : ""} onClick={() => setPreview916(false)}>
+              16:9
+            </button>
+            <button className={preview916 ? "active" : ""} onClick={() => setPreview916(true)}>
+              9:16
+            </button>
+          </div>
+        )}
+        {preview916 && (p.videoClip || frame) ? (
+          <ClipPreview916
+            layout={clip.layout ?? jobLayout}
+            captionStyle={captionStyle}
+            clip={clip}
+            words={words}
+            position={p.position}
+            frame={frame}
+            frameAspect={frameAspect}
+            videoClip={p.videoClip}
+            videoRef={p.videoRef}
+            playing={p.playing}
+            hookTitle={p.hookTitle?.text || clip.title}
+            language={p.translateTo ?? job.language}
+            onStop={p.onStop}
+            onPosition={p.onPosition}
+          />
+        ) : p.videoClip ? (
           <video
             ref={p.videoRef}
             key={p.videoClip.src}
@@ -743,7 +1008,15 @@ function ClipDetail(p: DetailProps) {
             onEnded={p.onStop}
           />
         ) : frame ? (
-          <img src={frame} alt="" className="clip-frame" />
+          <img
+            src={frame}
+            alt=""
+            className="clip-frame"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth && img.naturalHeight) setFrameAspect(img.naturalWidth / img.naturalHeight);
+            }}
+          />
         ) : (
           frameError ? (
             <button className="clip-frame empty" onClick={() => setFrameTry((n) => n + 1)} title={rv.tryAgain}>
@@ -806,6 +1079,36 @@ function ClipDetail(p: DetailProps) {
               {text.locale.startsWith("es") ? "Quitar seguimiento" : "Clear track"}
             </button>
           )}
+          <label
+            className="check"
+            title={
+              text.locale.startsWith("es")
+                ? "Activa o desactiva los subtítulos quemados solo en este clip"
+                : "Show or hide burned-in captions for this clip only"
+            }
+          >
+            <input
+              type="checkbox"
+              checked={clip.showCaptions !== false}
+              onChange={(e) => p.onEdit({ showCaptions: e.target.checked, renderedKey: null })}
+            />
+            {text.locale.startsWith("es") ? "Subtítulos" : "Captions"}
+          </label>
+          <label
+            className="check"
+            title={
+              text.locale.startsWith("es")
+                ? "Recorta pausas largas (>1.5s de silencio) en el render"
+                : "Jump-cut long silent pauses (>1.5s) when rendering"
+            }
+          >
+            <input
+              type="checkbox"
+              checked={!!clip.tightenPauses}
+              onChange={(e) => p.onEdit({ tightenPauses: e.target.checked, renderedKey: null })}
+            />
+            {text.locale.startsWith("es") ? "Cortar pausas" : "Tighten pauses"}
+          </label>
         </div>
         <span className="score" title={rv.scoreTitle}>
           <span className="score-label">{rv.score(clip.score)}</span>

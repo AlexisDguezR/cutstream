@@ -58,6 +58,12 @@ pub struct Clip {
     /// Tracked horizontal path for panning the gameplay crop along a subject.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<Vec<crate::tracker::Key>>,
+    /// Per-clip caption toggle (`None` or `Some(true)` = on; `Some(false)` = off).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_captions: Option<bool>,
+    /// Jump-cut long pauses (>1.5s of silence) in this clip.
+    #[serde(default)]
+    pub tighten_pauses: bool,
 }
 
 /// Measure loudness, score the transcript and save suggested clips.
@@ -302,6 +308,8 @@ pub fn pick(
             ai_note: None,
             layout: None,
             track: None,
+            show_captions: None,
+            tighten_pauses: false,
         });
     }
     clips

@@ -782,3 +782,6 @@ button.nudge-btn:hover:not(:disabled) { color: var(--text); }
 .key-word:hover { background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
 .key-word.on { font-weight: 700; }
 .key-words-field { display: flex; flex-direction: column; gap: 8px; }
+.clip-view-toggle { position: absolute; top: 10px; right: 10px; z-index: 6; background: rgba(12, 13, 18, 0.78); backdrop-filter: blur(6px); }
+.clip-preview-916 { display: flex; justify-content: center; align-items: center; background: #0a0b0e; border-radius: 10px; padding: 10px 0; }
+.clip-preview-916 .layout-preview { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); }

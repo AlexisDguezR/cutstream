@@ -565,6 +565,13 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
           </span>
         </label>
         <label className="check">
+          <input type="checkbox" checked={draft.normalizeAudio} onChange={(e) => update("normalizeAudio", e.target.checked)} />
+          <span>
+            {st.normalizeAudio}
+            <span className="hint">{st.normalizeAudioHint}</span>
+          </span>
+        </label>
+        <label className="check">
           <input type="checkbox" checked={draft.debugMode} onChange={(e) => update("debugMode", e.target.checked)} />
           <span>
             {st.debugMode}

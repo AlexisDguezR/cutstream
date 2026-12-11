@@ -340,6 +340,8 @@ export const en = {
     debugHint: " · Under an error, show what the program that failed said (command, exit code, last output).",
     notifications: "Notifications",
     notificationsHint: " · When a download finishes, transcription starts and ends, the AI picks moments, or a job fails. Only while CutStream isn't in front.",
+    normalizeAudio: "Normalize audio (-14 LUFS)",
+    normalizeAudioHint: " · Balances clip volume and adds a brief fade-in/out so exported clips sound consistent on TikTok, Reels, and Shorts.",
     checkUpdates: "Check for updates",
     upToDate: "CutStream is up to date.",
     updateFound: (v: string) => `CutStream ${v} is available: install it from the banner at the top.`,

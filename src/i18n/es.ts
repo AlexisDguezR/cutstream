@@ -337,6 +337,8 @@ export const es: Dict = {
     debugHint: " · Debajo de un error, muestra lo que dijo el programa que falló (comando, código de salida, últimas líneas).",
     notifications: "Notificaciones",
     notificationsHint: " · Cuando termina una descarga, empieza y termina la transcripción, la IA elige momentos o falla un trabajo. Solo mientras CutStream no está al frente.",
+    normalizeAudio: "Normalizar audio (-14 LUFS)",
+    normalizeAudioHint: " · Nivela el volumen y añade un breve fade-in/out para que los clips suenen parejos en TikTok, Reels y Shorts.",
     checkUpdates: "Buscar actualizaciones",
     upToDate: "CutStream está actualizado.",
     updateFound: (v: string) => `CutStream ${v} está disponible: instálalo desde el aviso de arriba.`,

@@ -78,6 +78,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         ));
     }
 
+    let normalize_audio = settings.normalize_audio;
+
     // Captions in another language: translate the clips about to render
     // (those not translated yet, or whose words changed).
     if let Some(lang) = translate::target(job) {
@@ -118,18 +120,23 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let all_kept: Vec<String> = clips.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
     let number = |id: &str| all_kept.iter().position(|k| k == id).unwrap_or(0) + 1;
     // Only clips that changed are rendered; count just those.
-    let todo: Vec<(usize, String, String)> = kept
+    let todo: Vec<(usize, String, String, Vec<(u64, u64)>, u64)> = kept
         .iter()
         .filter_map(|&i| {
             let cl = clips[i].layout.as_ref().unwrap_or(&layout);
-            let ass = clip_ass(&words, &translations, &key_words, &clips[i], cl, &style, job);
-            let key = render_key(&clips[i], cl, &ass);
-            (!is_current(&clips[i], &key)).then_some((i, ass, key))
+            let ranges = if clips[i].tighten_pauses {
+                tighten_ranges(&words, clips[i].start, clips[i].end)
+            } else {
+                vec![(clips[i].start, clips[i].end)]
+            };
+            let (ass, tight_ms) = clip_ass(&words, &translations, &key_words, &clips[i], cl, &style, job, &ranges);
+            let key = render_key(&clips[i], cl, &ass, normalize_audio);
+            (!is_current(&clips[i], &key)).then_some((i, ass, key, ranges, tight_ms))
         })
         .collect();
 
     let total = todo.len();
-    for (n, (i, ass, key)) in todo.into_iter().enumerate() {
+    for (n, (i, ass, key, ranges, tight_ms)) in todo.into_iter().enumerate() {
         task.check()?;
         let clip = clips[i].clone();
 
@@ -185,7 +192,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let name = format!("{:02} - {}.mp4", number(&clip.id), safe_name(&clip.title, 70));
         let output = out_dir.join(&name);
         let tmp = work.join("output.mp4");
-        let duration_ms = clip.end - clip.start;
+        let source_duration_ms = clip.end - clip.start;
+        let duration_ms = tight_ms;
         // The end card holds the last frame for a few seconds after the clip.
         let page_path = (clip_layout.cta.enabled && clip_layout.cta.mode == "page" && !clip_layout.cta.page_image.is_empty())
             .then(|| Path::new(&clip_layout.cta.page_image))
@@ -201,7 +209,20 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let page_image = if outro_video.is_some() { None } else { page_path.filter(|_| hold_ms > 0) };
         let bg_idx = outro_video.or(page_image).map(|_| 1 + overlays.len());
         let main_has_audio = if outro_video.is_some() { probe_media(&ffmpeg, &input).is_some_and(|(_, a)| a) } else { true };
-        let graph = hold_end(&layout::filter_tracked(clip_layout, clip.track.as_deref()), &clip_layout.cta, duration_ms, hold_ms, bg_idx, outro_probe.map(|(_, a)| (main_has_audio, a)));
+        let mut graph = hold_end(
+            &layout::filter_tracked(clip_layout, clip.track.as_deref()),
+            &clip_layout.cta,
+            duration_ms,
+            hold_ms,
+            bg_idx,
+            outro_probe.map(|(_, a)| (main_has_audio, a)),
+            normalize_audio,
+        );
+        let tightened = ranges.len() > 1;
+        if tightened {
+            let prefix = tighten_filter(&ranges, clip.start);
+            graph = format!("{prefix}{}", graph.replace("[0:v]", "[_tv]").replace("[0:a]", "[_ta]"));
+        }
         // Hardware encoding when it works here; if it fails on this clip
         // (a driver hiccup), the clip is encoded again in software.
         let mut encoders = vec![encoder.clone()];
@@ -213,7 +234,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             let mut cmd = tools::heavy_command(&ffmpeg);
             cmd.current_dir(&work) // so the ass filter gets a plain relative path
                 .args(["-nostdin", "-y", "-v", "error", "-nostats", "-progress", "pipe:1"])
-                .args(["-ss", &secs(offset_ms), "-t", &secs(duration_ms)])
+                .args(["-ss", &secs(offset_ms), "-t", &secs(source_duration_ms)])
                 .arg("-i")
                 .arg(&input);
             for image in &overlays {
@@ -229,11 +250,10 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             if outro_probe.is_some() {
                 cmd.args(["-map", "[v]", "-map", "[a]"]);
             } else {
-                cmd.args(["-map", "[v]", "-map", "0:a?"]);
-                if hold_ms > 0 {
-                    // Silence under the held frame, after a short fade.
-                    let fade = duration_ms.min(250);
-                    cmd.args(["-af", &format!("afade=t=out:st={}:d={},apad", secs(duration_ms - fade), secs(fade))]);
+                let amap = if tightened { "[_ta]" } else { "0:a?" };
+                cmd.args(["-map", "[v]", "-map", amap]);
+                if let Some(af) = audio_filter(duration_ms, hold_ms, normalize_audio) {
+                    cmd.args(["-af", &af]);
                 }
             }
             cmd
@@ -310,14 +330,113 @@ fn clip_ass(
     layout: &Layout,
     style: &captions::CaptionStyle,
     job: &Job,
-) -> String {
+    ranges: &[(u64, u64)],
+) -> (String, u64) {
     // Translated words don't line up with the spoken ones: no key words.
     let keys = if translate::target(job).is_some() { Default::default() } else { key_words.for_clip(clip, words) };
     let words = translate::caption_words(job, translations, clip, words);
-    let ass = captions::build_keyed(&words, clip.start, clip.end, style, &keys)
-        + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref())
-        + &crate::hook::events(&layout.hook, translate::hook_title(job, translations, clip), style, clip.end - clip.start);
-    crate::emoji::apply(&ass)
+    let (words, keys, dur_ms) = remap_words_and_keys(&words, &keys, ranges, clip.start);
+    let cap_ass = if clip.show_captions == Some(false) {
+        captions::build_keyed(&[], 0, 0, style, &Default::default())
+    } else {
+        captions::build_keyed(&words, clip.start, clip.start + dur_ms, style, &keys)
+    };
+    let ass = cap_ass
+        + &cta::events(&layout.cta, dur_ms, job.language.as_deref())
+        + &crate::hook::events(&layout.hook, translate::hook_title(job, translations, clip), style, dur_ms);
+    (crate::emoji::apply(&ass), dur_ms)
+}
+
+const MIN_PAUSE_MS: u64 = 1500;
+const PAUSE_PAD_MS: u64 = 200;
+
+/// Find contiguous active-speech ranges in `start..end`, cutting pauses > `MIN_PAUSE_MS`.
+fn tighten_ranges(words: &[transcribe::Word], start: u64, end: u64) -> Vec<(u64, u64)> {
+    let mut segs: Vec<(u64, u64)> = words
+        .iter()
+        .filter(|w| w.end > start && w.start < end)
+        .map(|w| (w.start.saturating_sub(PAUSE_PAD_MS).max(start), (w.end + PAUSE_PAD_MS).min(end)))
+        .collect();
+    if segs.is_empty() {
+        return vec![(start, end)];
+    }
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (s, e) in segs.drain(..) {
+        if let Some(last) = merged.last_mut() {
+            if s <= last.1 + MIN_PAUSE_MS {
+                last.1 = last.1.max(e);
+                continue;
+            }
+        }
+        merged.push((s, e));
+    }
+    let total: u64 = merged.iter().map(|(s, e)| e - s).sum();
+    if merged.len() <= 1 || end.saturating_sub(start).saturating_sub(total) < 500 {
+        vec![(start, end)]
+    } else {
+        merged
+    }
+}
+
+/// Map words and key-word timestamps from source clock into the tightened timeline starting at `clip_start`.
+fn remap_words_and_keys(
+    words: &[transcribe::Word],
+    keys: &std::collections::BTreeSet<u64>,
+    ranges: &[(u64, u64)],
+    clip_start: u64,
+) -> (Vec<transcribe::Word>, std::collections::BTreeSet<u64>, u64) {
+    if ranges.len() <= 1 {
+        let dur = ranges.first().map_or(0, |(s, e)| e.saturating_sub(*s));
+        return (words.to_vec(), keys.clone(), dur);
+    }
+    let mut out_words = Vec::new();
+    let mut out_keys = std::collections::BTreeSet::new();
+    let mut acc = 0u64;
+    for &(rs, re) in ranges {
+        for w in words.iter().filter(|w| w.start >= rs && w.start < re) {
+            let ns = clip_start + acc + (w.start - rs);
+            let ne = clip_start + acc + (w.end.min(re) - rs);
+            if keys.contains(&w.start) {
+                out_keys.insert(ns);
+            }
+            out_words.push(transcribe::Word { start: ns, end: ne.max(ns), text: w.text.clone() });
+        }
+        acc += re - rs;
+    }
+    (out_words, out_keys, acc)
+}
+
+/// Filter prefix that cuts `ranges` out of `[0:v]` and `[0:a]` into `[_tv]` and `[_ta]`.
+fn tighten_filter(ranges: &[(u64, u64)], clip_start: u64) -> String {
+    let n = ranges.len();
+    let v_splits: String = (0..n).map(|i| format!("[_ts{i}]")).collect();
+    let a_splits: String = (0..n).map(|i| format!("[_as{i}]")).collect();
+    let mut s = format!("[0:v]split={n}{v_splits};[0:a]asplit={n}{a_splits};");
+    let mut inputs = String::new();
+    for (i, &(rs, re)) in ranges.iter().enumerate() {
+        let st = secs(rs - clip_start);
+        let en = secs(re - clip_start);
+        s += &format!("[_ts{i}]trim=start={st}:end={en},setpts=PTS-STARTPTS[_tv{i}];[_as{i}]atrim=start={st}:end={en},asetpts=PTS-STARTPTS[_ta{i}];");
+        inputs += &format!("[_tv{i}][_ta{i}]");
+    }
+    s += &format!("{inputs}concat=n={n}:v=1:a=1[_tv][_ta];");
+    s
+}
+
+fn audio_filter(duration_ms: u64, hold_ms: u64, normalize: bool) -> Option<String> {
+    let mut parts = Vec::new();
+    if normalize {
+        parts.push("loudnorm=I=-14:TP=-1.5:LRA=11".to_string());
+        parts.push("afade=t=in:st=0:d=0.050".to_string());
+    }
+    if hold_ms > 0 {
+        let fade = duration_ms.min(250);
+        parts.push(format!("afade=t=out:st={}:d={},apad", secs(duration_ms - fade), secs(fade)));
+    } else if normalize {
+        let fade = duration_ms.min(50);
+        parts.push(format!("afade=t=out:st={}:d={}", secs(duration_ms - fade), secs(fade)));
+    }
+    (!parts.is_empty()).then(|| parts.join(","))
 }
 
 /// Whether `path` has a video file extension.
@@ -353,6 +472,7 @@ fn hold_end(
     hold_ms: u64,
     bg_idx: Option<usize>,
     outro_audio: Option<(bool, bool)>,
+    normalize: bool,
 ) -> String {
     if hold_ms == 0 {
         return graph.to_string();
@@ -360,8 +480,9 @@ fn hold_end(
     if let (Some(idx), Some((main_a, outro_a))) = (bg_idx, outro_audio) {
         let dur_s = secs(duration_ms);
         let hold_s = secs(hold_ms);
+        let norm = if normalize { ",loudnorm=I=-14:TP=-1.5:LRA=11" } else { "" };
         let a_main = if main_a {
-            "[0:a]aresample=48000,aformat=channel_layouts=stereo[_am];".to_string()
+            format!("[0:a]aresample=48000,aformat=channel_layouts=stereo{norm}[_am];")
         } else {
             format!("anullsrc=r=48000:cl=stereo:d={dur_s}[_am];")
         };
@@ -413,7 +534,13 @@ pub fn outdated(app: &AppHandle, id: &str, clips: &[Clip]) -> Result<Vec<String>
         .filter(|c| c.keep)
         .filter(|c| {
             let cl = c.layout.as_ref().unwrap_or(&layout);
-            !is_current(c, &render_key(c, cl, &clip_ass(&words, &translations, &key_words, c, cl, &style, &job)))
+            let ranges = if c.tighten_pauses {
+                tighten_ranges(&words, c.start, c.end)
+            } else {
+                vec![(c.start, c.end)]
+            };
+            let (ass, _) = clip_ass(&words, &translations, &key_words, c, cl, &style, &job, &ranges);
+            !is_current(c, &render_key(c, cl, &ass, settings.normalize_audio))
         })
         .map(|c| c.id.clone())
         .collect())
@@ -684,11 +811,11 @@ fn safe_name(text: &str, max_chars: usize) -> String {
 }
 
 /// Changes when anything that affects the rendered file changes.
-fn render_key(clip: &Clip, layout: &Layout, ass: &str) -> String {
+fn render_key(clip: &Clip, layout: &Layout, ass: &str, normalize_audio: bool) -> String {
     let mut h = DefaultHasher::new();
     let layout = serde_json::to_string(layout).unwrap_or_default();
     let track = serde_json::to_string(&clip.track).unwrap_or_default();
-    (clip.start, clip.end, layout, ass, track).hash(&mut h);
+    (clip.start, clip.end, layout, ass, track, clip.show_captions, clip.tighten_pauses, normalize_audio).hash(&mut h);
     format!("{:016x}", h.finish())
 }
 
@@ -729,12 +856,27 @@ mod tests {
         let l = Layout { kind: "stacked".into(), ..Layout::default() };
         let g = layout::filter(&l);
         let end = cta::Cta { mode: "end".into(), ..cta::Cta::default() };
-        assert_eq!(hold_end(&g, &end, 10_000, 0, None, None), g);
-        assert!(hold_end(&g, &end, 10_000, 3000, None, None).ends_with("vstack,tpad=stop_mode=clone:stop_duration=3.000,ass=captions.ass:fontsdir=fonts[v]"));
+        assert_eq!(hold_end(&g, &end, 10_000, 0, None, None, false), g);
+        assert!(hold_end(&g, &end, 10_000, 3000, None, None, false).ends_with("vstack,tpad=stop_mode=clone:stop_duration=3.000,ass=captions.ass:fontsdir=fonts[v]"));
         let page = cta::Cta { mode: "page".into(), page_bg: "#112233".into(), ..cta::Cta::default() };
-        assert!(hold_end(&g, &page, 10_000, 3000, None, None).contains("drawbox=x=0:y=0:w=1080:h=1920:color=0x112233:t=fill:enable='gte(t,10.000)'"));
-        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), None).contains("[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[_ctabg]"));
-        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), Some((true, true))).contains("concat=n=2:v=1:a=1[_vcat][a]"));
+        assert!(hold_end(&g, &page, 10_000, 3000, None, None, false).contains("drawbox=x=0:y=0:w=1080:h=1920:color=0x112233:t=fill:enable='gte(t,10.000)'"));
+        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), None, false).contains("[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[_ctabg]"));
+        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), Some((true, true)), true).contains("loudnorm=I=-14"));
+    }
+
+    #[test]
+    fn tightens_long_pauses_and_remaps_words() {
+        let w = |s: u64, e: u64, t: &str| transcribe::Word { start: s, end: e, text: t.into() };
+        let words = [w(1000, 1500, "hola"), w(5000, 5500, "bro")];
+        let ranges = tighten_ranges(&words, 0, 7000);
+        assert_eq!(ranges, vec![(800, 1700), (4800, 5700)]);
+        let keys = std::collections::BTreeSet::from([5000]);
+        let (rw, rk, dur) = remap_words_and_keys(&words, &keys, &ranges, 0);
+        assert_eq!(dur, 1800);
+        assert_eq!(rw[0].start, 200);
+        assert_eq!(rw[1].start, 1100);
+        assert!(rk.contains(&1100));
+        assert!(tighten_filter(&ranges, 0).contains("concat=n=2:v=1:a=1[_tv][_ta]"));
     }
 
     #[test]

@@ -494,6 +494,8 @@ mod tests {
             ai_note: None,
             layout: None,
             track: None,
+            show_captions: None,
+            tighten_pauses: false,
         }
     }
 
