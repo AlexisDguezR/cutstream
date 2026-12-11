@@ -2,8 +2,9 @@ import { wordFixes } from "../lib/textEdit";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, CamRect, events, Clip, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
+import { api, CamRect, events, Clip, Layout, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
 import { toast } from "../lib/toast";
+import { cropShare, trackX } from "../lib/track";
 import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
 import { Dict, t, useT } from "../i18n";
@@ -594,6 +595,20 @@ function ClipDetail(p: DetailProps) {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [trackBox, setTrackBox] = useState<CamRect>({ x: 0.43, y: 0.4, w: 0.14, h: 0.2 });
   const [trackTime, setTrackTime] = useState(0);
+  const [frameAspect, setFrameAspect] = useState(16 / 9);
+  // The job's layout, for the crop strip of clips without their own.
+  const [jobLayout, setJobLayout] = useState<Layout | null>(null);
+  useEffect(() => {
+    if (!trackingOpen || clip.layout) return;
+    let alive = true;
+    api
+      .getLayout(job.id)
+      .then((l) => alive && setJobLayout(l))
+      .catch(() => alive && setJobLayout(null));
+    return () => {
+      alive = false;
+    };
+  }, [trackingOpen, job.id, clip.layout]);
   const [trackingBusy, setTrackingBusy] = useState(false);
   // Which button is working: drawing-box tracking or following the face.
   const [followingFace, setFollowingFace] = useState(false);
@@ -954,24 +969,20 @@ function ClipDetail(p: DetailProps) {
               }}
               onPointerUp={() => (trackDrag.current = null)}
             >
-              <img src={frame} alt="" draggable={false} />
+              <img
+                src={frame}
+                alt=""
+                draggable={false}
+                onLoad={(e) => {
+                  const { naturalWidth, naturalHeight } = e.currentTarget;
+                  if (naturalWidth > 0 && naturalHeight > 0) setFrameAspect(naturalWidth / naturalHeight);
+                }}
+              />
               {(() => {
-                // Show where the 9:16 crop strip sits at `trackTime`.
-                const keys = clip.track ?? [];
-                const stripW = (9 / 16) / (16 / 9);
-                let cx = trackBox.x + trackBox.w / 2;
-                if (keys.length > 0) {
-                  const sorted = [...keys].sort((a, b) => a.at - b.at);
-                  if (trackTime <= sorted[0].at) cx = sorted[0].x;
-                  else if (trackTime >= sorted[sorted.length - 1].at) cx = sorted[sorted.length - 1].x;
-                  else {
-                    const idx = sorted.findIndex((k) => k.at >= trackTime);
-                    const a = sorted[Math.max(0, idx - 1)];
-                    const b = sorted[idx];
-                    const f = b.at > a.at ? (trackTime - a.at) / (b.at - a.at) : 0;
-                    cx = a.x + (b.x - a.x) * f;
-                  }
-                }
+                // Show where the crop strip sits at `trackTime`, as wide
+                // and moving as the render's.
+                const stripW = cropShare(clip.layout ?? jobLayout, frameAspect);
+                const cx = trackX(clip.track ?? [], trackTime) ?? trackBox.x + trackBox.w / 2;
                 const left = Math.min(Math.max(cx - stripW / 2, 0), 1 - stripW);
                 return (
                   <div
