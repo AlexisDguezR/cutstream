@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, events, Job, RenderedClip } from "../lib/api";
@@ -25,6 +25,12 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  // Re-renders started here: the clips each job is rendering, and how far along each clip is.
+  const [rendering, setRendering] = useState<Record<string, string[]>>({});
+  const [progress, setProgress] = useState<Record<string, number | null>>({});
+  // The same, readable from the event listener below.
+  const renderingRef = useRef(rendering);
+  renderingRef.current = rendering;
 
   useEffect(() => {
     let alive = true;
@@ -39,11 +45,26 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
     load();
     // A render finishing adds or refreshes clips.
     const off = events.onJobUpdated((j) => {
-      if (j.status === "review") load();
+      if (j.status === "review" || j.status === "failed" || j.status === "cancelled") {
+        const mine = j.id in renderingRef.current;
+        if (mine) {
+          setRendering((r) => {
+            const { [j.id]: _, ...rest } = r;
+            return rest;
+          });
+          // A problem with a render started here (finished clips are still kept).
+          if (j.error) toast.error(j.error);
+        }
+        if (j.status === "review") load();
+      }
+    });
+    const offProgress = events.onJobProgress((p) => {
+      if (p.stage === "render" && p.clipId) setProgress((g) => ({ ...g, [`${p.jobId}-${p.clipId}`]: p.percent }));
     });
     return () => {
       alive = false;
       off.then((f) => f());
+      offProgress.then((f) => f());
     };
   }, []);
 
@@ -62,6 +83,8 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
   const totalBytes = (clips ?? []).reduce((n, c) => n + c.bytes, 0);
 
   const jobOf = (c: RenderedClip) => jobs.find((j) => j.id === c.jobId);
+  /** A render (from here or from Review) is running for this clip's stream. */
+  const busy = (jobId: string) => jobId in rendering || jobs.find((j) => j.id === jobId)?.status === "rendering";
 
   const edit = (c: RenderedClip) => {
     const job = jobOf(c);
@@ -70,16 +93,32 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
     onOpenJob(job);
   };
 
-  const rerender = async (c: RenderedClip) => {
-    if (!jobOf(c)) return toast.error(m.jobGone);
-    if (!(await confirmIfBusy("rendering", c.jobId))) return;
+  /** Re-render `ids` of one stream, staying on this page. */
+  const start = async (jobId: string, ids: string[]) => {
     try {
-      const job = await api.renderClips(c.jobId, [c.clipId]);
-      selectClipOnOpen(c.jobId, c.clipId);
-      onOpenJob(job);
+      await api.renderClips(jobId, ids);
+      setRendering((r) => ({ ...r, [jobId]: ids }));
     } catch (e) {
       toast.error(String(e));
     }
+  };
+
+  const rerender = async (c: RenderedClip) => {
+    if (!jobOf(c)) return toast.error(m.jobGone);
+    if (busy(c.jobId)) return toast.error(m.waitRender);
+    if (!(await confirmIfBusy("rendering", c.jobId))) return;
+    await start(c.jobId, [c.clipId]);
+  };
+
+  /** Every out-of-date clip, one render per stream (streams already rendering are left for later). */
+  const rerenderAll = async () => {
+    const byJob = new Map<string, string[]>();
+    for (const c of clips ?? []) {
+      if (c.outdated && jobOf(c) && !busy(c.jobId)) byJob.set(c.jobId, [...(byJob.get(c.jobId) ?? []), c.clipId]);
+    }
+    if (byJob.size === 0) return;
+    if (!(await confirmIfBusy("rendering"))) return;
+    for (const [jobId, ids] of byJob) await start(jobId, ids);
   };
 
   return (
@@ -129,6 +168,11 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
                 {m.outdated(outdated)}
               </button>
             </div>
+            {outdated > 0 && (
+              <button className="primary small-btn" onClick={rerenderAll}>
+                {m.rerenderAll(outdated)}
+              </button>
+            )}
           </div>
 
           {shown.length === 0 ? (
@@ -150,12 +194,22 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
                         {m.outdatedPill}
                       </span>
                     )}
+                    {rendering[c.jobId]?.includes(c.clipId) && (
+                      <span className="hint my-clip-progress" role="status">
+                        {m.renderingPct(progress[`${c.jobId}-${c.clipId}`] ?? null)}
+                      </span>
+                    )}
                     <div className="my-clip-actions">
-                      <button className="small-btn" onClick={() => edit(c)} title={m.editTitle}>
+                      <button className="small-btn" onClick={() => edit(c)} title={m.editTitle} disabled={busy(c.jobId)}>
                         {m.edit}
                       </button>
-                      {c.outdated && (
-                        <button className="small-btn primary" onClick={() => rerender(c)}>
+                      {c.outdated && !rendering[c.jobId]?.includes(c.clipId) && (
+                        <button
+                          className="small-btn primary"
+                          onClick={() => rerender(c)}
+                          disabled={busy(c.jobId)}
+                          title={busy(c.jobId) ? m.waitRender : undefined}
+                        >
                           {m.rerender}
                         </button>
                       )}

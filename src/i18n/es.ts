@@ -587,6 +587,9 @@ export const es: Dict = {
     rerender: "Volver a renderizar",
     jobGone: "El stream de este clip ya no está en la lista.",
     copyPost: "Copiar texto",
+    rerenderAll: (n: number) => `Volver a renderizar los ${n}`,
+    renderingPct: (p: number | null) => (p === null ? "Renderizando…" : `Renderizando · ${Math.round(p)}%`),
+    waitRender: "Este stream ya se está renderizando. Espera a que termine.",
   },
   layout: {
     sections: { layout: "Diseño", captions: "Subtítulos", cta: "Llamado a la acción", hook: "Gancho" },

@@ -590,6 +590,9 @@ export const en = {
     rerender: "Re-render",
     jobGone: "This clip's stream isn't in the list any more.",
     copyPost: "Copy post",
+    rerenderAll: (n: number) => `Re-render all ${n}`,
+    renderingPct: (p: number | null) => (p === null ? "Rendering…" : `Rendering · ${Math.round(p)}%`),
+    waitRender: "This stream is already rendering. Wait for it to finish.",
   },
   layout: {
     sections: { layout: "Layout", captions: "Captions", cta: "Call to action", hook: "Hook" },

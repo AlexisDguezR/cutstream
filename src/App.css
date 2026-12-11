@@ -584,6 +584,7 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .my-clip-title { font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .my-clip-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .my-clip .warn-pill { margin-top: 0; }
+.my-clip-progress { color: var(--accent); }
 .my-clip-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; }
 
 /* Post text in the clip's details (PostText.tsx). */
