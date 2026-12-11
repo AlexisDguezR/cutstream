@@ -7,6 +7,7 @@ import ReviewView from "./ReviewView";
 import { toast } from "../lib/toast";
 import { isWindows, revealLabel } from "../lib/platform";
 import RenderGrid from "./RenderGrid";
+import StageVisual from "../components/StageVisual";
 import { t, useT } from "../i18n";
 
 interface Props {
@@ -382,12 +383,19 @@ export default function JobView({ initial, debugMode = false, onNew, onDeleted }
         </section>
       )}
 
+      {running && stage && (
+        <StageVisual
+          stage={stage}
+          hasLiveTranscript={liveWords && job.status === "transcribing" && liveLines.length > 0}
+        />
+      )}
+
       {job.status === "rendering" && (
         <RenderGrid jobId={job.id} currentId={renderingId} only={job.renderOnly} onError={toast.error} />
       )}
 
       {liveWords && job.status === "transcribing" && liveLines.length > 0 && (
-        <section className="card">
+        <section className="card live-transcript-card">
           <div className="row spread">
             <h2>{jt.liveTitle}</h2>
             <span className="hint">{jt.liveHint}</span>

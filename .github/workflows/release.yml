@@ -101,7 +101,10 @@ jobs:
           fi
           git tag "${TAG}"
           git push origin "${TAG}"
-          gh release create "${TAG}" --title "CutStream ${TAG}" --generate-notes
+          gh release create "${TAG}" \
+            --title "CutStream ${TAG}" \
+            --generate-notes \
+            --notes $'### Install\n- **macOS (`.dmg`)**: Drag **CutStream** into **Applications**. If macOS says *"CutStream is damaged and can\x27t be opened"*, run once in Terminal:\n  ```sh\n  xattr -cr /Applications/CutStream.app\n  ```\n- **Windows (`-setup.exe`)**: Run the installer (if SmartScreen appears, click **More info → Run anyway**).'
 
   build-windows:
     needs: version

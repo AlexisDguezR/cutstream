@@ -843,6 +843,52 @@ button.nudge-btn:hover:not(:disabled) { color: var(--text); }
 .clip-preview-916 .layout-preview { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); }
 .layout-extras { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 
+/* Stage visual under the progress card (Night Edit Bay) */
+.stage-visual { padding: 28px 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sv-download { display: flex; align-items: center; gap: 14px; width: min(440px, 100%); }
+.sv-node { width: 46px; height: 46px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; gap: 3px; flex-shrink: 0; }
+.sv-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: sv-pulse 1.6s ease-in-out infinite; }
+.sv-node-bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; }
+.sv-node-bars i { display: block; width: 2px; background: var(--muted); border-radius: 2px; animation: sv-eq 1.1s ease-in-out infinite; }
+.sv-node-bars i:nth-child(1) { height: 7px; }
+.sv-node-bars i:nth-child(2) { height: 13px; animation-delay: 180ms; }
+.sv-node-bars i:nth-child(3) { height: 9px; animation-delay: 360ms; }
+.sv-pipe { position: relative; flex: 1; height: 6px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+.sv-packets { position: absolute; inset: 0; width: 42%; border-radius: 999px; background: linear-gradient(90deg, #00e5ff, #4d62ff 38%, #6c26ff 62%, #ff2a85); animation: sv-slide 1.5s ease-in-out infinite; }
+.sv-node-dest { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.sv-reel { width: 16px; height: 24px; border-radius: 4px; border: 2px solid var(--accent-soft); background: color-mix(in srgb, var(--accent) 14%, transparent); animation: sv-pulse 1.6s ease-in-out infinite; }
+
+.sv-wave { position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; height: 68px; width: min(480px, 100%); padding: 0 8px; }
+.sv-bar { width: 5px; border-radius: 999px; background: #3a3f4a; transform-origin: center; animation: sv-wave-bar 1.35s ease-in-out infinite; }
+.sv-bar:nth-child(3n) { background: color-mix(in srgb, var(--accent-soft) 55%, #3a3f4a); }
+.sv-scan { position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 2px; background: var(--accent); opacity: 0.85; animation: sv-scan 2.4s ease-in-out infinite; }
+
+.sv-ai { width: min(500px, 100%); padding: 10px 0; }
+.sv-track { position: relative; height: 34px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+.sv-beam { position: absolute; top: 0; bottom: 0; width: 18%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 28%, transparent), transparent); border-right: 2px solid var(--accent); animation: sv-beam 2.4s linear infinite; }
+.sv-clip-hit { position: absolute; top: 5px; bottom: 5px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 18%, var(--panel-2)); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); animation: sv-hit 2.4s ease-in-out infinite; }
+
+.live-transcript-card { position: relative; overflow: hidden; border-color: color-mix(in srgb, var(--accent) 32%, var(--border)); }
+.live-transcript-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, #00e5ff, #4d62ff, #6c26ff, #ff2a85, transparent); background-size: 200% 100%; opacity: 0.75; animation: sv-edge 3s linear infinite; }
+
+@keyframes sv-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+@keyframes sv-pulse { 0%, 100% { opacity: 0.55; transform: scale(0.95); } 50% { opacity: 1; transform: scale(1.06); } }
+@keyframes sv-eq { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1.15); } }
+@keyframes sv-wave-bar { 0%, 100% { transform: scaleY(0.45); opacity: 0.6; } 50% { transform: scaleY(1); opacity: 1; } }
+@keyframes sv-scan { 0%, 100% { left: 6%; } 50% { left: 94%; } }
+@keyframes sv-beam { 0% { left: -20%; } 100% { left: 100%; } }
+@keyframes sv-hit { 0%, 100% { opacity: 0.35; } 45%, 65% { opacity: 1; } }
+@keyframes sv-edge { 0% { background-position: 0% 0%; } 100% { background-position: 200% 0%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-dot, .sv-node-bars i, .sv-packets, .sv-reel, .sv-bar, .sv-scan, .sv-beam, .sv-clip-hit, .live-transcript-card::before {
+    animation: none;
+  }
+  .sv-packets { left: 28%; }
+  .sv-scan { left: 50%; }
+  .sv-beam { left: 42%; }
+}
+
 /* Review: the clip detail. The 9:16 preview sits beside the clip's title, reasons and
    controls; in 16:9 the frame takes the full width above them. */
 .clip-top { display: flex; flex-direction: column; gap: 14px; }

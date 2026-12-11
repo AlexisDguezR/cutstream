@@ -19,6 +19,17 @@ Paste a VOD link (Twitch, YouTube, Kick, …) or pick a video file. CutStream tr
 4. **Review.** You trim, drop or keep the suggested clips.
 5. **Render.** Downloads just the video of each kept clip, then `ffmpeg` converts it to 1080×1920 and burns in the captions, optionally translated into another language.
 
+## Install
+
+Download the latest installer from [Releases](https://github.com/AlexisDguezR/cutstream/releases):
+
+- **macOS (`.dmg`)**: Open the `.dmg` and drag **CutStream** into **Applications**.
+  > Because the app is not yet notarized with an Apple Developer ID, macOS may show *"CutStream is damaged and can't be opened"* when downloaded from a browser. After moving it to Applications, run once in Terminal:
+  > ```bash
+  > xattr -cr /Applications/CutStream.app
+  > ```
+- **Windows (`-setup.exe`)**: Run the installer. If Windows SmartScreen appears, click **More info → Run anyway**.
+
 ## Requirements (macOS)
 
 - [Homebrew](https://brew.sh)
