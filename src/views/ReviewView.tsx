@@ -670,7 +670,23 @@ function ClipPreview916({
   onPosition: (ms: number) => void;
 }) {
   const camVideoRef = useRef<HTMLVideoElement | null>(null);
-  const cx = trackX(clip.track ?? [], position) ?? layout?.gameX ?? 0.5;
+  const [smoothPos, setSmoothPos] = useState(position);
+  useEffect(() => {
+    if (!playing || !videoClip) {
+      setSmoothPos(position);
+      return;
+    }
+    let raf = 0;
+    const tick = () => {
+      const v = videoRef.current;
+      if (v) setSmoothPos(Math.max(0, v.currentTime * 1000 - videoClip.offsetMs));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, videoClip, position]);
+  const livePos = playing && videoClip ? smoothPos : position;
+  const cx = trackX(clip.track ?? [], livePos) ?? layout?.gameX ?? 0.5;
   const gameRect = !clip.track?.length ? layout?.game ?? null : null;
   const mainStyle = (boxW: number, boxH: number) =>
     gameRect ? camCropStyle(gameRect) : coverStyle(boxW, boxH, cx);
@@ -898,13 +914,14 @@ function ClipDetail(p: DetailProps) {
   const [trackTime, setTrackTime] = useState(0);
   const [trackFrame, setTrackFrame] = useState<string | null>(null);
   const [trackingBusy, setTrackingBusy] = useState(false);
+  const [trackAi, setTrackAi] = useState(false);
   useEffect(() => {
     if (!trackingOpen) return;
     let alive = true;
     const t = window.setTimeout(() => {
-      const at = Math.min(clip.end, clip.start + Math.round(trackTime));
+      const atMs = Math.min(Math.max(0, Math.round(trackTime)), Math.max(0, clip.end - clip.start));
       api
-        .layoutFrame(job.id, at)
+        .trackFrame(job.id, clip.start, clip.end, atMs)
         .then((path) => alive && setTrackFrame(convertFileSrc(path)))
         .catch(() => {});
     }, 200);
@@ -1533,7 +1550,14 @@ function ClipDetail(p: DetailProps) {
                       max={dur}
                       step={100}
                       value={Math.min(trackTime, dur)}
-                      onChange={(e) => setTrackTime(Number(e.target.value))}
+                      onChange={(e) => {
+                        const t = Number(e.target.value);
+                        setTrackTime(t);
+                        const x = trackX(keys, t);
+                        if (x !== null) {
+                          setTrackBox((b) => ({ ...b, x: Math.min(Math.max(x - b.w / 2, 0), 1 - b.w) }));
+                        }
+                      }}
                       aria-label={rv.clipTime}
                     />
                     <div className="track-dots" aria-hidden="true">
@@ -1611,6 +1635,26 @@ function ClipDetail(p: DetailProps) {
                   {followingFace ? text.review.followingFace(followPercent) : text.review.followFace}
                 </button>
                 {followingFace && <button onClick={() => api.cancelJob(job.id)}>{text.job.cancel}</button>}
+                <div className="segmented" role="group" aria-label={rv.trackMode} style={{ alignSelf: "center" }}>
+                  <button
+                    type="button"
+                    className={!trackAi ? "active" : ""}
+                    disabled={trackingBusy}
+                    onClick={() => setTrackAi(false)}
+                    title={rv.trackFastTitle}
+                  >
+                    {rv.trackFast}
+                  </button>
+                  <button
+                    type="button"
+                    className={trackAi ? "active" : ""}
+                    disabled={trackingBusy}
+                    onClick={() => setTrackAi(true)}
+                    title={rv.trackAiTitle}
+                  >
+                    {rv.trackAi}
+                  </button>
+                </div>
                 <button
                   className="primary"
                   disabled={trackingBusy}
@@ -1618,7 +1662,7 @@ function ClipDetail(p: DetailProps) {
                     setTrackingBusy(true);
                     try {
                       const refMs = Math.min(Math.round(trackTime), Math.max(0, clip.end - clip.start));
-                      const merged = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox, clip.track);
+                      const merged = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox, clip.track, trackAi);
                       p.onEdit({ track: merged, renderedKey: null });
                       toast.ok(rv.trackSaved(merged.length));
                     } catch (e) {

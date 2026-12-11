@@ -85,6 +85,15 @@ export const DOWNLOADED: Notice[] = [
     note: { en: "The local AI; GGUF files by Unsloth.", es: "La IA local; archivos GGUF de Unsloth." },
   },
   {
+    name: { en: "NanoTrack v3 object tracker (SiamTrackers)", es: "Rastreador de objetos NanoTrack v3 (SiamTrackers)" },
+    license: "Apache-2.0",
+    url: "https://github.com/HonglinChu/SiamTrackers/tree/master/NanoTrack",
+    note: {
+      en: "Optional AI subject tracking in the layout editor; run by tract (MIT/Apache-2.0).",
+      es: "Seguimiento opcional de sujetos con IA en el editor de diseño; lo ejecuta tract (MIT/Apache-2.0).",
+    },
+  },
+  {
     name: "Google Fonts",
     license: { en: "OFL-1.1, Apache-2.0 or UFL", es: "OFL-1.1, Apache-2.0 o UFL" },
     url: "https://fonts.google.com",

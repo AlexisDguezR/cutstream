@@ -63,6 +63,57 @@ pub fn vad(app: &AppHandle, task: &Task, job_id: &str) -> Result<PathBuf, StepEr
     ensure(app, task, job_id, VAD_FILE, &format!("{VAD_URL}/{VAD_FILE}"))
 }
 
+const NANOTRACK_URL: &str =
+    "https://raw.githubusercontent.com/HonglinChu/SiamTrackers/refs/heads/master/NanoTrack/models/nanotrackv3";
+const NANOTRACK_BACKBONE_FILE: &str = "nanotrack_backbone.onnx";
+const NANOTRACK_HEAD_FILE: &str = "nanotrack_head.onnx";
+
+/// Paths of the NanoTrack v2 ONNX backbone & head models (~1.7 MB total),
+/// downloaded once into `models/` on first AI track use.
+pub fn nanotrack(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    let backbone = ensure_direct(
+        app,
+        NANOTRACK_BACKBONE_FILE,
+        &format!("{NANOTRACK_URL}/{NANOTRACK_BACKBONE_FILE}"),
+    )?;
+    let head = ensure_direct(
+        app,
+        NANOTRACK_HEAD_FILE,
+        &format!("{NANOTRACK_URL}/{NANOTRACK_HEAD_FILE}"),
+    )?;
+    Ok((backbone, head))
+}
+
+fn ensure_direct(app: &AppHandle, file: &str, url: &str) -> Result<PathBuf, String> {
+    let path = models_dir(app)?.join(file);
+    if path.is_file() {
+        return Ok(path);
+    }
+    let _guard = DOWNLOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if path.is_file() {
+        return Ok(path);
+    }
+    let part = path.with_extension("onnx.part");
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut resp = client
+        .get(url)
+        .send()
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| tr!("Could not download tracking model: {e}", "No se pudo descargar el modelo de seguimiento: {e}"))?;
+    let mut out = File::create(&part).map_err(|e| e.to_string())?;
+    if let Err(e) = std::io::copy(&mut resp, &mut out) {
+        let _ = fs::remove_file(&part);
+        return Err(tr!("The tracking model download was interrupted: {e}", "La descarga del modelo de seguimiento se interrumpió: {e}"));
+    }
+    drop(out);
+    fs::rename(&part, &path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
 fn ensure(app: &AppHandle, task: &Task, job_id: &str, file: &str, url: &str) -> Result<PathBuf, StepError> {
     let path = models_dir(app)?.join(file);
     if path.is_file() {

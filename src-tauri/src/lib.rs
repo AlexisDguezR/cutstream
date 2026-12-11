@@ -16,6 +16,7 @@ mod keywords;
 mod layout;
 mod llm;
 mod models;
+mod nanotrack;
 mod notify;
 mod platforms;
 mod posts;
@@ -156,6 +157,14 @@ async fn clip_video(app: tauri::AppHandle, id: String, start: u64, end: u64) -> 
         .map_err(|e| e.to_string())?
 }
 
+/// Extract a frame from the exact `clip_video` segment used by `track_clip`.
+#[tauri::command]
+async fn track_frame(app: tauri::AppHandle, id: String, start: u64, end: u64, at_ms: u64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || tracker::track_frame(&app, &id, start, end, at_ms))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Track an object/character box across `start..end` of a job.
 #[tauri::command]
 async fn track_clip(
@@ -166,10 +175,13 @@ async fn track_clip(
     ref_ms: u64,
     target: layout::Rect,
     existing: Option<Vec<tracker::Key>>,
+    ai: Option<bool>,
 ) -> Result<Vec<tracker::Key>, String> {
-    tauri::async_runtime::spawn_blocking(move || tracker::track_clip(&app, &id, start, end, ref_ms, target, existing.as_deref()))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        tracker::track_clip(&app, &id, start, end, ref_ms, target, existing.as_deref(), ai.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Follow the biggest face across `start..end` of a job (full-screen
@@ -738,6 +750,7 @@ pub fn run() {
             jobs_disk_usage,
             clip_preview,
             clip_video,
+            track_frame,
             track_clip,
             follow_face,
             cancel_job,

@@ -540,9 +540,12 @@ export const api = {
   clipPreview: (id: string, start: number, end: number) => invoke<string>("clip_preview", { id, start, end }),
   /** Cached video segment for playing start..end (ms) in Review. */
   clipVideo: (id: string, start: number, end: number) => invoke<ClipVideo>("clip_video", { id, start, end }),
+  /** Frame JPEG from the exact clip segment used by tracking. */
+  trackFrame: (id: string, start: number, end: number, atMs: number) =>
+    invoke<string>("track_frame", { id, start, end, atMs }),
   /** Track an object/character box across start..end (ms) of a job. */
-  trackClip: (id: string, start: number, end: number, refMs: number, target: CamRect, existing?: TrackKey[] | null) =>
-    invoke<TrackKey[]>("track_clip", { id, start, end, refMs, target, existing: existing ?? null }),
+  trackClip: (id: string, start: number, end: number, refMs: number, target: CamRect, existing?: TrackKey[] | null, ai?: boolean) =>
+    invoke<TrackKey[]>("track_clip", { id, start, end, refMs, target, existing: existing ?? null, ai: ai ?? false }),
   followFace: (id: string, start: number, end: number, existing?: TrackKey[] | null) =>
     invoke<Followed>("follow_face", { id, start, end, existing: existing ?? null }),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),

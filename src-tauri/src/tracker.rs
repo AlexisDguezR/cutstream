@@ -18,16 +18,21 @@ use crate::layout::Rect;
 use crate::render;
 use crate::tools;
 
-/// Sample rate for tracking (frames per second).
+/// Sample rate for fast pixel tracking (frames per second).
 const SAMPLE_FPS: f64 = 4.0;
 /// Downscaled width for fast template matching.
 const SAMPLE_W: usize = 320;
+/// Sample rate and width for AI (NanoTrack) tracking — sharper & less motion blur.
+const AI_SAMPLE_FPS: f64 = 8.0;
+const AI_SAMPLE_W: usize = 640;
 /// Search radius as a fraction of frame size per step.
 const SEARCH_FRAC: f64 = 0.22;
 /// Minimum ZNCC correlation score to accept a match (below this, hold previous position).
 const MIN_SCORE: f32 = 0.32;
 /// Minimum ZNCC score to adapt the active template toward the matched patch.
 const ADAPT_SCORE: f32 = 0.70;
+/// Minimum ZNCC score against the original template for full-frame re-acquire.
+const REACQUIRE_SCORE: f32 = 0.48;
 /// Tracked keyframes within this distance (ms) of a manual keyframe are dropped.
 const NEAR_MANUAL_MS: u64 = 1000;
 
@@ -54,8 +59,38 @@ struct TrackProgress {
     x: f64,
 }
 
+/// Extract a single JPEG frame from the exact same `clip_video` segment and
+/// offset that `track_clip` decodes, so the selection box aligns 1:1 with tracking.
+pub fn track_frame(app: &AppHandle, id: &str, start: u64, end: u64, at_ms: u64) -> Result<String, String> {
+    let dir = crate::jobs::job_dir(app, id)?.join("frames");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join(format!("track-{start}-{end}-{at_ms}.jpg"));
+    if out.is_file() {
+        return Ok(out.to_string_lossy().into_owned());
+    }
+    let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
+    let video = render::clip_video(app, id, start, end)?;
+    let seek_ms = video.offset_ms + at_ms.min(video.duration_ms);
+    let tmp = dir.join(format!("track-{start}-{end}-{at_ms}.tmp.jpg"));
+    let res = tools::command(&ffmpeg)
+        .args(["-nostdin", "-y", "-v", "error", "-ss", &format!("{:.3}", seek_ms as f64 / 1000.0)])
+        .arg("-i")
+        .arg(&video.path)
+        .args(["-frames:v", "1", "-q:v", "3"])
+        .arg(&tmp)
+        .output()
+        .map_err(|e| tr!("Could not start FFmpeg: {e}", "No se pudo iniciar FFmpeg: {e}"))?;
+    if !res.status.success() || !tmp.is_file() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(tr!("Could not read that frame.", "No se pudo leer ese cuadro."));
+    }
+    std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    Ok(out.to_string_lossy().into_owned())
+}
+
 /// Track `target` (normalized `0..1` box on the frame at `ref_ms` from clip
 /// start) across `start..end` of job `id`, preserving `manual` keyframes in `existing`.
+/// When `ai` is true, uses the NanoTrack ONNX model instead of the built-in ZNCC matcher.
 pub fn track_clip(
     app: &AppHandle,
     id: &str,
@@ -64,33 +99,67 @@ pub fn track_clip(
     ref_ms: u64,
     target: Rect,
     existing: Option<&[Key]>,
+    ai: bool,
 ) -> Result<Vec<Key>, String> {
+    let models = if ai { Some(crate::models::nanotrack(app)?) } else { None };
+    let (fps, sample_w) = if ai { (AI_SAMPLE_FPS, AI_SAMPLE_W) } else { (SAMPLE_FPS, SAMPLE_W) };
     let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let video = render::clip_video(app, id, start, end)?;
-    let frames = decode_frames(&ffmpeg, Path::new(&video.path), video.offset_ms, video.duration_ms)?;
+    let frames = decode_frames(&ffmpeg, Path::new(&video.path), video.offset_ms, video.duration_ms, fps, sample_w)?;
     if frames.is_empty() {
         return Err(tr!("No video frames to track.", "No hay cuadros de video para seguir."));
     }
-    let ref_idx = ((ref_ms as f64 / 1000.0) * SAMPLE_FPS).round() as usize;
+    let ref_idx = ((ref_ms as f64 / 1000.0) * fps).round() as usize;
     let ref_idx = ref_idx.min(frames.len() - 1);
     let total = frames.len().max(1);
-    let mut done = 1usize;
     let mut last_emit = Instant::now();
-    let raw = track_frames_with(&frames, ref_idx, target, |idx, x| {
-        done += 1;
+    let emit_progress = |done: usize, at_ms: u64, x: f64, last_emit: &mut Instant| {
         if done == total || last_emit.elapsed() >= Duration::from_millis(160) {
-            last_emit = Instant::now();
+            *last_emit = Instant::now();
             let _ = app.emit(
                 EVENT_PROGRESS,
                 TrackProgress {
                     job_id: id.to_string(),
                     percent: ((done * 100) / total).min(100) as u8,
-                    at_ms: ((idx as f64 / SAMPLE_FPS) * 1000.0).round() as u64,
+                    at_ms,
                     x: x.clamp(0.0, 1.0),
                 },
             );
         }
-    });
+    };
+    let raw = if let Some((backbone, head)) = models {
+        let rgb_frames: Vec<crate::nanotrack::RgbFrame<'_>> = frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| crate::nanotrack::RgbFrame {
+                at_ms: ((i as f64 / fps) * 1000.0).round() as u64,
+                w: f.w as u32,
+                h: f.h as u32,
+                rgb: &f.rgb,
+            })
+            .collect();
+        crate::nanotrack::track_frames(
+            &backbone,
+            &head,
+            &rgb_frames,
+            ref_idx,
+            target.x,
+            target.y,
+            target.w,
+            target.h,
+            |done, _total, at_ms, x| emit_progress(done, at_ms, x, &mut last_emit),
+        )?
+        .into_iter()
+        .map(|(at, x)| Key { at, x, manual: false })
+        .collect()
+    } else {
+        let mut done = 1usize;
+        track_frames_with(&frames, ref_idx, target, |idx, x| {
+            done += 1;
+            let at_ms = ((idx as f64 / fps) * 1000.0).round() as u64;
+            emit_progress(done, at_ms, x, &mut last_emit);
+        })
+    };
     let smoothed = smooth_points(&raw);
     let simplified = simplify_keys(&smoothed, 40);
     Ok(match existing {
@@ -122,7 +191,7 @@ struct Frame {
     rgb: Vec<u8>,
 }
 
-fn decode_frames(ffmpeg: &Path, path: &Path, offset_ms: u64, duration_ms: u64) -> Result<Vec<Frame>, String> {
+fn decode_frames(ffmpeg: &Path, path: &Path, offset_ms: u64, duration_ms: u64, fps: f64, width: usize) -> Result<Vec<Frame>, String> {
     // Probe dimensions first? Even simpler: ask ffmpeg for PPM stream at fixed width.
     let out = tools::command(ffmpeg)
         .args([
@@ -138,7 +207,7 @@ fn decode_frames(ffmpeg: &Path, path: &Path, offset_ms: u64, duration_ms: u64) -
         .arg(path)
         .args([
             "-vf",
-            &format!("fps={SAMPLE_FPS},scale={SAMPLE_W}:-2"),
+            &format!("fps={fps},scale={width}:-2"),
             "-f",
             "image2pipe",
             "-vcodec",
@@ -218,8 +287,17 @@ fn track_frames_with(
     let mut active_flip = flipped_template.clone();
     let mut missed = 0usize;
     for i in (ref_idx + 1)..frames.len() {
-        let radius_mul = if missed > 0 { 1.6 } else { 1.0 };
-        let (nx, ny, score, used_flip) = match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, radius_mul);
+        let (nx, ny, score, used_flip) = if missed >= 2 {
+            let (rx, ry, rs, rf) = match_patch_global(&frames[i], &template, &flipped_template, tw, th);
+            if rs >= REACQUIRE_SCORE {
+                (rx, ry, rs, rf)
+            } else {
+                match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, 1.6)
+            }
+        } else {
+            let radius_mul = if missed > 0 { 1.6 } else { 1.0 };
+            match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, radius_mul)
+        };
         if score >= MIN_SCORE {
             cx = nx;
             cy = ny;
@@ -248,8 +326,17 @@ fn track_frames_with(
     let mut active_flip = flipped_template.clone();
     let mut missed = 0usize;
     for i in (0..ref_idx).rev() {
-        let radius_mul = if missed > 0 { 1.6 } else { 1.0 };
-        let (nx, ny, score, used_flip) = match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, radius_mul);
+        let (nx, ny, score, used_flip) = if missed >= 2 {
+            let (rx, ry, rs, rf) = match_patch_global(&frames[i], &template, &flipped_template, tw, th);
+            if rs >= REACQUIRE_SCORE {
+                (rx, ry, rs, rf)
+            } else {
+                match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, 1.6)
+            }
+        } else {
+            let radius_mul = if missed > 0 { 1.6 } else { 1.0 };
+            match_patch_both(&frames[i], &active_tmpl, &active_flip, tw, th, cx, cy, radius_mul)
+        };
         if score >= MIN_SCORE {
             cx = nx;
             cy = ny;
@@ -292,8 +379,18 @@ fn extract_patch(f: &Frame, x: usize, y: usize, w: usize, h: usize) -> Vec<f32> 
         }
     }
     let mean = out.iter().sum::<f32>() / out.len().max(1) as f32;
-    for v in &mut out {
-        *v -= mean;
+    // Weight the center of the box 4x higher than the outer border so surrounding
+    // background (fog, walls, floor) doesn't pull the match off the subject.
+    for py in 0..h {
+        let dy = ((py as f32 + 0.5) / h as f32 - 0.5).abs() * 2.0;
+        for px in 0..w {
+            let dx = ((px as f32 + 0.5) / w as f32 - 0.5).abs() * 2.0;
+            let weight = if dx <= 0.6 && dy <= 0.6 { 1.0 } else { 0.25 };
+            let idx = (py * w + px) * 3;
+            for c in 0..3 {
+                out[idx + c] = (out[idx + c] - mean) * weight;
+            }
+        }
     }
     out
 }
@@ -315,6 +412,33 @@ fn blend_patch(dst: &mut [f32], src: &[f32], alpha: f32) {
     for (d, s) in dst.iter_mut().zip(src.iter()) {
         *d = *d * keep + *s * alpha;
     }
+}
+
+/// Coarse full-frame search to re-acquire the subject after a dash/fall/room cut.
+fn match_patch_global(f: &Frame, tmpl: &[f32], flip: &[f32], tw: usize, th: usize) -> (usize, usize, f32, bool) {
+    let x_max = f.w.saturating_sub(tw);
+    let y_max = f.h.saturating_sub(th);
+    let step = 4usize;
+    let mut best_score = f32::NEG_INFINITY;
+    let mut best = (0usize, 0usize);
+    let mut best_flip = false;
+    for cy in (0..=y_max).step_by(step) {
+        for cx in (0..=x_max).step_by(step) {
+            let s1 = zncc_at(f, tmpl, cx, cy, tw, th, step);
+            if s1 > best_score {
+                best_score = s1;
+                best = (cx, cy);
+                best_flip = false;
+            }
+            let s2 = zncc_at(f, flip, cx, cy, tw, th, step);
+            if s2 > best_score {
+                best_score = s2;
+                best = (cx, cy);
+                best_flip = true;
+            }
+        }
+    }
+    (best.0, best.1, best_score, best_flip)
 }
 
 /// Find the best-matching `(x, y, score, flipped)` in `f` near `(prev_x, prev_y)` via ZNCC.
@@ -428,7 +552,8 @@ pub fn merge_manual(existing: &[Key], tracked: &[Key]) -> Vec<Key> {
     out.sort_by_key(|k| k.at);
     out
 }
-/// Smooth 5-tap Gaussian-like filter (two passes) for cinema-style camera panning.
+/// Smooth 5-tap Gaussian-like filter (2 passes) + max pan speed clamp so
+/// the camera glides without wobbling on sprite flips while keeping up with dashes.
 fn smooth_points(pts: &[Key]) -> Vec<Key> {
     if pts.len() <= 2 {
         return pts.to_vec();
@@ -445,7 +570,18 @@ fn smooth_points(pts: &[Key]) -> Vec<Key> {
             })
             .collect()
     };
-    pass(&pass(pts))
+    let mut out = pass(&pass(pts));
+    // Limit pan speed to 1.5 frame-widths/sec using each segment's actual dt
+    // so fast dashes stay framed without instant 1-frame teleports.
+    for i in 1..out.len() {
+        let dt = ((out[i].at.saturating_sub(out[i - 1].at)) as f64 / 1000.0).max(0.05);
+        let max_step = 1.5 * dt;
+        let dx = out[i].x - out[i - 1].x;
+        if dx.abs() > max_step {
+            out[i].x = out[i - 1].x + dx.signum() * max_step;
+        }
+    }
+    out
 }
 
 /// One stretch between two keyframes: the shot's middle is
