@@ -1,6 +1,6 @@
 import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, CamRect, CaptionStyle, Cta, FoundCamera, Job, Layout, LayoutKind } from "../lib/api";
+import { api, CamRect, CaptionStyle, Clip, Cta, FoundCamera, Job, Layout, LayoutKind } from "../lib/api";
 import CaptionPreview, { chunkWords } from "./CaptionPreview";
 import CaptionControls from "./CaptionControls";
 import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
@@ -9,9 +9,10 @@ import { t, useT } from "../i18n";
 import { overlaps, SafeArea, SAFE_AREAS, SafeAreaId, savedSafeArea, saveSafeArea } from "../lib/safeAreas";
 import SafeAreaOverlay from "../components/SafeAreaOverlay";
 
-/** What the layout belongs to: one job, or a channel's default for new jobs. */
+/** What the layout belongs to: one job, one clip override, or a channel's default. */
 export type LookTarget =
   | { kind: "job"; job: Job }
+  | { kind: "clip"; job: Job; clip: Clip; onSave: (layout: Layout) => void }
   /** `frameJob`: a job of the channel to take frames from, if there is one. */
   | { kind: "channel"; channel: string; frameJob: Job | null };
 
@@ -123,8 +124,13 @@ function cover(src: string, nw: number, nh: number, rect: CamRect, bw: number, b
 const FULL: CamRect = { x: 0, y: 0, w: 1, h: 1 };
 
 export default function LayoutEditor({ target, frameTimes, caption, flushRef, onSaved, onError }: Props) {
-  const job = target.kind === "job" ? target.job : target.frameJob;
-  const targetKey = target.kind === "job" ? `job:${target.job.id}` : `channel:${target.channel}`;
+  const job = target.kind === "channel" ? target.frameJob : target.job;
+  const targetKey =
+    target.kind === "clip"
+      ? `clip:${target.job.id}:${target.clip.id}`
+      : target.kind === "job"
+        ? `job:${target.job.id}`
+        : `channel:${target.channel}`;
   const text = useT();
   const lt = text.layout;
   const [section, setSection] = useState<Section>("layout");
@@ -211,7 +217,14 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   useEffect(() => {
     setLayout(null);
     setFound(null);
-    const load = target.kind === "job" ? api.getLayout(target.job.id) : api.getChannelLayout(target.channel);
+    const load =
+      target.kind === "clip"
+        ? target.clip.layout
+          ? Promise.resolve(target.clip.layout)
+          : api.getLayout(target.job.id)
+        : target.kind === "job"
+          ? api.getLayout(target.job.id)
+          : api.getChannelLayout(target.channel);
     load.then(setLayout).catch((e) => onError(String(e)));
   }, [targetKey]);
 
@@ -293,9 +306,11 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     if (usesCam(next.kind) && frame) next.cam = fitCam(next.cam, camAspect(next), frame.w, frame.h);
     setLayout(next);
     const save = () =>
-      target.kind === "job"
-        ? api.saveLayout(target.job.id, next, keepRemember).then(() => {})
-        : api.saveChannelLayout(target.channel, next);
+      target.kind === "clip"
+        ? Promise.resolve(target.onSave(next))
+        : target.kind === "job"
+          ? api.saveLayout(target.job.id, next, keepRemember).then(() => {})
+          : api.saveChannelLayout(target.channel, next);
     queue("layout", () =>
       save()
         .then(() => {
@@ -371,7 +386,7 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     ? safeWarnings(safe, captionStyle, layout.cta.enabled ? ctaBox : null, layout.hook.enabled ? hookBox : null, lt)
     : [];
   const kind = lt.kinds[layout.kind] ?? lt.kinds.blur;
-  const channel = target.kind === "job" ? target.job.channel : target.channel || null;
+  const channel = target.kind === "channel" ? target.channel || null : target.job.channel;
   const language = job?.language ?? null;
   const who = channel ? lt.everyStreamFrom(channel) : lt.everyLocal;
   const hint =
@@ -821,7 +836,10 @@ function Preview({
     const t = window.setInterval(() => setBeat((b) => b + 1), 450);
     return () => window.clearInterval(t);
   }, []);
-  const words = captionStyle ? chunkWords(caption, captionStyle) : [];
+  const baseWords = caption.split(/\s+/).filter(Boolean);
+  const fillWords = ["esto", "va", "a", "ser", "épico"];
+  while (baseWords.length < 5) baseWords.push(fillWords[baseWords.length]);
+  const words = captionStyle ? chunkWords(baseWords.join(" "), captionStyle) : [];
   const overlays = (
     <>
       {captionStyle && words.length > 0 && (

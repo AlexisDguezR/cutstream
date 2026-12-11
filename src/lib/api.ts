@@ -392,6 +392,22 @@ export interface Clip {
   renderedKey: string | null;
   /** Why the AI picked it, if it did. */
   aiNote?: string | null;
+  /** Optional per-clip layout override (null/undefined = stream's base layout). */
+  layout?: Layout | null;
+  /** Tracked horizontal path for panning the gameplay crop along a subject. */
+  track?: TrackKey[] | null;
+}
+
+export interface TrackKey {
+  at: number;
+  x: number;
+  manual?: boolean;
+}
+
+export interface ClipVideo {
+  path: string;
+  offsetMs: number;
+  durationMs: number;
 }
 
 export interface Word {
@@ -472,6 +488,11 @@ export const api = {
   jobsDiskUsage: (ids: string[]) => invoke<number>("jobs_disk_usage", { ids }),
   /** Path of a short audio file of start..end (ms), cut on demand. */
   clipPreview: (id: string, start: number, end: number) => invoke<string>("clip_preview", { id, start, end }),
+  /** Cached video segment for playing start..end (ms) in Review. */
+  clipVideo: (id: string, start: number, end: number) => invoke<ClipVideo>("clip_video", { id, start, end }),
+  /** Track an object/character box across start..end (ms) of a job. */
+  trackClip: (id: string, start: number, end: number, refMs: number, target: CamRect) =>
+    invoke<TrackKey[]>("track_clip", { id, start, end, refMs, target }),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),
   retryJob: (id: string) => invoke<Job>("retry_job", { id }),
   getTranscript: (id: string) => invoke<Transcript>("get_transcript", { id }),

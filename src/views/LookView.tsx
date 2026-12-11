@@ -14,7 +14,7 @@ interface Props {
 const READY: Job["status"][] = ["review", "rendering"];
 
 /** Shown in the preview when there are no moments to take a caption from. */
-const SAMPLE_CAPTION = "esto está brutal";
+const SAMPLE_CAPTION = "esto va a ser épico";
 
 /**
  * How clips look: captions for every clip, and the layout and call to

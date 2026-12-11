@@ -87,7 +87,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             p.detail = Some(detail.into());
             p.emit(app);
         };
-        translate::ensure(app, task, job, &these, &words, layout.hook.enabled, &report).map_err(|e| match e {
+        let need_hooks = layout.hook.enabled || these.iter().any(|c| c.layout.as_ref().is_some_and(|l| l.hook.enabled));
+        translate::ensure(app, task, job, &these, &words, need_hooks, &report).map_err(|e| match e {
             StepError::Failed(m) => StepError::Failed(tr!(
                 "Couldn't translate the captions into {}: {m} To render them as spoken, set the caption language to Same as the video in Look.",
                 "No se pudieron traducir los subtítulos al {}: {m} Para renderizarlos como se dijeron, elige Igual que el video como idioma de subtítulos en Estilo.",
@@ -106,8 +107,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     let todo: Vec<(usize, String, String)> = kept
         .iter()
         .filter_map(|&i| {
-            let ass = clip_ass(&words, &translations, &clips[i], &layout, &style, job);
-            let key = render_key(&clips[i], &layout, &ass);
+            let cl = clips[i].layout.as_ref().unwrap_or(&layout);
+            let ass = clip_ass(&words, &translations, &clips[i], cl, &style, job);
+            let key = render_key(&clips[i], cl, &ass);
             (!is_current(&clips[i], &key)).then_some((i, ass, key))
         })
         .collect();
@@ -134,7 +136,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         if let Some(f) = &font_file {
             fs::copy(f, fonts_dir.join("caption.ttf")).map_err(|e| tr!("Could not copy the caption font: {e}", "No se pudo copiar la fuente de los subtítulos: {e}"))?;
         }
-        let overlays = layout::prepare(&layout, &work)?;
+        let clip_layout = clips[i].layout.as_ref().unwrap_or(&layout);
+        let overlays = layout::prepare(clip_layout, &work)?;
 
         // 1. The video for this clip, and where the clip starts inside it.
         // When the video is downloaded, that takes the first part of the
@@ -167,21 +170,21 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let tmp = work.join("output.mp4");
         let duration_ms = clip.end - clip.start;
         // The end card holds the last frame for a few seconds after the clip.
-        let page_path = (layout.cta.enabled && layout.cta.mode == "page" && !layout.cta.page_image.is_empty())
-            .then(|| Path::new(&layout.cta.page_image))
+        let page_path = (clip_layout.cta.enabled && clip_layout.cta.mode == "page" && !clip_layout.cta.page_image.is_empty())
+            .then(|| Path::new(&clip_layout.cta.page_image))
             .filter(|p| p.is_file());
         let outro_video = page_path.filter(|p| is_video_path(p));
         let outro_probe = outro_video.and_then(|p| probe_media(&ffmpeg, p));
         let hold_ms = if let Some((ms, _)) = outro_probe {
             ms
         } else {
-            cta::hold_ms(&layout.cta)
+            cta::hold_ms(&clip_layout.cta)
         };
         let total_ms = duration_ms + hold_ms;
         let page_image = if outro_video.is_some() { None } else { page_path.filter(|_| hold_ms > 0) };
         let bg_idx = outro_video.or(page_image).map(|_| 1 + overlays.len());
         let main_has_audio = if outro_video.is_some() { probe_media(&ffmpeg, &input).is_some_and(|(_, a)| a) } else { true };
-        let graph = hold_end(&layout::filter(&layout), &layout.cta, duration_ms, hold_ms, bg_idx, outro_probe.map(|(_, a)| (main_has_audio, a)));
+        let graph = hold_end(&layout::filter_tracked(clip_layout, clip.track.as_deref()), &clip_layout.cta, duration_ms, hold_ms, bg_idx, outro_probe.map(|(_, a)| (main_has_audio, a)));
         // Hardware encoding when it works here; if it fails on this clip
         // (a driver hiccup), the clip is encoded again in software.
         let mut encoders = vec![encoder.clone()];
@@ -386,9 +389,73 @@ pub fn outdated(app: &AppHandle, id: &str, clips: &[Clip]) -> Result<Vec<String>
     Ok(clips
         .iter()
         .filter(|c| c.keep)
-        .filter(|c| !is_current(c, &render_key(c, &layout, &clip_ass(&words, &translations, c, &layout, &style, &job))))
+        .filter(|c| {
+            let cl = c.layout.as_ref().unwrap_or(&layout);
+            !is_current(c, &render_key(c, cl, &clip_ass(&words, &translations, c, cl, &style, &job)))
+        })
         .map(|c| c.id.clone())
         .collect())
+}
+
+/// A cached video segment for playing a clip in Review.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipVideo {
+    pub path: String,
+    pub offset_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// A playable video segment for `start..end`, cached in `sections/` so
+/// rendering reuses it.
+pub fn clip_video(app: &AppHandle, id: &str, start: u64, end: u64) -> Result<ClipVideo, String> {
+    let job = jobs::load(app, id)?;
+    let sections = jobs::job_dir(app, id)?.join(SECTIONS_DIR);
+    fs::create_dir_all(&sections).map_err(|e| e.to_string())?;
+    let duration_ms = end.saturating_sub(start).max(1000);
+    if let Some((path, from)) = cached_section(&sections, start, end) {
+        return Ok(ClipVideo { path: path.to_string_lossy().into_owned(), offset_ms: start - from, duration_ms });
+    }
+    let from = start.saturating_sub(MARGIN_MS);
+    let to = end + MARGIN_MS;
+    match (&job.source, &job.video_path) {
+        (_, Some(video)) => {
+            let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
+            let out = sections.join(format!("{from}-{to}.mp4"));
+            let tmp = sections.join(format!("tmp-{from}-{to}.mp4"));
+            let res = tools::command(&ffmpeg)
+                .args(["-nostdin", "-y", "-v", "error", "-ss", &secs(from), "-t", &secs(to - from)])
+                .arg("-i")
+                .arg(video)
+                .args(["-c", "copy", "-movflags", "+faststart"])
+                .arg(&tmp)
+                .output()
+                .map_err(|e| tr!("Could not start FFmpeg: {e}", "No se pudo iniciar FFmpeg: {e}"))?;
+            if !res.status.success() || !tmp.is_file() {
+                let _ = fs::remove_file(&tmp);
+                let msg = String::from_utf8_lossy(&res.stderr);
+                return Err(tr!("Could not prepare video preview: {}", "No se pudo preparar la vista previa de video: {}", msg.lines().last().unwrap_or("unknown error")));
+            }
+            fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+            Ok(ClipVideo { path: out.to_string_lossy().into_owned(), offset_ms: start - from, duration_ms })
+        }
+        (Source::Url { url }, None) => {
+            let work = sections.join(format!("dl-{from}-{to}"));
+            fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+            let path = download_section(&Task::default(), url, from, to, &work, &|_| {})
+                .and_then(|p| Ok(keep_section(p, &sections, from, to)?))
+                .map_err(|e| {
+                    let _ = fs::remove_dir_all(&work);
+                    match e {
+                        StepError::Failed(m) => m,
+                        StepError::Cancelled => tr!("cancelled", "cancelado"),
+                    }
+                })?;
+            let _ = fs::remove_dir_all(&work);
+            Ok(ClipVideo { path: path.to_string_lossy().into_owned(), offset_ms: start - from, duration_ms })
+        }
+        (Source::File { .. }, None) => Err(tr!("The source video is missing.", "Falta el video de origen.").into()),
+    }
 }
 
 /// A frame of the stream at `at_ms`, for drawing the facecam box. Cached in
@@ -598,7 +665,8 @@ fn safe_name(text: &str, max_chars: usize) -> String {
 fn render_key(clip: &Clip, layout: &Layout, ass: &str) -> String {
     let mut h = DefaultHasher::new();
     let layout = serde_json::to_string(layout).unwrap_or_default();
-    (clip.start, clip.end, layout, ass).hash(&mut h);
+    let track = serde_json::to_string(&clip.track).unwrap_or_default();
+    (clip.start, clip.end, layout, ass, track).hash(&mut h);
     format!("{:016x}", h.finish())
 }
 

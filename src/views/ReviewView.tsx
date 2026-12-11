@@ -2,7 +2,7 @@ import { wordFixes } from "../lib/textEdit";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, Clip, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
+import { api, CamRect, Clip, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
@@ -41,11 +41,12 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   const [finding, setFinding] = useState(false);
   const [noMore, setNoMore] = useState(false);
   const [loudness, setLoudness] = useState<number[] | null>(null);
-  // Playback of the selected clip's audio.
+  // Playback of the selected clip's cached video segment (reused by render.rs).
   const [playing, setPlaying] = useState<string | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [position, setPosition] = useState(0);
-  const audio = useRef<HTMLAudioElement>(null);
+  const [videoClip, setVideoClip] = useState<{ id: string; start: number; end: number; src: string; offsetMs: number; durationMs: number } | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const saveTimer = useRef<number | undefined>(undefined);
   const flushLayout = useRef<(() => Promise<void>) | null>(null);
   // Kept clips that a render would make or remake.
@@ -98,7 +99,7 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   }
 
   function stop() {
-    audio.current?.pause();
+    videoRef.current?.pause();
     setPlaying(null);
   }
 
@@ -109,23 +110,36 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
   function trim(clip: Clip, start: number, end: number) {
     if (playing === clip.id) stop();
+    if (videoClip?.id === clip.id) setVideoClip(null);
     // Changed edges mean the rendered file is out of date.
     edit(clip.id, { start, end, renderedKey: null });
   }
 
-  // The backend cuts a small audio file of exactly this clip (cached), which
-  // plays reliably; seeking inside the full multi-hour file does not.
+  // Downloads/caches the clip's video segment in sections/ (reused by render.rs),
+  // then plays it right in the preview.
   async function togglePlay(clip: Clip) {
-    const el = audio.current;
-    if (!el) return;
     if (playing === clip.id) return stop();
     stop();
-    setLoadingAudio(true);
-    try {
-      const path = await api.clipPreview(job.id, clip.start, clip.end);
-      el.src = convertFileSrc(path);
+    if (videoClip && videoClip.id === clip.id && videoClip.start === clip.start && videoClip.end === clip.end && videoRef.current) {
+      const el = videoRef.current;
+      el.currentTime = videoClip.offsetMs / 1000;
       setPosition(0);
       await el.play();
+      setPlaying(clip.id);
+      return;
+    }
+    setLoadingAudio(true);
+    try {
+      const v = await api.clipVideo(job.id, clip.start, clip.end);
+      setVideoClip({
+        id: clip.id,
+        start: clip.start,
+        end: clip.end,
+        src: convertFileSrc(v.path),
+        offsetMs: v.offsetMs,
+        durationMs: v.durationMs,
+      });
+      setPosition(0);
       setPlaying(clip.id);
     } catch (e) {
       onError(rv.playFailed(String(e)));
@@ -277,12 +291,6 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
 
   return (
     <>
-      <audio
-        ref={audio}
-        onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime * 1000)}
-        onEnded={() => setPlaying(null)}
-      />
-
       <div className="review-head">
         <div className="segmented review-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "clips"} className={tab === "clips" ? "active" : ""} onClick={() => setTab("clips")}>
@@ -426,6 +434,10 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
               playing={playing === clip.id}
               loadingAudio={loadingAudio}
               position={position}
+              videoClip={videoClip?.id === clip.id ? videoClip : null}
+              videoRef={videoRef}
+              onStop={stop}
+              onPosition={setPosition}
               stale={!!outdated?.includes(clip.id)}
               keptIds={clips.filter((c) => c.keep).map((c) => c.id)}
               aiName={aiName}
@@ -517,6 +529,10 @@ interface DetailProps {
   playing: boolean;
   loadingAudio: boolean;
   position: number;
+  videoClip: { src: string; offsetMs: number; durationMs: number } | null;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  onStop: () => void;
+  onPosition: (ms: number) => void;
   stale: boolean;
   keptIds: string[];
   /** The cloud AI's name, or null for the local model (post text). */
@@ -570,6 +586,12 @@ function ClipDetail(p: DetailProps) {
   const clipText = words.map((w) => w.text).join(" ");
   // The translated line being fixed: its index (-1: the hook title) and the draft.
   const [fixingLine, setFixingLine] = useState<{ index: number; text: string } | null>(null);
+  const [editingLayout, setEditingLayout] = useState(false);
+  const [trackingOpen, setTrackingOpen] = useState(false);
+  const [trackBox, setTrackBox] = useState<CamRect>({ x: 0.43, y: 0.4, w: 0.14, h: 0.2 });
+  const [trackTime, setTrackTime] = useState(0);
+  const [trackingBusy, setTrackingBusy] = useState(false);
+  const trackDrag = useRef<{ x0: number; y0: number } | null>(null);
   // Set by Escape, so the blur that follows doesn't save the draft.
   const cancelLine = useRef(false);
 
@@ -668,7 +690,28 @@ function ClipDetail(p: DetailProps) {
   return (
     <section className="card clip-detail">
       <div className="clip-media">
-        {frame ? (
+        {p.videoClip ? (
+          <video
+            ref={p.videoRef}
+            key={p.videoClip.src}
+            src={p.videoClip.src}
+            className="clip-frame"
+            playsInline
+            onLoadedMetadata={(e) => {
+              e.currentTarget.currentTime = p.videoClip!.offsetMs / 1000;
+              if (p.playing) e.currentTarget.play().catch(() => {});
+            }}
+            onTimeUpdate={(e) => {
+              const rel = e.currentTarget.currentTime * 1000 - p.videoClip!.offsetMs;
+              if (rel >= p.videoClip!.durationMs) {
+                p.onStop();
+              } else {
+                p.onPosition(Math.max(0, rel));
+              }
+            }}
+            onEnded={p.onStop}
+          />
+        ) : frame ? (
           <img src={frame} alt="" className="clip-frame" />
         ) : (
           frameError ? (
@@ -699,10 +742,40 @@ function ClipDetail(p: DetailProps) {
       />
 
       <div className="row spread">
-        <label className="check">
-          <input type="checkbox" checked={clip.keep} onChange={(e) => p.onEdit({ keep: e.target.checked })} />
-          {rv.keepClip(p.number)}
-        </label>
+        <div className="row">
+          <label className="check">
+            <input type="checkbox" checked={clip.keep} onChange={(e) => p.onEdit({ keep: e.target.checked })} />
+            {rv.keepClip(p.number)}
+          </label>
+          <button className="small-btn" onClick={() => setEditingLayout(true)}>
+            {clip.layout
+              ? text.locale.startsWith("es")
+                ? "Diseño propio ✓"
+                : "Custom crop ✓"
+              : text.locale.startsWith("es")
+                ? "Recorte del clip"
+                : "Clip crop"}
+          </button>
+          {clip.layout && (
+            <button className="link-btn" onClick={() => p.onEdit({ layout: null, renderedKey: null })}>
+              {text.locale.startsWith("es") ? "Restablecer" : "Reset"}
+            </button>
+          )}
+          <button className="small-btn" onClick={() => setTrackingOpen(true)} disabled={!frame}>
+            {clip.track
+              ? text.locale.startsWith("es")
+                ? `Seguimiento (${clip.track.length}) ✓`
+                : `Tracked (${clip.track.length}) ✓`
+              : text.locale.startsWith("es")
+                ? "Seguir personaje"
+                : "Track character"}
+          </button>
+          {clip.track && (
+            <button className="link-btn" onClick={() => p.onEdit({ track: null, renderedKey: null })}>
+              {text.locale.startsWith("es") ? "Quitar seguimiento" : "Clear track"}
+            </button>
+          )}
+        </div>
         <span className="score" title={rv.scoreTitle}>
           <span className="score-label">{rv.score(clip.score)}</span>
           <span className="score-bar">
@@ -798,6 +871,207 @@ function ClipDetail(p: DetailProps) {
       )}
 
       <PostText jobId={job.id} clipId={clip.id} keptIds={p.keptIds} aiName={p.aiName} />
+
+      {editingLayout && (
+        <div className="modal-backdrop" onClick={() => setEditingLayout(false)}>
+          <div className="modal modal-wide card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="row spread">
+              <h2>{text.locale.startsWith("es") ? `Recorte: ${clip.title}` : `Clip crop: ${clip.title}`}</h2>
+              <button className="small-btn" onClick={() => setEditingLayout(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <LayoutEditor
+              target={{ kind: "clip", job, clip, onSave: (layout) => p.onEdit({ layout, renderedKey: null }) }}
+              frameTimes={[Math.min(clip.start + 3000, clip.end)]}
+              caption={clip.title}
+              onError={p.onError}
+            />
+          </div>
+        </div>
+      )}
+
+      {trackingOpen && frame && (
+        <div className="modal-backdrop" onClick={() => !trackingBusy && setTrackingOpen(false)}>
+          <div className="modal modal-wide card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="row spread">
+              <h2>{text.locale.startsWith("es") ? "Seguir personaje u objeto" : "Track character or object"}</h2>
+              <button className="small-btn" onClick={() => !trackingBusy && setTrackingOpen(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <p className="hint">
+              {text.locale.startsWith("es")
+                ? "Haz clic o arrastra sobre el personaje u objeto en la imagen para que la cámara vertical lo siga."
+                : "Click or drag a box around the character or object on the frame so the vertical crop follows them."}
+            </p>
+            <div
+              className="track-stage"
+              onPointerDown={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const x0 = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1);
+                const y0 = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
+                e.currentTarget.setPointerCapture(e.pointerId);
+                trackDrag.current = { x0, y0 };
+                setTrackBox({ x: Math.min(Math.max(x0 - 0.07, 0), 0.86), y: Math.min(Math.max(y0 - 0.1, 0), 0.8), w: 0.14, h: 0.2 });
+              }}
+              onPointerMove={(e) => {
+                const d = trackDrag.current;
+                if (!d) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                const x1 = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1);
+                const y1 = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
+                const w = Math.abs(x1 - d.x0);
+                const h = Math.abs(y1 - d.y0);
+                if (w > 0.03 && h > 0.03) {
+                  setTrackBox({ x: Math.min(d.x0, x1), y: Math.min(d.y0, y1), w, h });
+                }
+              }}
+              onPointerUp={() => (trackDrag.current = null)}
+            >
+              <img src={frame} alt="" draggable={false} />
+              {(() => {
+                // Show where the 9:16 crop strip sits at `trackTime`.
+                const keys = clip.track ?? [];
+                const stripW = (9 / 16) / (16 / 9);
+                let cx = trackBox.x + trackBox.w / 2;
+                if (keys.length > 0) {
+                  const sorted = [...keys].sort((a, b) => a.at - b.at);
+                  if (trackTime <= sorted[0].at) cx = sorted[0].x;
+                  else if (trackTime >= sorted[sorted.length - 1].at) cx = sorted[sorted.length - 1].x;
+                  else {
+                    const idx = sorted.findIndex((k) => k.at >= trackTime);
+                    const a = sorted[Math.max(0, idx - 1)];
+                    const b = sorted[idx];
+                    const f = b.at > a.at ? (trackTime - a.at) / (b.at - a.at) : 0;
+                    cx = a.x + (b.x - a.x) * f;
+                  }
+                }
+                const left = Math.min(Math.max(cx - stripW / 2, 0), 1 - stripW);
+                return (
+                  <div
+                    className="track-crop-strip"
+                    style={{ left: `${left * 100}%`, width: `${stripW * 100}%` }}
+                  />
+                );
+              })()}
+              <div
+                className="track-box"
+                style={{
+                  left: `${trackBox.x * 100}%`,
+                  top: `${trackBox.y * 100}%`,
+                  width: `${trackBox.w * 100}%`,
+                  height: `${trackBox.h * 100}%`,
+                }}
+              />
+            </div>
+            {(() => {
+              const dur = Math.max(1000, clip.end - clip.start);
+              const keys = clip.track ?? [];
+              const nearIdx = keys.findIndex((k) => Math.abs(k.at - trackTime) <= 400);
+              const pinManual = () => {
+                const x = Math.min(Math.max(trackBox.x + trackBox.w / 2, 0), 1);
+                const next = keys.filter((k) => Math.abs(k.at - trackTime) > 400);
+                next.push({ at: trackTime, x, manual: true });
+                next.sort((a, b) => a.at - b.at);
+                p.onEdit({ track: next, renderedKey: null });
+              };
+              const removeNear = () => {
+                if (nearIdx < 0) return;
+                const next = keys.filter((_, i) => i !== nearIdx);
+                p.onEdit({ track: next.length > 0 ? next : null, renderedKey: null });
+              };
+              return (
+                <div className="track-timeline">
+                  <div className="track-keys">
+                    <input
+                      type="range"
+                      min={0}
+                      max={dur}
+                      step={100}
+                      value={Math.min(trackTime, dur)}
+                      onChange={(e) => setTrackTime(Number(e.target.value))}
+                      aria-label={text.locale.startsWith("es") ? "Tiempo del clip" : "Clip time"}
+                    />
+                    <div className="track-dots" aria-hidden="true">
+                      {keys.map((k, i) => (
+                        <button
+                          key={`${k.at}-${i}`}
+                          type="button"
+                          className={`track-dot ${k.manual ? "manual" : ""} ${Math.abs(k.at - trackTime) <= 400 ? "active" : ""}`}
+                          style={{ left: `${(k.at / dur) * 100}%` }}
+                          onClick={() => {
+                            setTrackTime(k.at);
+                            setTrackBox((b) => ({ ...b, x: Math.min(Math.max(k.x - b.w / 2, 0), 1 - b.w) }));
+                          }}
+                          title={`${(k.at / 1000).toFixed(1)}s`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="row spread">
+                    <div className="row">
+                      <span className="hint">{(trackTime / 1000).toFixed(1)}s</span>
+                      <button type="button" className="small-btn" onClick={pinManual}>
+                        {text.locale.startsWith("es") ? "Fijar fotograma clave" : "Pin keyframe"}
+                      </button>
+                      {nearIdx >= 0 && (
+                        <button type="button" className="small-btn" onClick={removeNear}>
+                          {text.locale.startsWith("es") ? "Quitar punto" : "Remove keyframe"}
+                        </button>
+                      )}
+                    </div>
+                    <span className="hint">
+                      {keys.length > 0
+                        ? text.locale.startsWith("es")
+                          ? `${keys.length} puntos (${keys.filter((k) => k.manual).length} manuales)`
+                          : `${keys.length} keyframes (${keys.filter((k) => k.manual).length} manual)`
+                        : ""}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+            <div className="row spread">
+              <span className="hint">
+                {text.locale.startsWith("es")
+                  ? "Funciona con los diseños Centro, Apilado y cámara flotante con fondo Centro."
+                  : "Works with Center, Stacked, and floating cam with Center background."}
+              </span>
+              <button
+                className="primary"
+                disabled={trackingBusy}
+                onClick={async () => {
+                  setTrackingBusy(true);
+                  try {
+                    const refMs = Math.min(3000, Math.max(0, clip.end - clip.start));
+                    const pts = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox);
+                    const manual = (clip.track ?? []).filter((k) => k.manual);
+                    const merged = [
+                      ...pts.filter((k) => !manual.some((m) => Math.abs(k.at - m.at) <= 1000)),
+                      ...manual,
+                    ].sort((a, b) => a.at - b.at);
+                    p.onEdit({ track: merged, renderedKey: null });
+                    toast.ok(text.locale.startsWith("es") ? `Seguimiento guardado (${merged.length} puntos)` : `Tracking saved (${merged.length} keyframes)`);
+                  } catch (e) {
+                    p.onError(String(e));
+                  } finally {
+                    setTrackingBusy(false);
+                  }
+                }}
+              >
+                {trackingBusy
+                  ? text.locale.startsWith("es")
+                    ? "Siguiendo…"
+                    : "Tracking…"
+                  : text.locale.startsWith("es")
+                    ? "Seguir ahora"
+                    : "Track now"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {(rendered || (clip.keep && p.stale)) && (
         <div className="rendered">

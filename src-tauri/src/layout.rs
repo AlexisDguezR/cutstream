@@ -220,8 +220,20 @@ pub fn prepare(l: &Layout, work: &Path) -> Result<Vec<PathBuf>, String> {
 /// Input 0 is the video; floating layouts also need `prepare`'s images as
 /// inputs 1 and 2.
 pub fn filter(l: &Layout) -> String {
+    filter_tracked(l, None)
+}
+
+/// Same as `filter`, optionally panning the gameplay crop along `track`.
+pub fn filter_tracked(l: &Layout, track: Option<&[crate::tracker::Key]>) -> String {
     let fill = |w: u32, h: u32| {
         format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1")
+    };
+    let fill_game = |w: u32, h: u32| match track {
+        Some(pts) if !pts.is_empty() => format!(
+            "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:{}:(ih-oh)/2,setsar=1",
+            crate::tracker::crop_x_expr(pts)
+        ),
+        _ => fill(w, h),
     };
     let blur_bg = format!(
         "[a]{},boxblur=24:3,eq=brightness=-0.12[bg0];[b]scale={OUT_W}:-2,setsar=1[fg];\
@@ -231,14 +243,14 @@ pub fn filter(l: &Layout) -> String {
     let c = l.cam;
     let cam_crop = format!("crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4}", c.w, c.h, c.x, c.y);
     match l.kind.as_str() {
-        "center" => format!("[0:v]{},ass=captions.ass:fontsdir=fonts[v]", fill(OUT_W, OUT_H)),
+        "center" => format!("[0:v]{},ass=captions.ass:fontsdir=fonts[v]", fill_game(OUT_W, OUT_H)),
         "stacked" => {
             let cam_h = even(OUT_H as f64 * l.cam_height);
             let game_h = OUT_H - cam_h;
             format!(
                 "[0:v]split[a][b];[a]{cam_crop},{}[cam];[b]{}[game];[cam][game]vstack,ass=captions.ass:fontsdir=fonts[v]",
                 fill(OUT_W, cam_h),
-                fill(OUT_W, game_h)
+                fill_game(OUT_W, game_h)
             )
         }
         "circle" | "rounded" => {
@@ -247,7 +259,7 @@ pub fn filter(l: &Layout) -> String {
             let (dx, dy) = (f.x - f.border as i64 - pad, f.y - f.border as i64 - pad);
             // Every split output must be used, or ffmpeg refuses the graph.
             let (split, bg) = if l.background == "center" {
-                ("split=2[a][c]", format!("[a]{}", fill(OUT_W, OUT_H)))
+                ("split=2[a][c]", format!("[a]{}", fill_game(OUT_W, OUT_H)))
             } else {
                 ("split=3[a][b][c]", blur_bg)
             };

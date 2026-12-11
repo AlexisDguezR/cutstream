@@ -23,6 +23,7 @@ mod scoring;
 mod settings;
 mod system;
 mod tasks;
+mod tracker;
 mod transcribe;
 mod ytdlp;
 mod translate;
@@ -139,6 +140,29 @@ async fn list_jobs(app: tauri::AppHandle) -> Result<Vec<Job>, String> {
 #[tauri::command]
 async fn clip_preview(app: tauri::AppHandle, id: String, start: u64, end: u64) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || jobs::clip_preview(&app, &id, start, end))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Playable video segment for `start..end` of a job, cached in `sections/`.
+#[tauri::command]
+async fn clip_video(app: tauri::AppHandle, id: String, start: u64, end: u64) -> Result<render::ClipVideo, String> {
+    tauri::async_runtime::spawn_blocking(move || render::clip_video(&app, &id, start, end))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Track an object/character box across `start..end` of a job.
+#[tauri::command]
+async fn track_clip(
+    app: tauri::AppHandle,
+    id: String,
+    start: u64,
+    end: u64,
+    ref_ms: u64,
+    target: layout::Rect,
+) -> Result<Vec<tracker::Key>, String> {
+    tauri::async_runtime::spawn_blocking(move || tracker::track_clip(&app, &id, start, end, ref_ms, target))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -621,6 +645,8 @@ pub fn run() {
             delete_job,
             jobs_disk_usage,
             clip_preview,
+            clip_video,
+            track_clip,
             cancel_job,
             retry_job,
             get_transcript,

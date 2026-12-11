@@ -97,14 +97,7 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
   );
 }
 
-/** Words of `text` in chunks the way captions.rs groups them. */
+/** Up to `style.maxWords` words for the Look preview so changing the slider updates at once. */
 export function chunkWords(text: string, style: CaptionStyle): string[] {
-  const maxChars = Math.min(40, Math.max(6, Math.round((18 * 86) / style.size)));
-  const out: string[] = [];
-  for (const w of text.split(/\s+/).filter(Boolean)) {
-    const len = out.join(" ").length + w.length + (out.length ? 1 : 0);
-    if (out.length >= style.maxWords || (out.length > 0 && len > maxChars)) break;
-    out.push(w);
-  }
-  return out;
+  return text.split(/\s+/).filter(Boolean).slice(0, style.maxWords);
 }

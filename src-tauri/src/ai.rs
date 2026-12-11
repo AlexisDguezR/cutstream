@@ -481,6 +481,8 @@ mod tests {
             output: None,
             rendered_key: None,
             ai_note: None,
+            layout: None,
+            track: None,
         }
     }
 

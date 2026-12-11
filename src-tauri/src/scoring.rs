@@ -52,6 +52,12 @@ pub struct Clip {
     /// Why the local or cloud AI picked it, if it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_note: Option<String>,
+    /// Optional per-clip layout override (none = use the stream's base layout).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<crate::layout::Layout>,
+    /// Tracked horizontal path for panning the gameplay crop along a subject.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<Vec<crate::tracker::Key>>,
 }
 
 /// Measure loudness, score the transcript and save suggested clips.
@@ -293,7 +299,9 @@ pub fn pick(
             keep: taken.is_empty() && clips.len() < options.clip_count as usize,
             output: None,
             rendered_key: None,
-                ai_note: None,
+            ai_note: None,
+            layout: None,
+            track: None,
         });
     }
     clips
