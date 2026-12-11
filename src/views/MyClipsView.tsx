@@ -16,6 +16,9 @@ interface Props {
 }
 
 type Filter = "all" | "outdated";
+type Sort = "newest" | "oldest" | "title" | "longest" | "shortest";
+
+const clipKey = (c: RenderedClip) => `${c.jobId}:${c.clipId}`;
 
 /** Every rendered clip across all streams: play, find, edit or re-render. */
 export default function MyClipsView({ jobs, onOpenJob }: Props) {
@@ -25,6 +28,9 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("newest");
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   // Re-renders started here: the clips each job is rendering, and how far along each clip is.
   const [rendering, setRendering] = useState<Record<string, string[]>>({});
   const [progress, setProgress] = useState<Record<string, number | null>>({});
@@ -74,12 +80,28 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
   );
   const outdated = (clips ?? []).filter((c) => c.outdated).length;
   const q = query.trim().toLowerCase();
-  const shown = (clips ?? []).filter(
-    (c) =>
-      (filter === "all" || c.outdated) &&
-      (!channel || (c.channel ?? "") === channel) &&
-      (!q || c.title.toLowerCase().includes(q) || (c.jobTitle ?? "").toLowerCase().includes(q)),
-  );
+  const shown = useMemo(() => {
+    const list = (clips ?? []).filter(
+      (c) =>
+        (filter === "all" || c.outdated) &&
+        (!channel || (c.channel ?? "") === channel) &&
+        (!q || c.title.toLowerCase().includes(q) || (c.jobTitle ?? "").toLowerCase().includes(q)),
+    );
+    return [...list].sort((a, b) => {
+      switch (sort) {
+        case "oldest":
+          return a.renderedAt - b.renderedAt;
+        case "title":
+          return a.title.localeCompare(b.title);
+        case "longest":
+          return b.durationMs - a.durationMs;
+        case "shortest":
+          return a.durationMs - b.durationMs;
+        default:
+          return b.renderedAt - a.renderedAt;
+      }
+    });
+  }, [clips, filter, channel, q, sort]);
   const totalBytes = (clips ?? []).reduce((n, c) => n + c.bytes, 0);
 
   const jobOf = (c: RenderedClip) => jobs.find((j) => j.id === c.jobId);
@@ -127,6 +149,30 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
     for (const [jobId, ids] of byJob) await start(jobId, ids);
   };
 
+  const toggleSelect = (c: RenderedClip) => {
+    const k = clipKey(c);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  };
+
+  const selectedClips = (clips ?? []).filter((c) => selected.has(clipKey(c)));
+
+  const rerenderSelected = async () => {
+    const byJob = new Map<string, string[]>();
+    for (const c of selectedClips) {
+      if (jobOf(c) && !busy(c.jobId)) byJob.set(c.jobId, [...(byJob.get(c.jobId) ?? []), c.clipId]);
+    }
+    if (byJob.size === 0) return toast.error(m.waitRender);
+    if (!(await confirmIfBusy("rendering"))) return;
+    for (const [jobId, ids] of byJob) await start(jobId, ids);
+    setSelecting(false);
+    setSelected(new Set());
+  };
+
   return (
     <div className="page wide">
       <header className="look-page-head">
@@ -160,6 +206,13 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
                 ))}
               </select>
             )}
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={m.sortLabel}>
+              {(["newest", "oldest", "title", "longest", "shortest"] as Sort[]).map((s) => (
+                <option key={s} value={s}>
+                  {m.sorts[s]}
+                </option>
+              ))}
+            </select>
             <div className="segmented" role="radiogroup">
               <button role="radio" aria-checked={filter === "all"} className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>
                 {m.all}
@@ -174,7 +227,35 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
                 {m.outdated(outdated)}
               </button>
             </div>
-            {outdated > 0 && (
+            {selecting ? (
+              <div className="row">
+                <button className="small-btn" onClick={() => setSelected(new Set(shown.map(clipKey)))}>
+                  {m.selectAll}
+                </button>
+                {selectedClips.length > 0 && (
+                  <button className="primary small-btn" onClick={rerenderSelected}>
+                    {m.rerenderSelected(selectedClips.length)}
+                  </button>
+                )}
+                <button
+                  className="small-btn"
+                  onClick={() => {
+                    setSelecting(false);
+                    setSelected(new Set());
+                  }}
+                >
+                  {m.clearSelect}
+                </button>
+              </div>
+            ) : (
+              <button className="small-btn" onClick={() => setSelecting(true)}>
+                {m.select}
+              </button>
+            )}
+            <button className="small-btn" onClick={() => revealItemInDir(clips[0].output).catch((e) => toast.error(String(e)))}>
+              {m.openFolder}
+            </button>
+            {outdated > 0 && !selecting && (
               <button className="primary small-btn" onClick={rerenderAll}>
                 {m.rerenderAll(outdated)}
               </button>
@@ -185,13 +266,30 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
             <p className="muted">{m.noMatch}</p>
           ) : (
             <div className="my-clips-grid">
-              {shown.map((c) => (
-                <article key={`${c.jobId}-${c.clipId}`} className="my-clip">
-                  <video src={`${convertFileSrc(c.output)}?v=${c.renderedAt}#t=0.5`} controls preload="metadata" playsInline />
+              {shown.map((c) => {
+                const isPicked = selected.has(clipKey(c));
+                return (
+                <article
+                  key={`${c.jobId}-${c.clipId}`}
+                  className={`my-clip ${isPicked ? "selected" : ""}`}
+                  onClick={selecting ? () => toggleSelect(c) : undefined}
+                >
+                  <video src={`${convertFileSrc(c.output)}?v=${c.renderedAt}#t=0.5`} controls={!selecting} preload="metadata" playsInline />
                   <div className="my-clip-body">
-                    <strong className="my-clip-title" title={c.title}>
-                      {c.title}
-                    </strong>
+                    <div className="row spread">
+                      <strong className="my-clip-title" title={c.title}>
+                        {c.title}
+                      </strong>
+                      {selecting && (
+                        <input
+                          type="checkbox"
+                          checked={isPicked}
+                          onChange={() => toggleSelect(c)}
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={c.title}
+                        />
+                      )}
+                    </div>
                     <span className="hint my-clip-meta" title={c.jobTitle ?? undefined}>
                       {[c.channel, formatTime(c.durationMs), formatDay(c.renderedAt)].filter(Boolean).join(" · ")}
                     </span>
@@ -238,7 +336,8 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
                     </div>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </>

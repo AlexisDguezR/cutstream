@@ -12,6 +12,7 @@ import Welcome from "./views/Welcome";
 import HomeView from "./views/HomeView";
 import Toaster from "./components/Toaster";
 import UpdateBanner from "./components/UpdateBanner";
+import ShortcutsModal from "./components/ShortcutsModal";
 import { checkForUpdate } from "./lib/updates";
 import { warn as logWarn } from "@tauri-apps/plugin-log";
 import { isPermissionGranted, requestPermission } from "@tauri-apps/plugin-notification";
@@ -37,6 +38,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [recent, setRecent] = useState<Job[]>([]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Recent jobs in the sidebar, kept fresh as jobs change.
   const refreshRecent = () => api.listJobs().then(setRecent).catch(() => {});
@@ -113,6 +115,81 @@ export default function App() {
     refreshRecent();
   }
 
+  const openNew = () => {
+    setPrefillUrl("");
+    setView("new");
+  };
+  const openChannels = () => {
+    setChannelsOpened((n) => n + 1);
+    setView("channels");
+  };
+  const openLook = () => {
+    // Captions and channel layouts may have changed in a job: start from the latest.
+    api
+      .getSettings()
+      .then(setSettings)
+      .catch(() => {})
+      .finally(() => {
+        setLookOpened((n) => n + 1);
+        setView("look");
+      });
+  };
+  const openSettings = () => {
+    // Other screens save settings too (word fixes); start from the latest.
+    api
+      .getSettings()
+      .then(setSettings)
+      .catch(() => {})
+      .finally(() => {
+        setSettingsOpened((n) => n + 1);
+        setView("settings");
+      });
+  };
+
+  // Global navigation shortcuts (Cmd on Mac, Ctrl on Windows/Linux).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (!typing && e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (!settings?.welcomed) return;
+      const k = e.key.toLowerCase();
+      if (k === "1") {
+        e.preventDefault();
+        setView("home");
+      } else if (k === "2" || k === "n") {
+        e.preventDefault();
+        openNew();
+      } else if (k === "3") {
+        e.preventDefault();
+        openChannels();
+      } else if (k === "4") {
+        e.preventDefault();
+        setView("clips");
+      } else if (k === "5") {
+        e.preventDefault();
+        openLook();
+      } else if (k === "6" || k === ",") {
+        e.preventDefault();
+        openSettings();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settings?.welcomed]);
+
+  const mod = /mac/i.test(navigator.platform) ? "⌘" : "Ctrl+";
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -123,63 +200,35 @@ export default function App() {
           </span>
         </div>
         <nav>
-          <button className={view === "home" ? "active" : ""} onClick={() => setView("home")}>
-            {text.nav.home}
+          <button className={view === "home" ? "active" : ""} aria-current={view === "home" ? "page" : undefined} onClick={() => setView("home")}>
+            <span>{text.nav.home}</span>
+            <kbd className="nav-kbd">{mod}1</kbd>
           </button>
-          <button
-            className={view === "new" ? "active" : ""}
-            onClick={() => {
-              setPrefillUrl("");
-              setView("new");
-            }}
-          >
-            {text.common.newClips}
+          <button className={view === "new" ? "active" : ""} aria-current={view === "new" ? "page" : undefined} onClick={openNew}>
+            <span>{text.common.newClips}</span>
+            <kbd className="nav-kbd">{mod}2</kbd>
           </button>
-          <button
-            className={view === "channels" ? "active" : ""}
-            onClick={() => {
-              setChannelsOpened((n) => n + 1);
-              setView("channels");
-            }}
-          >
-            {text.nav.channels}
+          <button className={view === "channels" ? "active" : ""} aria-current={view === "channels" ? "page" : undefined} onClick={openChannels}>
+            <span>{text.nav.channels}</span>
+            <kbd className="nav-kbd">{mod}3</kbd>
           </button>
-          <button className={view === "clips" ? "active" : ""} onClick={() => setView("clips")}>
-            {text.nav.myClips}
+          <button className={view === "clips" ? "active" : ""} aria-current={view === "clips" ? "page" : undefined} onClick={() => setView("clips")}>
+            <span>{text.nav.myClips}</span>
+            <kbd className="nav-kbd">{mod}4</kbd>
           </button>
-          <button
-            className={view === "look" ? "active" : ""}
-            onClick={() => {
-              // Captions and channel layouts may have changed in a job: start from the latest.
-              api
-                .getSettings()
-                .then(setSettings)
-                .catch(() => {})
-                .finally(() => {
-                  setLookOpened((n) => n + 1);
-                  setView("look");
-                });
-            }}
-          >
-            {text.nav.look}
+          <button className={view === "look" ? "active" : ""} aria-current={view === "look" ? "page" : undefined} onClick={openLook}>
+            <span>{text.nav.look}</span>
+            <kbd className="nav-kbd">{mod}5</kbd>
           </button>
 
-          <button
-            className={view === "settings" ? "active" : ""}
-            onClick={() => {
-              // Other screens save settings too (word fixes); start from the latest.
-              api
-                .getSettings()
-                .then(setSettings)
-                .catch(() => {})
-                .finally(() => {
-                  setSettingsOpened((n) => n + 1);
-                  setView("settings");
-                });
-            }}
-          >
-            {text.nav.settings}
+          <button className={view === "settings" ? "active" : ""} aria-current={view === "settings" ? "page" : undefined} onClick={openSettings}>
+            <span>{text.nav.settings}</span>
             {needsKey && <span className="dot" title={text.nav.apiKeyMissing} />}
+            <kbd className="nav-kbd">{mod},</kbd>
+          </button>
+          <button onClick={() => setShortcutsOpen(true)}>
+            <span>{text.locale.startsWith("es") ? "Atajos" : "Shortcuts"}</span>
+            <kbd className="nav-kbd">?</kbd>
           </button>
         </nav>
         {recent.length > 0 && (
@@ -309,6 +358,7 @@ export default function App() {
         )}
       </main>
       <Toaster />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

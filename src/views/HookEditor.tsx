@@ -164,6 +164,15 @@ export function HookOverlay({
     onMove(Math.min(Math.max(d.y + (e.clientY - d.py) / (1920 * k), half), 1 - half));
   }
   const up = () => (drag.current = null);
+  function onKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (!onMove || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 0.005 : 0.02;
+    const half = blockH / 2 / 1920;
+    const cur = (top + blockH / 2) / 1920;
+    const next = cur + (e.key === "ArrowDown" ? step : -step);
+    onMove(Math.min(Math.max(next, half), 1 - half));
+  }
 
   return (
     <div
@@ -173,6 +182,9 @@ export function HookOverlay({
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
+      onKeyDown={onKey}
+      tabIndex={onMove ? 0 : undefined}
+      aria-label={onMove ? dragTitle : undefined}
       title={onMove ? dragTitle : undefined}
     >
       {lines.map((line, i) => (

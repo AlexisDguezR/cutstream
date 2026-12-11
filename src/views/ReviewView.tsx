@@ -207,6 +207,13 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
     }
   }
 
+  const reviewKeyRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => reviewKeyRef.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   if (!clips) return <p className="muted">{rv.loading}</p>;
 
   const kept = clips.filter((c) => c.keep).length;
@@ -218,6 +225,31 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   const frameTimes = best.slice(0, 8).map((c) => Math.min(c.start + 3000, c.end));
   const index = clips.findIndex((c) => c.id === selected);
   const clip = index >= 0 ? clips[index] : null;
+
+  reviewKeyRef.current = (e) => {
+    if (tab !== "clips" || !clips || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+    if (e.key === " ") {
+      // Let focused buttons/tabs activate on Space as expected.
+      if (target && (target.tagName === "BUTTON" || target.getAttribute("role") === "listbox")) return;
+      if (!clip) return;
+      e.preventDefault();
+      togglePlay(clip);
+    } else if ((e.key === "k" || e.key === "K") && clip) {
+      e.preventDefault();
+      edit(clip.id, { keep: !clip.keep });
+    } else if ((e.key === "x" || e.key === "X") && clip) {
+      e.preventDefault();
+      edit(clip.id, { keep: false });
+    } else if (e.key === "j" || e.key === "J" || e.key === "l" || e.key === "L") {
+      e.preventDefault();
+      const delta = e.key === "l" || e.key === "L" ? 1 : -1;
+      const next = Math.min(clips.length - 1, Math.max(0, index + delta));
+      setSelected(clips[next].id);
+      document.getElementById(`clip-row-${clips[next].id}`)?.scrollIntoView({ block: "nearest" });
+    }
+  };
 
   /** Keep or drop many clips at once. */
   function keepWhere(test: (c: Clip, rank: number) => boolean) {

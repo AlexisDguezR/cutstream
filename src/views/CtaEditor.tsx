@@ -117,6 +117,14 @@ function ctaKey(cta: Cta) {
   return JSON.stringify(clean, [...Object.keys(clean), "platform", "handle"].sort());
 }
 
+const STARTERS: { id: "streamPill" | "neonCard" | "lowerBanner" | "openCard" | "minimalBar"; patch: Partial<Cta> }[] = [
+  { id: "streamPill", patch: { layout: "pill", style: "solid", animation: "pop", mode: "end", exit: false } },
+  { id: "neonCard", patch: { layout: "card", style: "neon", animation: "pop", mode: "end", exit: false } },
+  { id: "lowerBanner", patch: { layout: "banner", style: "glass", animation: "slide", mode: "bar", exit: true } },
+  { id: "openCard", patch: { layout: "float", style: "solid", animation: "fade", mode: "end", exit: false } },
+  { id: "minimalBar", patch: { layout: "minimal", style: "solid", animation: "slide", mode: "bar", exit: false } },
+];
+
 /** Saved calls to action: click one to use it here; save this one under a name. */
 function Presets({ cta, onChange }: { cta: Cta; onChange: (patch: Partial<Cta>) => void }) {
   const c = useT().cta;
@@ -147,6 +155,22 @@ function Presets({ cta, onChange }: { cta: Cta; onChange: (patch: Partial<Cta>) 
   };
   return (
     <div className="field cta-presets">
+      <span>{c.starters}</span>
+      <div className="preset-chips">
+        {STARTERS.map((s) => {
+          const active =
+            cta.enabled &&
+            (cta.layout ?? "pill") === s.patch.layout &&
+            cta.style === s.patch.style &&
+            cta.animation === s.patch.animation &&
+            cta.mode === s.patch.mode;
+          return (
+            <span key={s.id} className={`preset-chip ${active ? "active" : ""}`}>
+              <button onClick={() => onChange({ ...s.patch, enabled: true })}>{c.starterNames[s.id]}</button>
+            </span>
+          );
+        })}
+      </div>
       <span>{c.presets}</span>
       {presets.length > 0 ? (
         <div className="preset-chips">
@@ -516,6 +540,23 @@ export function CtaOverlay({
     onMove(Math.min(Math.max(x, half), 1 - half), Math.min(Math.max(y, halfH), 1 - halfH));
   }
   const up = () => (drag.current = null);
+  function onKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (!onMove) return;
+    const step = e.shiftKey ? 0.005 : 0.02;
+    let dx = 0;
+    let dy = 0;
+    if (e.key === "ArrowLeft") dx = -step;
+    else if (e.key === "ArrowRight") dx = step;
+    else if (e.key === "ArrowUp") dy = -step;
+    else if (e.key === "ArrowDown") dy = step;
+    else return;
+    e.preventDefault();
+    const half = w / 2 / 1080;
+    const halfH = PILL_H / 2 / 1920;
+    const cx = (left + w / 2) / 1080 + dx;
+    const cy = (top + PILL_H / 2) / 1920 + dy;
+    onMove(Math.min(Math.max(cx, half), 1 - half), Math.min(Math.max(cy, halfH), 1 - halfH));
+  }
 
   return (
     <div
@@ -526,6 +567,9 @@ export function CtaOverlay({
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
+      onKeyDown={onKey}
+      tabIndex={onMove ? 0 : undefined}
+      aria-label={onMove ? dragTitle : undefined}
       title={onMove ? dragTitle : undefined}
       ref={pill}
     >

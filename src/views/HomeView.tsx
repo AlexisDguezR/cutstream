@@ -33,6 +33,8 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
   const [home, setHome] = useState<Home | null>(null);
   const [percent, setPercent] = useState<Record<string, number>>({});
   const [starting, setStarting] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "review" | "failed">("all");
 
   // Counts and clips refresh whenever a job changes (a render finishing, a
   // new job, a deletion).
@@ -175,11 +177,43 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
         </section>
       )}
 
-      {projects.length > 0 && (
+      {projects.length > 0 && (() => {
+        const q = query.trim().toLowerCase();
+        const filtered = projects.filter(
+          (p) =>
+            (statusFilter === "all" || p.job.status === statusFilter) &&
+            (!q || (p.job.title ?? "").toLowerCase().includes(q) || (p.job.channel ?? "").toLowerCase().includes(q)),
+        );
+        return (
         <section className="home-section">
-          <h2>{h.recentProjects}</h2>
+          <div className="row spread home-filter-bar">
+            <h2>{h.recentProjects}</h2>
+            <div className="row home-filter-controls">
+              <input
+                type="search"
+                value={query}
+                placeholder={text.myClips.search}
+                aria-label={text.myClips.search}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div className="segmented" role="radiogroup">
+                <button role="radio" aria-checked={statusFilter === "all"} className={statusFilter === "all" ? "active" : ""} onClick={() => setStatusFilter("all")}>
+                  {text.myClips.all}
+                </button>
+                <button role="radio" aria-checked={statusFilter === "review"} className={statusFilter === "review" ? "active" : ""} onClick={() => setStatusFilter("review")}>
+                  {statusLabels.review}
+                </button>
+                <button role="radio" aria-checked={statusFilter === "failed"} className={statusFilter === "failed" ? "active" : ""} onClick={() => setStatusFilter("failed")}>
+                  {statusLabels.failed}
+                </button>
+              </div>
+            </div>
+          </div>
+          {filtered.length === 0 ? (
+            <p className="muted">{text.myClips.noMatch}</p>
+          ) : (
           <div className="project-grid">
-            {projects.slice(0, 9).map((p) => (
+            {filtered.slice(0, 9).map((p) => (
               <button key={p.job.id} className="project-card" onClick={() => onOpenJob(p.job)}>
                 {p.job.thumbnail ? (
                   <img src={p.job.thumbnail} alt="" className="project-thumb" loading="lazy" />
@@ -209,8 +243,10 @@ export default function HomeView({ settings, jobs, statusLabels, onNewClips, onO
               </button>
             ))}
           </div>
+          )}
         </section>
-      )}
+        );
+      })()}
 
       {home && projects.length === 0 && (
         <section className="card home-empty">
