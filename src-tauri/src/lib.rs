@@ -309,7 +309,7 @@ async fn debug_info(app: tauri::AppHandle) -> Result<String, String> {
         if let Ok(s) = settings::load(&app) {
             let mut v = serde_json::to_value(&s).unwrap_or_default();
             if let Some(m) = v.as_object_mut() {
-                for personal in ["channels", "outputDir", "reactionWords"] {
+                for personal in ["channels", "outputDir", "reactionWords", "layouts", "vocabulary", "wordFixes", "defaultPrompt"] {
                     m.remove(personal);
                 }
             }

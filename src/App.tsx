@@ -57,7 +57,9 @@ export default function App() {
   }, []);
 
   // The UI language follows the setting ("auto": the system's).
-  useEffect(() => setUiLanguage(settings?.uiLanguage), [settings?.uiLanguage]);
+  useEffect(() => {
+    if (settings) setUiLanguage(settings.uiLanguage);
+  }, [settings?.uiLanguage]);
   // Notifications (notify.rs) need the system's permission, asked once.
   useEffect(() => {
     if (!settings?.notifications) return;

@@ -140,7 +140,7 @@ export const ENCODER_NAMES: Record<string, string> = {
   libx264: "Software (x264)",
 };
 
-export type CtaMode = "bar" | "end";
+export type CtaMode = "bar" | "end" | "page";
 
 /** "Follow me on…" drawn on the clip (see cta.rs). */
 export interface Cta {
@@ -158,9 +158,14 @@ export interface Cta {
   /** "#rrggbb"; empty = the platform's color. */
   color: string;
   style: CtaStyle;
+  layout: CtaLayout;
   animation: CtaAnimation;
   /** "bar" only: leave at the clip's end, the entrance in reverse (cta.rs `exit`). */
   exit: boolean;
+  /** "page" mode: solid background color ("#rrggbb"). */
+  pageBg: string;
+  /** "page" mode: optional background image file path. */
+  pageImage: string;
   /** Other platforms, as pills under the first (at most 2, cta.rs `MAX_MORE`). */
   more: CtaLink[];
 }
@@ -179,6 +184,8 @@ export interface CtaLink {
 
 /** How the call to action looks (cta.rs `Look`). */
 export type CtaStyle = "solid" | "glass" | "neon" | "badge";
+/** Shape/arrangement (cta.rs `LAYOUTS`). */
+export type CtaLayout = "pill" | "card" | "banner" | "minimal" | "float";
 /** How it comes in. */
 export type CtaAnimation = "pop" | "slide" | "fade";
 

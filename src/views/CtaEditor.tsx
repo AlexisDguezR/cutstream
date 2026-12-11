@@ -1,6 +1,6 @@
 import { PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
-import { api, Cta, CtaAnimation, CtaLink, CtaMode, CtaPreset, CtaStyle } from "../lib/api";
+import { ask, open } from "@tauri-apps/plugin-dialog";
+import { api, Cta, CtaAnimation, CtaLayout, CtaLink, CtaMode, CtaPreset, CtaStyle } from "../lib/api";
 import { toast } from "../lib/toast";
 import { Platform, PLATFORMS } from "../lib/platforms";
 import { useT } from "../i18n";
@@ -9,6 +9,13 @@ import { useT } from "../i18n";
 const PILL = { h: 144, pad: 18, iconD: 108, icon: 60, gap: 22, right: 44, labelFs: 40, handleFs: 64 };
 const BADGE = { h: 104, pad: 14, iconD: 76, icon: 44, gap: 18, right: 36, labelFs: 0, handleFs: 52 };
 const geoOf = (cta: Cta) => (cta.style === "badge" ? BADGE : PILL);
+const CARD_PAD_Y = 28;
+const CARD_PAD_X = 48;
+const CARD_RADIUS = 36;
+const CARD_MIN_W = 420;
+const BANNER_W = 980;
+const BANNER_RADIUS = 22;
+const BANNER_STRIPE = 12;
 /** The slide-in starts this far below (cta.rs `SLIDE_FROM`). */
 const SLIDE_FROM = 90;
 /** Stacked pills: the space between them and how much later each comes in (cta.rs). */
@@ -18,7 +25,8 @@ const MAX_MORE = 2;
 /** libass sizes fonts by ascent + descent; Arial Black's em is 0.709 of that. */
 export const ASS_EM = 2048 / 2888;
 
-const MODES: CtaMode[] = ["end", "bar"];
+const MODES: CtaMode[] = ["end", "page", "bar"];
+const LAYOUTS: CtaLayout[] = ["pill", "card", "banner", "minimal", "float"];
 const STYLES: CtaStyle[] = ["solid", "glass", "neon", "badge"];
 const ANIMATIONS: CtaAnimation[] = ["pop", "slide", "fade"];
 
@@ -94,9 +102,19 @@ interface ControlsProps {
   onChange: (patch: Partial<Cta>) => void;
 }
 
-/** A call to action as a comparable string (key order and `enabled` aside). */
+/** A call to action as a comparable string (key order, whitespace and `enabled` aside). */
 function ctaKey(cta: Cta) {
-  return JSON.stringify({ ...cta, enabled: true }, [...Object.keys(cta), "platform", "handle"].sort());
+  const clean = {
+    ...cta,
+    layout: cta.layout ?? "pill",
+    pageBg: cta.pageBg ?? "#111216",
+    pageImage: (cta.pageImage ?? "").trim(),
+    handle: cta.handle.trim(),
+    text: cta.text.trim(),
+    more: (cta.more ?? []).map((l) => ({ ...l, handle: l.handle.trim() })),
+    enabled: true,
+  };
+  return JSON.stringify(clean, [...Object.keys(clean), "platform", "handle"].sort());
 }
 
 /** Saved calls to action: click one to use it here; save this one under a name. */
@@ -167,6 +185,8 @@ function Presets({ cta, onChange }: { cta: Cta; onChange: (patch: Partial<Cta>) 
 }
 
 /** Settings for the call to action. */
+const isVideo = (path: string) => /\.(mp4|mov|mkv|webm|m4v)$/i.test(path);
+
 export function CtaControls({ cta, language, channel, onChange }: ControlsProps) {
   const platform = platformOf(cta);
   const c = useT().cta;
@@ -274,6 +294,16 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
             </div>
           </div>
           <div className="field">
+            <span>{c.layout}</span>
+            <div className="segmented">
+              {LAYOUTS.map((l) => (
+                <button key={l} className={(cta.layout ?? "pill") === l ? "active" : ""} onClick={() => onChange({ layout: l })}>
+                  {c.layouts[l]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
             <span>{c.style}</span>
             <div className="segmented">
               {STYLES.map((s) => (
@@ -302,7 +332,7 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
             </label>
           )}
           <div className="layout-toggles">
-            {cta.mode === "end" && (
+            {(cta.mode === "end" || (cta.mode === "page" && !isVideo(cta.pageImage ?? ""))) && (
               <label className="border-width">
                 <span>{c.hold(cta.seconds)}</span>
                 <input
@@ -329,8 +359,44 @@ export function CtaControls({ cta, language, channel, onChange }: ControlsProps)
               />
             </div>
           </div>
+          {cta.mode === "page" && (
+            <div className="layout-toggles">
+              <div className="swatches" aria-label={c.pageBg}>
+                <span className="hint">{c.pageBg}</span>
+                <ColorPicker
+                  value={cta.pageBg || "#111216"}
+                  active={!cta.pageImage}
+                  onChange={(pageBg) => onChange({ pageBg, pageImage: "" })}
+                />
+              </div>
+              <div className="row">
+                <button
+                  className="small-btn"
+                  onClick={async () => {
+                    const picked = await open({
+                      multiple: false,
+                      filters: [{ name: "Media", extensions: ["png", "jpg", "jpeg", "webp", "mp4", "mov", "mkv", "webm", "m4v"] }],
+                    });
+                    if (typeof picked === "string") onChange({ pageImage: picked });
+                  }}
+                >
+                  {c.pageImagePick}
+                </button>
+                {cta.pageImage && (
+                  <>
+                    <span className="hint" title={cta.pageImage}>
+                      {cta.pageImage.split(/[/\\]/).pop()}
+                    </span>
+                    <button className="small-btn" onClick={() => onChange({ pageImage: "" })}>
+                      {c.pageImageClear}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
           <span className="hint">
-            {cta.mode === "end" ? c.endHint : ""}
+            {cta.mode === "end" ? c.endHint : cta.mode === "page" ? c.pageHint : ""}
             {c.dragHint}
           </span>
         </>
@@ -406,12 +472,21 @@ export function CtaOverlay({
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
   // Width in clip pixels, measured, so the pill stays inside like the render.
   const [w, setW] = useState(0);
+  const [widths, setWidths] = useState<number[]>([]);
   const dragTitle = useT().cta.dragToMove;
   useLayoutEffect(() => {
-    if (pill.current) setW(pill.current.offsetWidth / k);
+    const el = pill.current;
+    if (!el) return;
+    setW(el.offsetWidth / k);
+    const nextWidths = Array.from(el.children, (c) => (c as HTMLElement).offsetWidth / k);
+    setWidths((prev) =>
+      prev.length === nextWidths.length && prev.every((v, i) => v === nextWidths[i]) ? prev : nextWidths,
+    );
   });
   if (!cta.enabled || !cta.handle.trim()) return null;
   const g = geoOf(cta);
+  const ctaLayout = cta.layout ?? "pill";
+  const itemH = ctaLayout === "card" || ctaLayout === "float" ? (g.labelFs > 0 ? 276 : 212) : g.h;
   // The pills, one under the other (cta.rs `events`).
   const pills = [
     { platform: platformOf(cta), handle: cta.handle, label: cta.text.trim() },
@@ -419,7 +494,7 @@ export function CtaOverlay({
       .filter((l) => l.handle.trim())
       .map((l) => ({ platform: PLATFORMS.find((p) => p.id === l.platform) ?? PLATFORMS[0], handle: l.handle, label: "" })),
   ];
-  const PILL_H = pills.length * g.h + (pills.length - 1) * STACK_GAP;
+  const PILL_H = pills.length * itemH + (pills.length - 1) * STACK_GAP;
   const font = (fs: number) => fs * ASS_EM * k;
   const { left, top } = pillBox(cta, w, PILL_H);
 
@@ -456,30 +531,97 @@ export function CtaOverlay({
     >
       {pills.map((p, i) => {
         const colors = look(cta, p.platform, k);
+        const accent = cta.color || p.platform.color;
         const label = (p.label || followLabel(p.platform.name, language)).toUpperCase();
+        const pw = widths[i];
+        const pillLeft = pw !== undefined ? Math.min(Math.max(cta.x * 1080 - pw / 2, 0), 1080 - pw) : left;
+        const shift = pills.length > 1 && pw !== undefined ? pillLeft + pw / 2 - (left + w / 2) : 0;
+        const itemStyle: React.CSSProperties =
+          ctaLayout === "minimal" || ctaLayout === "float"
+            ? {
+                ...(ctaLayout === "float"
+                  ? {
+                      minWidth: CARD_MIN_W * k,
+                      padding: `${CARD_PAD_Y * k}px ${CARD_PAD_X * k}px`,
+                      gap: 14 * k,
+                    }
+                  : { gap: g.gap * k }),
+                height: itemH * k,
+                marginLeft: shift ? `${shift * 2 * k}px` : undefined,
+                color: "#fff",
+                animationDelay: leaving ? "0ms" : `${i * STAGGER_MS}ms`,
+                ...({ "--cta-slide": `${SLIDE_FROM * k}px` } as React.CSSProperties),
+              }
+            : ctaLayout === "card"
+              ? {
+                  minWidth: CARD_MIN_W * k,
+                  height: itemH * k,
+                  borderRadius: CARD_RADIUS * k,
+                  padding: `${CARD_PAD_Y * k}px ${CARD_PAD_X * k}px`,
+                  gap: 14 * k,
+                  marginLeft: shift ? `${shift * 2 * k}px` : undefined,
+                  background: colors.background,
+                  color: colors.fg,
+                  boxShadow: colors.shadow,
+                  "--cta-slide": `${SLIDE_FROM * k}px`,
+                  animationDelay: leaving ? "0ms" : `${i * STAGGER_MS}ms`,
+                } as React.CSSProperties
+              : ctaLayout === "banner"
+                ? {
+                    width: BANNER_W * k,
+                    height: itemH * k,
+                    borderRadius: BANNER_RADIUS * k,
+                    padding: `0 ${g.right * k}px 0 ${14 * k}px`,
+                    gap: g.gap * k,
+                    marginLeft: shift ? `${shift * 2 * k}px` : undefined,
+                    background: colors.background,
+                    color: colors.fg,
+                    boxShadow: colors.shadow,
+                    "--cta-slide": `${SLIDE_FROM * k}px`,
+                    animationDelay: leaving ? "0ms" : `${i * STAGGER_MS}ms`,
+                  } as React.CSSProperties
+                : {
+                    height: itemH * k,
+                    borderRadius: (itemH / 2) * k,
+                    padding: `0 ${g.right * k}px 0 ${g.pad * k}px`,
+                    gap: g.gap * k,
+                    marginLeft: shift ? `${shift * 2 * k}px` : undefined,
+                    background: colors.background,
+                    color: colors.fg,
+                    boxShadow: colors.shadow,
+                    "--cta-slide": `${SLIDE_FROM * k}px`,
+                    animationDelay: leaving ? "0ms" : `${i * STAGGER_MS}ms`,
+                  } as React.CSSProperties;
         return (
           <div
             key={i}
-            className={`cta-pill cta-${cta.animation}${leaving ? "-out" : ""}`}
-            style={
-              {
-                height: g.h * k,
-                borderRadius: (g.h / 2) * k,
-                padding: `0 ${g.right * k}px 0 ${g.pad * k}px`,
-                gap: g.gap * k,
-                background: colors.background,
-                color: colors.fg,
-                boxShadow: colors.shadow,
-                "--cta-slide": `${SLIDE_FROM * k}px`,
-                animationDelay: leaving ? "0ms" : `${i * STAGGER_MS}ms`,
-              } as React.CSSProperties
-            }
+            className={`cta-pill cta-layout-${ctaLayout}${ctaLayout === "float" ? " cta-layout-card cta-layout-minimal" : ""} cta-${cta.animation}${leaving ? "-out" : ""}`}
+            style={itemStyle}
           >
-            <div className="cta-pill-icon" style={{ width: g.iconD * k, height: g.iconD * k, background: colors.circle }}>
-              <Logo platform={p.platform} size={g.icon * k} color={colors.logo} />
-            </div>
+            {ctaLayout === "banner" && (
+              <div
+                className="cta-banner-stripe"
+                style={{
+                  width: BANNER_STRIPE * k,
+                  height: (itemH - 28) * k,
+                  borderRadius: (BANNER_STRIPE / 2) * k,
+                  background: cta.style === "glass" || cta.style === "neon" ? accent : colors.fg,
+                }}
+              />
+            )}
+            {ctaLayout === "minimal" || ctaLayout === "float" ? (
+              <div className="cta-minimal-icon" style={{ filter: `drop-shadow(0 ${2 * k}px ${3 * k}px rgba(0,0,0,0.85))` }}>
+                <Logo platform={p.platform} size={g.icon * k} color={accent} />
+              </div>
+            ) : (
+              <div className="cta-pill-icon" style={{ width: g.iconD * k, height: g.iconD * k, background: colors.circle }}>
+                <Logo platform={p.platform} size={g.icon * k} color={colors.logo} />
+              </div>
+            )}
             <div className="cta-pill-text">
-              {g.labelFs > 0 && <span style={{ fontSize: font(g.labelFs), opacity: 0.81 }}>{label}</span>}
+              {g.labelFs > 0 && (
+                <span style={{ fontSize: font(g.labelFs), opacity: ctaLayout === "minimal" || ctaLayout === "float" ? 0.9 : 0.81 }}>{label}</span>
+              )}
               <span style={{ fontSize: font(g.handleFs) }}>{p.handle}</span>
             </div>
           </div>

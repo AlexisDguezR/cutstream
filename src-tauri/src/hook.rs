@@ -109,7 +109,8 @@ fn wrap(title: &str, style: &CaptionStyle, size: f64) -> (Vec<String>, f64) {
                 _ => lines.push(w.to_string()),
             }
         }
-        if lines.len() <= MAX_LINES || fs - SHRINK_STEP < MIN_SIZE {
+        let fits_width = lines.iter().all(|l| width(l, fs) <= MAX_W);
+        if (lines.len() <= MAX_LINES && fits_width) || fs - SHRINK_STEP < MIN_SIZE {
             if lines.len() > MAX_LINES {
                 lines.truncate(MAX_LINES);
                 lines[MAX_LINES - 1].push('…');

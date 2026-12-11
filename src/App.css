@@ -294,6 +294,11 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 .cta-pill-pos.movable { cursor: grab; touch-action: none; }
 .cta-pill-pos.movable:active { cursor: grabbing; }
 .cta-pill { display: flex; align-items: center; box-sizing: border-box; }
+.cta-layout-card { flex-direction: column; justify-content: center; text-align: center; }
+.cta-layout-card .cta-pill-text { align-items: center; }
+.cta-layout-minimal { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.95); }
+.cta-minimal-icon { display: grid; place-items: center; flex: none; }
+.cta-banner-stripe { flex: none; }
 .cta-pill-icon { display: grid; place-items: center; border-radius: 50%; background: #fff; flex: none; }
 .cta-pill-text { display: flex; flex-direction: column; font-family: "Arial Black", "Arial", sans-serif; font-weight: 900; line-height: 1.15; white-space: nowrap; }
 .layout-preview-col { display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -681,13 +686,60 @@ button.nudge-btn:hover:not(:disabled) { color: var(--text); }
 .layout-preview.pv-empty { background: linear-gradient(160deg, #23252e, #0d0e12); }
 .layout-preview-col { position: sticky; top: 16px; }
 
-/* Safe-area overlay in the Look preview (src/lib/safeAreas.ts). */
-.pv-safe { position: absolute; inset: 0; pointer-events: none; }
+/* Safe-area overlay in the Look preview (src/lib/safeAreas.ts, SafeAreaOverlay.tsx). */
+.pv-safe { position: absolute; inset: 0; pointer-events: none; overflow: hidden; color: rgba(255, 255, 255, 0.9); font-size: 9px; line-height: 1.2; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75); }
 .pv-safe-zone {
   position: absolute;
-  background: repeating-linear-gradient(135deg, rgba(255, 42, 133, 0.3) 0 5px, rgba(255, 42, 133, 0.12) 5px 10px);
-  box-shadow: inset 0 0 0 1px rgba(255, 42, 133, 0.75);
+  background: rgba(255, 42, 133, 0.13);
+  box-shadow: inset 0 0 0 1px rgba(255, 42, 133, 0.45);
 }
+.sa-status { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px 2px; font-size: 8px; font-weight: 600; opacity: 0.85; }
+.sa-status-icons { display: inline-flex; align-items: center; gap: 3px; }
+.sa-batt { background: rgba(255, 255, 255, 0.9); color: #111; border-radius: 3px; padding: 0 3px; font-size: 7px; font-weight: 700; text-shadow: none; }
+.sa-top { position: absolute; top: 0; left: 0; right: 0; }
+.sa-dim { opacity: 0.65; }
+.sa-active { font-weight: 700; border-bottom: 1.5px solid #fff; padding-bottom: 2px; }
+.sa-active-plain { font-weight: 700; }
+
+/* TikTok */
+.sa-tiktok-tabs { display: flex; align-items: center; justify-content: space-between; padding: 4px 9px; font-size: 8.5px; font-weight: 600; }
+.sa-live-badge { border: 1px solid rgba(255, 255, 255, 0.8); border-radius: 3px; padding: 0 3px; font-size: 7px; font-weight: 700; }
+.sa-side { position: absolute; right: 6px; display: flex; flex-direction: column; align-items: center; gap: 7px; width: 28px; }
+.sa-tiktok-side { top: 205px; }
+.sa-reels-side { top: 218px; gap: 8px; }
+.sa-shorts-side { top: 220px; gap: 7px; }
+.sa-action { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 7.5px; font-weight: 600; }
+.sa-tt-avatar { position: relative; margin-bottom: 2px; }
+.sa-circle { width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); border: 1.5px solid #fff; }
+.sa-tt-plus { position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%); width: 10px; height: 10px; border-radius: 50%; background: #fe2c55; color: #fff; font-size: 8px; line-height: 10px; text-align: center; font-weight: 700; text-shadow: none; }
+.sa-disc { width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle, #555 28%, #181818 32%, #333 70%, #111 100%); border: 1px solid rgba(255, 255, 255, 0.35); margin-top: 2px; }
+
+/* Reels */
+.sa-reels-nav { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; font-size: 9.5px; }
+.sa-reels-title { display: inline-flex; align-items: center; gap: 5px; }
+.sa-mini-avatars { display: inline-flex; }
+.sa-mini-avatars i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); border: 1px solid rgba(0, 0, 0, 0.4); margin-left: -3px; }
+.sa-eq { font-size: 13px; font-weight: 700; line-height: 1; }
+
+/* Shorts */
+.sa-shorts-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 9px; }
+.sa-shorts-actions { display: inline-flex; align-items: center; gap: 10px; }
+.sa-yt-thumb { width: 18px; height: 18px; border-radius: 3px; background: rgba(255, 255, 255, 0.35); border: 1px solid rgba(255, 255, 255, 0.7); }
+
+/* Bottom creator + caption */
+.sa-bottom { position: absolute; left: 8px; right: 42px; bottom: 8px; display: flex; flex-direction: column; gap: 3px; text-align: left; }
+.sa-tiktok-bottom { bottom: 10px; }
+.sa-tt-comment-pill { align-self: flex-start; background: rgba(0, 0, 0, 0.42); border-radius: 999px; padding: 2px 7px; font-size: 7.5px; margin-bottom: 2px; }
+.sa-tt-creator { font-weight: 700; font-size: 9px; }
+.sa-cap-line { font-size: 8px; opacity: 0.92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-cap-dim { font-size: 7.5px; opacity: 0.7; }
+.sa-user-row { display: flex; align-items: center; gap: 5px; }
+.sa-avatar-sm { width: 16px; height: 16px; border-radius: 50%; background: rgba(255, 255, 255, 0.3); border: 1px solid rgba(255, 255, 255, 0.8); flex: none; }
+.sa-ig-ring { box-shadow: 0 0 0 1.5px #e1306c; }
+.sa-user-name { font-weight: 700; font-size: 8.5px; }
+.sa-sub-btn { background: #fff; color: #111; border-radius: 999px; padding: 1.5px 6px; font-size: 7px; font-weight: 700; text-shadow: none; }
+.sa-yt-sound { background: rgba(0, 0, 0, 0.45); border-radius: 4px; padding: 2px 6px; font-size: 7.5px; align-self: flex-start; }
+
 .safe-area { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 252px; text-align: center; }
 .safe-area .segmented { align-self: center; }
 .safe-pick button { padding: 4px 9px; font-size: 12px; }

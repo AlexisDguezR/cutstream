@@ -99,9 +99,10 @@ test("call-to-action geometry matches cta.rs", () => {
       assert.equal(ts[camel(k)], v, `${name}.${k}`);
     }
   }
-  for (const name of ["SLIDE_FROM", "STACK_GAP", "STAGGER_MS", "MAX_MORE"]) {
+  for (const name of ["SLIDE_FROM", "STACK_GAP", "STAGGER_MS", "MAX_MORE", "CARD_PAD_Y", "CARD_PAD_X", "CARD_RADIUS", "CARD_MIN_W", "BANNER_W", "BANNER_RADIUS", "BANNER_STRIPE"]) {
     assert.equal(constant(ctaTs, name, "CtaEditor.tsx"), constant(ctaRs, name, "cta.rs"), name);
   }
+  assert.deepEqual(strings(ctaTs, "LAYOUTS"), strings(ctaRs, "LAYOUTS"));
   assert.deepEqual(strings(ctaTs, "STYLES"), strings(ctaRs, "STYLES"));
   assert.deepEqual(strings(ctaTs, "ANIMATIONS"), strings(ctaRs, "ANIMATIONS"));
 });

@@ -564,6 +564,7 @@ pub fn retry(app: &AppHandle, id: &str) -> Result<Job, String> {
         return Err(tr!("The video file is no longer there: {p}", "El archivo de video ya no está ahí: {p}"));
     }
     job.error = None;
+    job.error_detail = None;
     job.status = if job.audio_path.is_none() && job.video_path.is_none() {
         JobStatus::Downloading
     } else if has_file(app, &job.id, transcribe::TRANSCRIPT_FILE) {
@@ -585,6 +586,7 @@ pub fn render(app: &AppHandle, id: &str, only: Option<Vec<String>>) -> Result<Jo
     }
     job.status = JobStatus::Rendering;
     job.error = None;
+    job.error_detail = None;
     job.render_only = only.clone();
     publish(app, &job);
     start(app, job.clone(), move |app, task, job| run_render(app, task, job, only.as_deref()))?;
@@ -742,14 +744,16 @@ pub fn ai_pick(app: &AppHandle, id: &str) -> Result<Job, String> {
     let engine = ai_engine(app).unwrap_or(ai::Engine::Local);
     job.status = JobStatus::Picking;
     job.error = None;
+    job.error_detail = None;
     publish(app, &job);
     start(app, job.clone(), move |app, task, job| {
         job.error = None;
+        job.error_detail = None;
         let result = ai_step(app, task, job, engine);
         // Cancelling goes back to the clips as they were.
         if matches!(result, Err(StepError::Cancelled)) {
             job.error = Some(tr!("The AI was cancelled; the clips are as they were.", "Se canceló la IA; los clips quedaron como estaban."));
-        } else {
+        } else if job.error.is_none() {
             // Started by hand, so only the end is announced.
             notify::send(app, &tr!("AI picks ready", "Selección de la IA lista"), &notify::job_name(job));
         }
@@ -768,7 +772,10 @@ fn run_render(app: &AppHandle, task: &Arc<Task>, job: &mut Job, only: Option<&[S
     job.error = match result {
         Ok(note) => note,
         Err(StepError::Cancelled) => Some(tr!("Rendering was cancelled. Finished clips were kept.", "Se canceló el renderizado. Los clips terminados se conservaron.")),
-        Err(StepError::Failed(msg)) => Some(msg),
+        Err(StepError::Failed(msg)) => {
+            job.error_detail = task.take_failure();
+            Some(msg)
+        }
     };
     if let Ok(dir) = job_dir(app, &job.id) {
         let _ = fs::remove_dir_all(dir.join("render"));
@@ -787,6 +794,7 @@ fn remove_temp_files(dir: &Path, job: &Job) {
             || name == scoring::LOUDNESS_FILE
             || name == transcribe::EDITS_FILE
             || name == crate::translate::FILE
+            || name == crate::posts::FILE
             || job.audio_path.as_deref().is_some_and(|a| Path::new(a) == path)
     };
     if let Ok(entries) = fs::read_dir(dir) {

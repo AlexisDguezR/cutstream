@@ -660,7 +660,11 @@ export const en = {
   },
 
   cta: {
-    modes: { end: "End card", bar: "Whole clip" },
+    modes: { end: "End card", page: "Full page", bar: "Whole clip" },
+    pageBg: "Page background",
+    pageImagePick: "Image or video",
+    pageImageClear: "Use color",
+    pageHint: "Appends a full-screen outro (color, image or video) at the end of the clip. ",
     title: "Call to action",
     withHandle: (label: string) => ` · “${label}” with your handle`,
     platform: "Platform",
@@ -678,6 +682,8 @@ export const en = {
     dragToMove: "Drag to move",
     style: "Style",
     styles: { solid: "Solid", glass: "Glass", neon: "Neon", badge: "Badge" },
+    layout: "Layout",
+    layouts: { pill: "Pill", card: "Card", banner: "Banner", minimal: "Minimal", float: "Open card" },
     animation: "Entrance",
     animations: { pop: "Pop", slide: "Slide up", fade: "Fade" },
     addPlatform: "+ Add another platform",

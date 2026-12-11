@@ -95,10 +95,16 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
 
   /** Re-render `ids` of one stream, staying on this page. */
   const start = async (jobId: string, ids: string[]) => {
+    renderingRef.current = { ...renderingRef.current, [jobId]: ids };
+    setRendering(renderingRef.current);
     try {
       await api.renderClips(jobId, ids);
-      setRendering((r) => ({ ...r, [jobId]: ids }));
     } catch (e) {
+      setRendering((r) => {
+        const { [jobId]: _, ...rest } = r;
+        renderingRef.current = rest;
+        return rest;
+      });
       toast.error(String(e));
     }
   };
@@ -196,7 +202,7 @@ export default function MyClipsView({ jobs, onOpenJob }: Props) {
                     )}
                     {rendering[c.jobId]?.includes(c.clipId) && (
                       <span className="hint my-clip-progress" role="status">
-                        {m.renderingPct(progress[`${c.jobId}-${c.clipId}`] ?? null)}
+                        {m.renderingPct((rendering[c.jobId]?.length ?? 0) > 1 ? null : (progress[`${c.jobId}-${c.clipId}`] ?? null))}
                       </span>
                     )}
                     <div className="my-clip-actions">

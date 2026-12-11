@@ -20,16 +20,23 @@ export function systemLanguage(): Lang {
 }
 
 let lang: Lang = systemLanguage();
+let synced = false;
 document.documentElement.lang = lang;
 /** Messages from Rust (errors, progress) follow the UI's language. */
 const tellBackend = (l: Lang) => api.setUiLanguage(l).catch(() => {});
-tellBackend(lang);
 const listeners = new Set<() => void>();
 
 /** Switch the UI to this setting's language; every useT() re-renders. */
 export function setUiLanguage(setting: UiLanguage | string | undefined) {
   const next: Lang = setting === "en" || setting === "es" ? setting : systemLanguage();
-  if (next === lang) return;
+  if (next === lang) {
+    if (!synced) {
+      synced = true;
+      tellBackend(next);
+    }
+    return;
+  }
+  synced = true;
   lang = next;
   document.documentElement.lang = next;
   tellBackend(next);

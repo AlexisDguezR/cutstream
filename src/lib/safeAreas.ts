@@ -1,7 +1,7 @@
 // Where each app's own buttons and text cover a vertical clip, in clip pixels
-// (1080×1920), for the Look preview's safe-area overlay. Approximate: measured
-// from current apps on a 9:16 phone; they move things between versions and
-// phones with other shapes show a little more or less.
+// (1080×1920), for the Look preview's safe-area overlay. Measured from
+// iPhone 13 Pro Max captures of TikTok, Reels and Shorts; apps move things
+// between versions and phones with other aspect ratios show a little more or less.
 
 export type SafeAreaId = "tiktok" | "reels" | "shorts";
 
@@ -25,15 +25,15 @@ const bottom = (from: number): Zone => ({ kind: "bottom", x: 0, y: from, w: 1080
 const side = (w: number, from: number, to: number): Zone => ({ kind: "side", x: 1080 - w, y: from, w, h: to - from });
 
 export const SAFE_AREAS: SafeArea[] = [
-  // Following / For You tabs; like, comment, save, share and the sound disc;
-  // username, description, sound name and the tab bar.
-  { id: "tiktok", name: "TikTok", zones: [top(140), side(140, 760, 1500), bottom(1500)] },
-  // Reels header and camera; like, comment, share, more and the audio
-  // thumbnail; username, caption, audio and the tab bar.
-  { id: "reels", name: "Reels", zones: [top(200), side(130, 1000, 1500), bottom(1500)] },
-  // Search and menu; like, dislike, comment, share, remix; title, channel,
-  // Subscribe and the tab bar.
-  { id: "shorts", name: "Shorts", zones: [top(150), side(140, 860, 1520), bottom(1520)] },
+  // Status bar + LIVE / Following / For You / search; right-side avatar,
+  // heart, comment, save, share and sound disc; bottom creator + caption.
+  { id: "tiktok", name: "TikTok", zones: [top(210), side(150, 880, 1420), bottom(1420)] },
+  // Status bar + Reels / Friends header; right-side heart, comment, repost,
+  // share, save and menu; bottom avatar, username and caption.
+  { id: "reels", name: "Reels", zones: [top(200), side(140, 940, 1580), bottom(1580)] },
+  // Back, search and menu; right-side heart, comment, save, share, remix and
+  // channel thumb; bottom @channel + Subscribe, title and sound pill.
+  { id: "shorts", name: "Shorts", zones: [top(120), side(150, 960, 1520), bottom(1520)] },
 ];
 
 /** Whether two boxes (clip pixels) overlap. */

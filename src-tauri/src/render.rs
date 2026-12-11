@@ -167,9 +167,21 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         let tmp = work.join("output.mp4");
         let duration_ms = clip.end - clip.start;
         // The end card holds the last frame for a few seconds after the clip.
-        let hold_ms = cta::hold_ms(&layout.cta);
+        let page_path = (layout.cta.enabled && layout.cta.mode == "page" && !layout.cta.page_image.is_empty())
+            .then(|| Path::new(&layout.cta.page_image))
+            .filter(|p| p.is_file());
+        let outro_video = page_path.filter(|p| is_video_path(p));
+        let outro_probe = outro_video.and_then(|p| probe_media(&ffmpeg, p));
+        let hold_ms = if let Some((ms, _)) = outro_probe {
+            ms
+        } else {
+            cta::hold_ms(&layout.cta)
+        };
         let total_ms = duration_ms + hold_ms;
-        let graph = hold_last_frame(&layout::filter(&layout), hold_ms);
+        let page_image = if outro_video.is_some() { None } else { page_path.filter(|_| hold_ms > 0) };
+        let bg_idx = outro_video.or(page_image).map(|_| 1 + overlays.len());
+        let main_has_audio = if outro_video.is_some() { probe_media(&ffmpeg, &input).is_some_and(|(_, a)| a) } else { true };
+        let graph = hold_end(&layout::filter(&layout), &layout.cta, duration_ms, hold_ms, bg_idx, outro_probe.map(|(_, a)| (main_has_audio, a)));
         // Hardware encoding when it works here; if it fails on this clip
         // (a driver hiccup), the clip is encoded again in software.
         let mut encoders = vec![encoder.clone()];
@@ -187,13 +199,22 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             for image in &overlays {
                 cmd.args(["-loop", "1", "-i"]).arg(image);
             }
+            if let Some(vid) = outro_video {
+                cmd.arg("-i").arg(vid);
+            } else if let Some(bg) = page_image {
+                cmd.args(["-loop", "1", "-i"]).arg(bg);
+            }
             cmd.args(["-t", &secs(total_ms)])
-                .args(["-filter_complex", &graph])
-                .args(["-map", "[v]", "-map", "0:a?"]);
-            if hold_ms > 0 {
-                // Silence under the held frame, after a short fade.
-                let fade = duration_ms.min(250);
-                cmd.args(["-af", &format!("afade=t=out:st={}:d={},apad", secs(duration_ms - fade), secs(fade))]);
+                .args(["-filter_complex", &graph]);
+            if outro_probe.is_some() {
+                cmd.args(["-map", "[v]", "-map", "[a]"]);
+            } else {
+                cmd.args(["-map", "[v]", "-map", "0:a?"]);
+                if hold_ms > 0 {
+                    // Silence under the held frame, after a short fade.
+                    let fade = duration_ms.min(250);
+                    cmd.args(["-af", &format!("afade=t=out:st={}:d={},apad", secs(duration_ms - fade), secs(fade))]);
+                }
             }
             cmd
                 .args(crate::system::encoder_args(enc, tools::heavy_threads()))
@@ -275,14 +296,76 @@ fn clip_ass(
         + &crate::hook::events(&layout.hook, &clip.title, style, clip.end - clip.start)
 }
 
-/// Freeze the last frame for `hold_ms` before the captions are drawn, so the
-/// end card's events land on it. The input is cut to the clip (`-t` before
-/// `-i`), so the clone starts where the clip ends.
-fn hold_last_frame(graph: &str, hold_ms: u64) -> String {
+/// Whether `path` has a video file extension.
+fn is_video_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mp4" | "mov" | "mkv" | "webm" | "m4v"))
+}
+
+/// Probe a media file's `(duration_ms, has_audio)` via `ffmpeg -i`.
+fn probe_media(ffmpeg: &Path, path: &Path) -> Option<(u64, bool)> {
+    let out = tools::command(ffmpeg).arg("-i").arg(path).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stderr);
+    let dur_ms = text.lines().find_map(|l| {
+        let rest = l.trim().strip_prefix("Duration:")?.trim();
+        let ts = rest.split(',').next()?.trim();
+        let mut parts = ts.split(':');
+        let h: f64 = parts.next()?.parse().ok()?;
+        let m: f64 = parts.next()?.parse().ok()?;
+        let s: f64 = parts.next()?.parse().ok()?;
+        Some(((h * 3600.0 + m * 60.0 + s) * 1000.0).round() as u64)
+    })?;
+    let has_audio = text.lines().any(|l| l.contains("Stream #") && l.contains("Audio:"));
+    Some((dur_ms.max(500), has_audio))
+}
+
+/// Freeze the last frame (or swap to the full-page background / outro video in
+/// `page` mode) for `hold_ms` before the captions/CTA are drawn.
+fn hold_end(
+    graph: &str,
+    cta: &cta::Cta,
+    duration_ms: u64,
+    hold_ms: u64,
+    bg_idx: Option<usize>,
+    outro_audio: Option<(bool, bool)>,
+) -> String {
     if hold_ms == 0 {
         return graph.to_string();
     }
-    graph.replacen(",ass=captions.ass", &format!(",tpad=stop_mode=clone:stop_duration={},ass=captions.ass", secs(hold_ms)), 1)
+    if let (Some(idx), Some((main_a, outro_a))) = (bg_idx, outro_audio) {
+        let dur_s = secs(duration_ms);
+        let hold_s = secs(hold_ms);
+        let a_main = if main_a {
+            "[0:a]aresample=48000,aformat=channel_layouts=stereo[_am];".to_string()
+        } else {
+            format!("anullsrc=r=48000:cl=stereo:d={dur_s}[_am];")
+        };
+        let a_outro = if outro_a {
+            format!("[{idx}:a]aresample=48000,aformat=channel_layouts=stereo[_ao];")
+        } else {
+            format!("anullsrc=r=48000:cl=stereo:d={hold_s}[_ao];")
+        };
+        let tail = format!(
+            ",fps=30,setsar=1,format=yuv420p[_vm];[{idx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,format=yuv420p[_vo];{a_main}{a_outro}[_vm][_am][_vo][_ao]concat=n=2:v=1:a=1[_vcat][a];[_vcat]ass=captions.ass"
+        );
+        return graph.replacen(",ass=captions.ass", &tail, 1);
+    }
+    let tpad = format!(",tpad=stop_mode=clone:stop_duration={}", secs(hold_ms));
+    let tail = if cta.mode == "page" {
+        let dur_s = secs(duration_ms);
+        if let Some(idx) = bg_idx {
+            format!(
+                "{tpad}[_pre];[{idx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[_ctabg];[_pre][_ctabg]overlay=0:0:enable='gte(t,{dur_s})':shortest=1,ass=captions.ass"
+            )
+        } else {
+            let hex = cta.page_bg.trim().strip_prefix('#').filter(|h| h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).unwrap_or("111216");
+            format!("{tpad},drawbox=x=0:y=0:w=1080:h=1920:color=0x{hex}:t=fill:enable='gte(t,{dur_s})',ass=captions.ass")
+        }
+    } else {
+        format!("{tpad},ass=captions.ass")
+    };
+    graph.replacen(",ass=captions.ass", &tail, 1)
 }
 
 /// Rendered with exactly these settings, and the file is still there.
@@ -555,8 +638,13 @@ mod tests {
     fn holds_the_last_frame_before_the_captions() {
         let l = Layout { kind: "stacked".into(), ..Layout::default() };
         let g = layout::filter(&l);
-        assert_eq!(hold_last_frame(&g, 0), g);
-        assert!(hold_last_frame(&g, 3000).ends_with("vstack,tpad=stop_mode=clone:stop_duration=3.000,ass=captions.ass:fontsdir=fonts[v]"));
+        let end = cta::Cta { mode: "end".into(), ..cta::Cta::default() };
+        assert_eq!(hold_end(&g, &end, 10_000, 0, None, None), g);
+        assert!(hold_end(&g, &end, 10_000, 3000, None, None).ends_with("vstack,tpad=stop_mode=clone:stop_duration=3.000,ass=captions.ass:fontsdir=fonts[v]"));
+        let page = cta::Cta { mode: "page".into(), page_bg: "#112233".into(), ..cta::Cta::default() };
+        assert!(hold_end(&g, &page, 10_000, 3000, None, None).contains("drawbox=x=0:y=0:w=1080:h=1920:color=0x112233:t=fill:enable='gte(t,10.000)'"));
+        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), None).contains("[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[_ctabg]"));
+        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), Some((true, true))).contains("concat=n=2:v=1:a=1[_vcat][a]"));
     }
 
     #[test]

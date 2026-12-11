@@ -49,6 +49,8 @@ export default function PostText({ jobId, clipId, keptIds, aiName }: Props) {
       const p = await api.writePosts(jobId, only);
       setPosts(p.clips);
     } catch (e) {
+      // Earlier 6-clip batches may have been saved before cancel/failure.
+      api.getPosts(jobId).then((p) => setPosts(p.clips)).catch(() => {});
       toast.error(String(e));
     } finally {
       setWriting(false);

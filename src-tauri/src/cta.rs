@@ -28,9 +28,9 @@ pub struct Cta {
     pub handle: String,
     /// Line above the handle; empty = "Sígueme en Twitch" in the stream's language.
     pub text: String,
-    /// "bar" (whole clip) | "end" (last frame held after the clip)
+    /// "bar" (whole clip) | "end" (last frame held) | "page" (full-screen outro)
     pub mode: String,
-    /// How long `end` holds the last frame.
+    /// How long `end` or `page` holds at the end of the clip.
     pub seconds: u32,
     /// Center of the pill, in fractions of the clip's width and height.
     pub x: f64,
@@ -44,11 +44,17 @@ pub struct Cta {
     /// see-through) | "neon" (dark with a glowing edge in the color) |
     /// "badge" (compact, the handle only).
     pub style: String,
+    /// Shape/arrangement: "pill" | "card" | "banner" | "minimal" | "float".
+    pub layout: String,
     /// How it comes in: "pop" | "slide" (up from below) | "fade".
     pub animation: String,
     /// "bar" only: leave in the clip's last `EXIT_MS`, the entrance in
     /// reverse. Off by default, so saved layouts render as before.
     pub exit: bool,
+    /// "page" mode: solid background color ("#rrggbb").
+    pub page_bg: String,
+    /// "page" mode: optional background image file path (overrides `page_bg`).
+    pub page_image: String,
     /// Other platforms, shown as pills under the first (at most `MAX_MORE`).
     pub more: Vec<CtaLink>,
 }
@@ -77,8 +83,11 @@ impl Default for Cta {
             position: String::new(),
             color: String::new(),
             style: "solid".into(),
+            layout: "pill".into(),
             animation: "pop".into(),
             exit: false,
+            page_bg: "#111216".into(),
+            page_image: String::new(),
             more: Vec::new(),
         }
     }
@@ -90,7 +99,7 @@ impl Cta {
             self.platform = "twitch".into();
         }
         // "start" (first seconds) is gone: a pill up front sat on the speech.
-        if !matches!(self.mode.as_str(), "bar" | "end") {
+        if !matches!(self.mode.as_str(), "bar" | "end" | "page") {
             self.mode = "end".into();
         }
         // A layout from before x/y has no y (so the default) and a position.
@@ -104,8 +113,15 @@ impl Cta {
         if !self.color.is_empty() && parse_hex(&self.color).is_none() {
             self.color.clear();
         }
+        if parse_hex(&self.page_bg).is_none() {
+            self.page_bg = "#111216".into();
+        }
+        self.page_image = self.page_image.trim().to_string();
         if !STYLES.contains(&self.style.as_str()) {
             self.style = "solid".into();
+        }
+        if !LAYOUTS.contains(&self.layout.as_str()) {
+            self.layout = "pill".into();
         }
         if !ANIMATIONS.contains(&self.animation.as_str()) {
             self.animation = "pop".into();
@@ -123,9 +139,9 @@ impl Cta {
     }
 }
 
-/// How long the end card holds the clip's last frame, or 0.
+/// How long the end card or full page holds at the end of the clip, or 0.
 pub fn hold_ms(cta: &Cta) -> u64 {
-    if cta.enabled && !cta.handle.is_empty() && cta.mode == "end" {
+    if cta.enabled && matches!(cta.mode.as_str(), "end" | "page") && (!cta.handle.is_empty() || (cta.mode == "page" && !cta.page_image.is_empty())) {
         cta.seconds as u64 * 1000
     } else {
         0
@@ -146,6 +162,7 @@ fn follow_text(language: Option<&str>, platform: &str) -> String {
 }
 
 pub const STYLES: [&str; 4] = ["solid", "glass", "neon", "badge"];
+pub const LAYOUTS: [&str; 5] = ["pill", "card", "banner", "minimal", "float"];
 pub const ANIMATIONS: [&str; 3] = ["pop", "slide", "fade"];
 
 /// A pill's geometry in clip pixels (1080×1920). Keep in sync with
@@ -191,6 +208,21 @@ const BADGE: Geo = Geo {
 };
 const PILL_H: f64 = PILL.h;
 const PILL_MAX_W: f64 = 1000.0;
+const CARD_PAD_Y: f64 = 28.0;
+const CARD_PAD_X: f64 = 48.0;
+const CARD_RADIUS: f64 = 36.0;
+const CARD_MIN_W: f64 = 420.0;
+const BANNER_W: f64 = 980.0;
+const BANNER_RADIUS: f64 = 22.0;
+const BANNER_STRIPE: f64 = 12.0;
+
+fn item_height(cta: &Cta, geo: &Geo) -> f64 {
+    if matches!(cta.layout.as_str(), "card" | "float") {
+        if geo.label_fs > 0.0 { 276.0 } else { 212.0 }
+    } else {
+        geo.h
+    }
+}
 /// Where a new pill sits: its top at 1100, just above the default captions
 /// (their top near 1300) and clear of the apps' bottom text and tab bar
 /// (from ~1500 on TikTok, Reels and Shorts; `src/lib/safeAreas.ts`).
@@ -217,7 +249,8 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
         .collect();
 
     // One under the other, the stack centered on (x, y) and kept inside the frame.
-    let stack_h = pills.len() as f64 * geo.h + (pills.len() - 1) as f64 * STACK_GAP;
+    let item_h = item_height(cta, geo);
+    let stack_h = pills.len() as f64 * item_h + (pills.len() - 1) as f64 * STACK_GAP;
     let top = (cta.y * 1920.0 - stack_h / 2.0).clamp(0.0, 1920.0 - stack_h).round();
     // The end card comes in on the held last frame; each pill a beat after the one above.
     let (from, to) = match hold_ms(cta) {
@@ -227,9 +260,9 @@ pub fn events(cta: &Cta, duration_ms: u64, language: Option<&str>) -> String {
     let mut out = String::new();
     for (i, pill) in pills.iter().enumerate() {
         let x = (cta.x * 1080.0 - pill.w / 2.0).clamp(0.0, 1080.0 - pill.w).round();
-        let y = top + i as f64 * (geo.h + STACK_GAP);
+        let y = top + i as f64 * (item_h + STACK_GAP);
         let start = (from + i as u64 * STAGGER_MS).min(to);
-        out += &pill.events(cta, geo, x, y, start, to);
+        out += &pill.events(cta, geo, x, y, item_h, start, to);
     }
     out
 }
@@ -256,52 +289,144 @@ impl Pill {
         let color = if cta.color.is_empty() { platform.color } else { cta.color.as_str() };
         let rgb = parse_hex(color).unwrap_or((145, 70, 255));
         let label = escape(&if text.is_empty() { follow_text(language, platform.name) } else { text.to_string() }.to_uppercase());
-        let text_x = geo.pad + geo.icon_d + geo.gap;
-        let room = PILL_MAX_W - text_x - geo.right;
+        let (text_x, room) = match cta.layout.as_str() {
+            "card" | "float" => (0.0, PILL_MAX_W - 2.0 * CARD_PAD_X),
+            "banner" => {
+                let tx = geo.pad + BANNER_STRIPE + 16.0 + geo.icon_d + geo.gap;
+                (tx, BANNER_W - tx - geo.right)
+            }
+            "minimal" => (geo.icon + geo.gap, PILL_MAX_W - geo.icon - geo.gap),
+            _ => {
+                let tx = geo.pad + geo.icon_d + geo.gap;
+                (tx, PILL_MAX_W - tx - geo.right)
+            }
+        };
         let label_fs = if geo.label_fs > 0.0 { fit(&label, geo.label_fs, room) } else { 0.0 };
         let handle_fs = fit(handle, geo.handle_fs, room);
         let label_w = if geo.label_fs > 0.0 { text_width(&label, label_fs) } else { 0.0 };
         let handle_w = text_width(handle, handle_fs);
-        let w = (text_x + label_w.max(handle_w) + geo.right).round();
+        let w = match cta.layout.as_str() {
+            "card" | "float" => (label_w.max(handle_w) + 2.0 * CARD_PAD_X).max(CARD_MIN_W).round(),
+            "banner" => BANNER_W,
+            "minimal" => (text_x + label_w.max(handle_w)).round(),
+            _ => (text_x + label_w.max(handle_w) + geo.right).round(),
+        };
         Self { platform, rgb, label, handle: escape(handle), label_fs, handle_fs, label_w, handle_w, w }
     }
 
-    /// The pill with its top-left at (`x`, `y`), coming in at `from`: logo
-    /// in a circle, then the two lines of text (one for the badge).
-    fn events(&self, cta: &Cta, geo: &Geo, x: f64, y: f64, from: u64, to: u64) -> String {
+    /// The CTA item with its top-left at (`x`, `y`), coming in at `from`.
+    fn events(&self, cta: &Cta, geo: &Geo, x: f64, y: f64, item_h: f64, from: u64, to: u64) -> String {
         let look = Look::of(&cta.style, self.rgb, self.platform.color);
         let accent = ass_color(self.rgb.0, self.rgb.1, self.rgb.2);
-        let text_x = geo.pad + geo.icon_d + geo.gap;
-        let pill = rect(self.w, geo.h, geo.h / 2.0);
-        let (pcx, pcy) = (x + self.w / 2.0, y + geo.h / 2.0);
-        let icx = x + geo.pad + geo.icon_d / 2.0;
+        let (pcx, pcy) = (x + self.w / 2.0, y + item_h / 2.0);
         let fg = look.fg;
         let mut els = Vec::new();
-        if cta.style == "neon" {
-            // The glow: the pill's edge, wide and blurred, in the color.
-            els.push(El { layer: 10, cx: pcx, cy: pcy, tags: format!("\\bord10\\blur10\\shad0\\3c{accent}\\3a&H40&\\1a&HFF&\\p1"), content: pill.clone() });
-        } else {
-            els.push(El { layer: 10, cx: pcx, cy: pcy + 8.0, tags: "\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1".into(), content: pill.clone() });
-        }
-        els.push(El { layer: 11, cx: pcx, cy: pcy, tags: format!("{}\\shad0\\1c{}\\1a{}\\p1", look.edge, look.body, look.body_alpha), content: pill });
-        els.push(El { layer: 12, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p1", look.circle), content: rect(geo.icon_d, geo.icon_d, geo.icon_d / 2.0) });
-        els.push(El { layer: 13, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p3", look.logo), content: icon(self.platform.path, geo.icon) });
-        if geo.label_fs > 0.0 {
+
+        if cta.layout == "minimal" || cta.layout == "float" {
+            let is_float = cta.layout == "float";
+            let icx = if is_float { pcx } else { x + geo.icon / 2.0 };
+            let icy = if is_float { y + CARD_PAD_Y + geo.icon_d / 2.0 } else { pcy };
+            let tx = geo.icon + geo.gap;
             els.push(El {
                 layer: 13,
-                cx: x + text_x + self.label_w / 2.0,
-                cy: y + geo.label_y,
-                tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&", self.label_fs),
-                content: self.label.clone(),
+                cx: icx,
+                cy: icy,
+                tags: format!("\\bord4\\shad3\\3c&H000000&\\4c&H000000&\\4a&H80&\\1c{accent}\\p3"),
+                content: icon(self.platform.path, geo.icon),
             });
+            if geo.label_fs > 0.0 {
+                els.push(El {
+                    layer: 13,
+                    cx: if is_float { pcx } else { x + tx + self.label_w / 2.0 },
+                    cy: if is_float { y + CARD_PAD_Y + geo.icon_d + 32.0 } else { y + geo.label_y },
+                    tags: format!("\\fn{FONT}\\fs{:.0}\\bord4\\shad3\\3c&H000000&\\4c&H000000&\\4a&H80&\\1c&HFFFFFF&\\1a&H18&", self.label_fs),
+                    content: self.label.clone(),
+                });
+            }
+            els.push(El {
+                layer: 13,
+                cx: if is_float { pcx } else { x + tx + self.handle_w / 2.0 },
+                cy: if is_float {
+                    if geo.label_fs > 0.0 { y + CARD_PAD_Y + geo.icon_d + 84.0 } else { y + CARD_PAD_Y + geo.icon_d + 46.0 }
+                } else {
+                    y + geo.handle_y
+                },
+                tags: format!("\\fn{FONT}\\fs{:.0}\\bord4\\shad3\\3c&H000000&\\4c&H000000&\\4a&H80&\\1c&HFFFFFF&", self.handle_fs),
+                content: self.handle.clone(),
+            });
+        } else {
+            let radius = match cta.layout.as_str() {
+                "card" => CARD_RADIUS,
+                "banner" => BANNER_RADIUS,
+                _ => item_h / 2.0,
+            };
+            let shape = rect(self.w, item_h, radius);
+            if cta.style == "neon" {
+                els.push(El { layer: 10, cx: pcx, cy: pcy, tags: format!("\\bord10\\blur10\\shad0\\3c{accent}\\3a&H40&\\1a&HFF&\\p1"), content: shape.clone() });
+            } else {
+                els.push(El { layer: 10, cx: pcx, cy: pcy + 8.0, tags: "\\bord0\\shad0\\blur12\\1c&H000000&\\1a&H80&\\p1".into(), content: shape.clone() });
+            }
+            els.push(El { layer: 11, cx: pcx, cy: pcy, tags: format!("{}\\shad0\\1c{}\\1a{}\\p1", look.edge, look.body, look.body_alpha), content: shape });
+
+            if cta.layout == "card" {
+                let icy = y + CARD_PAD_Y + geo.icon_d / 2.0;
+                els.push(El { layer: 12, cx: pcx, cy: icy, tags: format!("\\bord0\\shad0\\1c{}\\p1", look.circle), content: rect(geo.icon_d, geo.icon_d, geo.icon_d / 2.0) });
+                els.push(El { layer: 13, cx: pcx, cy: icy, tags: format!("\\bord0\\shad0\\1c{}\\p3", look.logo), content: icon(self.platform.path, geo.icon) });
+                let label_y = y + CARD_PAD_Y + geo.icon_d + 32.0;
+                let handle_y = if geo.label_fs > 0.0 { y + CARD_PAD_Y + geo.icon_d + 84.0 } else { y + CARD_PAD_Y + geo.icon_d + 46.0 };
+                if geo.label_fs > 0.0 {
+                    els.push(El {
+                        layer: 13,
+                        cx: pcx,
+                        cy: label_y,
+                        tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&", self.label_fs),
+                        content: self.label.clone(),
+                    });
+                }
+                els.push(El {
+                    layer: 13,
+                    cx: pcx,
+                    cy: handle_y,
+                    tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}", self.handle_fs),
+                    content: self.handle.clone(),
+                });
+            } else {
+                let left_pad = if cta.layout == "banner" {
+                    let stripe_x = x + 14.0 + BANNER_STRIPE / 2.0;
+                    let stripe_color = if matches!(cta.style.as_str(), "glass" | "neon") { accent.as_str() } else { fg };
+                    els.push(El {
+                        layer: 12,
+                        cx: stripe_x,
+                        cy: pcy,
+                        tags: format!("\\bord0\\shad0\\1c{stripe_color}\\p1"),
+                        content: rect(BANNER_STRIPE, item_h - 28.0, BANNER_STRIPE / 2.0),
+                    });
+                    geo.pad + BANNER_STRIPE + 16.0
+                } else {
+                    geo.pad
+                };
+                let icx = x + left_pad + geo.icon_d / 2.0;
+                let text_x = left_pad + geo.icon_d + geo.gap;
+                els.push(El { layer: 12, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p1", look.circle), content: rect(geo.icon_d, geo.icon_d, geo.icon_d / 2.0) });
+                els.push(El { layer: 13, cx: icx, cy: pcy, tags: format!("\\bord0\\shad0\\1c{}\\p3", look.logo), content: icon(self.platform.path, geo.icon) });
+                if geo.label_fs > 0.0 {
+                    els.push(El {
+                        layer: 13,
+                        cx: x + text_x + self.label_w / 2.0,
+                        cy: y + geo.label_y,
+                        tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}\\1a&H30&", self.label_fs),
+                        content: self.label.clone(),
+                    });
+                }
+                els.push(El {
+                    layer: 13,
+                    cx: x + text_x + self.handle_w / 2.0,
+                    cy: y + geo.handle_y,
+                    tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}", self.handle_fs),
+                    content: self.handle.clone(),
+                });
+            }
         }
-        els.push(El {
-            layer: 13,
-            cx: x + text_x + self.handle_w / 2.0,
-            cy: y + geo.handle_y,
-            tags: format!("\\fn{FONT}\\fs{:.0}\\bord0\\shad0\\1c{fg}", self.handle_fs),
-            content: self.handle.clone(),
-        });
         // Whole clip with an exit: stay until `EXIT_MS` before the end, then leave.
         let leave = cta.exit && cta.mode == "bar" && to >= from + EXIT_MS + 600;
         let stay = if leave { to - EXIT_MS } else { to };
@@ -974,5 +1099,23 @@ mod tests {
         // Off, or on the end card: no exit.
         assert!(!events(&on("bar"), 30_000, None).contains("\\fad(0,"));
         assert!(!events(&Cta { exit: true, ..on("end") }, 30_000, None).contains("\\fad(0,"));
+    }
+
+    #[test]
+    fn layouts_render_card_banner_and_minimal() {
+        let card = events(&Cta { layout: "card".into(), animation: "fade".into(), ..on("end") }, 30_000, None);
+        assert_eq!(card.lines().count(), 6);
+        let banner = events(&Cta { layout: "banner".into(), animation: "fade".into(), ..on("end") }, 30_000, None);
+        // Banner adds the left accent stripe (7 pieces).
+        assert_eq!(banner.lines().count(), 7);
+        let minimal = events(&Cta { layout: "minimal".into(), animation: "fade".into(), ..on("end") }, 30_000, None);
+        // Minimal has no background or circle: icon + label + handle (3 pieces).
+        assert_eq!(minimal.lines().count(), 3);
+        assert!(!minimal.contains("\\p1"));
+        let float = events(&Cta { layout: "float".into(), animation: "fade".into(), ..on("page") }, 30_000, None);
+        assert_eq!(float.lines().count(), 3);
+        assert!(!float.contains("\\p1"));
+        assert_eq!(hold_ms(&Cta { mode: "page".into(), ..on("page") }), 3000);
+        assert_eq!(Cta { layout: "bogus".into(), ..on("bar") }.sanitized().layout, "pill");
     }
 }

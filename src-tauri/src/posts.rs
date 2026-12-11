@@ -19,7 +19,7 @@ use crate::tasks::{StepError, Tasks};
 use crate::transcribe::{self, Word};
 use crate::translate;
 
-const FILE: &str = "posts.json";
+pub const FILE: &str = "posts.json";
 /// Clips per request: enough to share the model's start, small enough for
 /// the local model's 8k context.
 const BATCH: usize = 6;

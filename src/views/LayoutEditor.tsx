@@ -7,6 +7,7 @@ import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
 import { HookControls, HookOverlay } from "./HookEditor";
 import { t, useT } from "../i18n";
 import { overlaps, SafeArea, SAFE_AREAS, SafeAreaId, savedSafeArea, saveSafeArea } from "../lib/safeAreas";
+import SafeAreaOverlay from "../components/SafeAreaOverlay";
 
 /** What the layout belongs to: one job, or a channel's default for new jobs. */
 export type LookTarget =
@@ -108,9 +109,23 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
   const [replay, setReplay] = useState(0);
   // Showing the exit: the pill leaves, then comes back in.
   const [leaving, setLeaving] = useState(false);
+  const exitTimer = useRef<number | null>(null);
+  const clearExitTimer = () => {
+    if (exitTimer.current !== null) {
+      window.clearTimeout(exitTimer.current);
+      exitTimer.current = null;
+    }
+  };
+  useEffect(() => {
+    clearExitTimer();
+    setLeaving(false);
+    return clearExitTimer;
+  }, [targetKey]);
   const previewExit = () => {
+    clearExitTimer();
     setLeaving(true);
-    window.setTimeout(() => {
+    exitTimer.current = window.setTimeout(() => {
+      exitTimer.current = null;
       setLeaving(false);
       setReplay((n) => n + 1);
     }, 700);
@@ -663,9 +678,32 @@ function Preview({
       {captionStyle && words.length > 0 && (
         <CaptionPreview style={captionStyle} words={words} active={beat % words.length} k={K} />
       )}
+      {layout.cta.enabled && layout.cta.mode === "page" && (
+        /\.(mp4|mov|mkv|webm|m4v)$/i.test(layout.cta.pageImage ?? "") ? (
+          <video
+            className="pv-layer"
+            src={convertFileSrc(layout.cta.pageImage)}
+            style={{ inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+            muted
+            autoPlay
+            loop
+            playsInline
+          />
+        ) : (
+          <div
+            className="pv-layer"
+            style={{
+              inset: 0,
+              background: layout.cta.pageImage
+                ? `url("${convertFileSrc(layout.cta.pageImage)}") center / cover no-repeat`
+                : layout.cta.pageBg || "#111216",
+            }}
+          />
+        )
+      )}
       {/* A new key replays the pop (not on every keystroke in the handle). */}
       <CtaOverlay
-        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.style}:${layout.cta.animation}:${layout.cta.more.length}`}
+        key={`${replay}:${layout.cta.enabled}:${layout.cta.mode}:${layout.cta.platform}:${layout.cta.layout}:${layout.cta.style}:${layout.cta.animation}:${layout.cta.more.length}`}
         cta={layout.cta}
         language={language}
         k={K}
@@ -683,13 +721,7 @@ function Preview({
         />
       )}
       {/* On top, so what it covers shows; clicks go through to the CTA. */}
-      {safeArea && (
-        <div className="pv-safe" aria-hidden="true">
-          {safeArea.zones.map((z) => (
-            <div key={z.kind} className="pv-safe-zone" style={{ left: z.x * K, top: z.y * K, width: z.w * K, height: z.h * K }} />
-          ))}
-        </div>
-      )}
+      {safeArea && <SafeAreaOverlay safeArea={safeArea} k={K} />}
     </>
   );
   // No frame of this channel yet: captions and the call to action on a plain background.

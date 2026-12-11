@@ -42,9 +42,12 @@ export function useUpdate(): UpdateState {
 
 /** Look for a newer version; resolves to it, or null when up to date. */
 export async function checkForUpdate(): Promise<Update | null> {
+  if (state.installing || state.checking) return state.update;
   set({ checking: true });
   try {
+    const prev = state.update;
     const update = await check();
+    if (prev && prev !== update) prev.close().catch(() => {});
     set({ update, dismissed: false });
     return update;
   } finally {
@@ -56,25 +59,28 @@ export function dismissUpdate() {
   set({ dismissed: true });
 }
 
+let installBusy = false;
+
 /** Download, install and restart. Asks first while a job is working, since
  * restarting stops it (it can be resumed with Retry). */
 export async function installUpdate(): Promise<void> {
   const update = state.update;
-  if (!update || state.installing) return;
-  const jobs = await api.listJobs().catch(() => []);
-  const busy = jobs.filter((j) => ["downloading", "transcribing", "picking", "rendering"].includes(j.status));
-  if (busy.length > 0) {
-    const text = t().update;
-    const ok = await ask(text.busyText(busy.length), {
-      title: text.busyTitle,
-      kind: "warning",
-      okLabel: text.install,
-      cancelLabel: t().common.notNow,
-    });
-    if (!ok) return;
-  }
-  set({ installing: true, percent: null });
+  if (!update || state.installing || installBusy) return;
+  installBusy = true;
   try {
+    const jobs = await api.listJobs().catch(() => []);
+    const busy = jobs.filter((j) => ["downloading", "transcribing", "picking", "rendering"].includes(j.status));
+    if (busy.length > 0) {
+      const text = t().update;
+      const ok = await ask(text.busyText(busy.length), {
+        title: text.busyTitle,
+        kind: "warning",
+        okLabel: text.install,
+        cancelLabel: t().common.notNow,
+      });
+      if (!ok) return;
+    }
+    set({ installing: true, percent: null });
     let total = 0;
     let done = 0;
     await update.downloadAndInstall((e) => {
@@ -90,5 +96,7 @@ export async function installUpdate(): Promise<void> {
   } catch (e) {
     set({ installing: false, percent: null });
     throw e;
+  } finally {
+    installBusy = false;
   }
 }

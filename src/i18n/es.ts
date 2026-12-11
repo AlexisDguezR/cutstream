@@ -658,7 +658,11 @@ export const es: Dict = {
   },
 
   cta: {
-    modes: { end: "Al final", bar: "Todo el clip" },
+    modes: { end: "Al final", page: "Pantalla final", bar: "Todo el clip" },
+    pageBg: "Fondo de pantalla",
+    pageImagePick: "Imagen o video",
+    pageImageClear: "Usar color",
+    pageHint: "Agrega un cierre en pantalla completa (color, imagen o video) al final del clip. ",
     title: "Llamado a la acción",
     withHandle: (label: string) => ` · “${label}” con tu usuario`,
     platform: "Plataforma",
@@ -676,6 +680,8 @@ export const es: Dict = {
     dragToMove: "Arrastra para mover",
     style: "Estilo",
     styles: { solid: "Sólido", glass: "Cristal", neon: "Neón", badge: "Insignia" },
+    layout: "Diseño",
+    layouts: { pill: "Píldora", card: "Tarjeta", banner: "Barra", minimal: "Minimal", float: "Tarjeta abierta" },
     animation: "Entrada",
     animations: { pop: "Salto", slide: "Deslizar", fade: "Aparecer" },
     addPlatform: "+ Agregar otra plataforma",

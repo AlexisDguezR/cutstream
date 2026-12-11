@@ -265,7 +265,7 @@ pub fn test_cloud(app: &AppHandle) -> Result<String, String> {
     });
     let answer = cloud.ask("You check that a connection works.", "Reply with ok set to true.", &schema)?;
     if answer["ok"] == true {
-        Ok(format!("Connected: {} answered.", cloud.model))
+        Ok(tr!("Connected: {} answered.", "Conectado: {} respondió.", cloud.model))
     } else {
         Err(tr!("The AI answered, but not as expected: {answer}", "La IA respondió, pero no como se esperaba: {answer}"))
     }
