@@ -227,6 +227,9 @@ pub fn load(app: &AppHandle, job_id: &str) -> Result<Transcript, String> {
     let text = fs::read_to_string(path).map_err(|e| tr!("No transcript yet: {e}", "Todavía no hay transcripción: {e}"))?;
     let mut t: Transcript =
         serde_json::from_str(&text).map_err(|e| tr!("transcript.json is invalid: {e}", "transcript.json no es válido: {e}"))?;
+    // Transcripts saved before the repeat filter existed may still hold
+    // whisper's loops; filtering again is harmless on ones that don't.
+    t.words = collapse_repeats(std::mem::take(&mut t.words));
     apply_edits(&mut t.words, &load_edits(app, job_id));
     apply_fixes(&mut t.words, &settings::load(app).unwrap_or_default().word_fixes);
     Ok(t)

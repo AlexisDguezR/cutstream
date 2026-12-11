@@ -15,6 +15,7 @@ export const en = {
     open: "Open",
     remove: "Remove",
     refresh: "Refresh",
+    cancel: "Cancel",
     loading: "Loading…",
     checking: "Checking…",
     starting: "Starting…",
@@ -155,6 +156,8 @@ export const en = {
     intro: "Pick a channel to see its latest streams and make clips. No login needed.",
     addAnother: "Add another channel",
     addYours: "Add your channel",
+    linkPlaceholder: "Paste your channel link",
+    platforms: "Twitch, YouTube or Kick",
     channel: "Channel",
     latest: "Latest",
     loadFailed: "Couldn't load the latest streams",
@@ -179,7 +182,10 @@ export const en = {
     loadFailed: (name: string) => `Couldn't load ${name}'s streams.`,
     pickTitle: "Find clips in this stream",
     go: "Find clips →",
-    publishedNote: "A stream shows up here once its video is published, usually a few minutes after it ends. On Twitch, turn on Store past broadcasts (Creator Dashboard → Settings → Stream) so your streams are saved.",
+    publishedNote: "A stream shows up here once its video is published, usually a few minutes after it ends.",
+    twitchNote: "On Twitch, turn on Store past broadcasts so your streams are saved.",
+    twitchVodSettings: "Past broadcast settings",
+    twitchVideos: "Your videos on Twitch",
   },
 
   look: {

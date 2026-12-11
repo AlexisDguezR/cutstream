@@ -102,6 +102,13 @@ input, select, textarea, button {
   padding: 8px 10px;
 }
 textarea { resize: vertical; line-height: 1.45; }
+/* Our own chevron instead of macOS's up-down arrows, so selects match the other controls. */
+select {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238b909c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 11px center;
+}
+select:hover:not(:disabled) { border-color: #3a3f4a; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 button { cursor: pointer; white-space: nowrap; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 160ms ease, transform 120ms ease; }
 /* Focus ring for keyboard users only, not after a mouse click. */
@@ -111,7 +118,7 @@ button:hover:not(:disabled) { border-color: #3a3f4a; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Primary: neon fill that slides toward magenta and glows on hover, presses down on click. */
 button.primary {
-  background: var(--neon-fill); background-size: 160% 100%; background-position: 0% 0;
+  background: var(--neon-fill); background-size: 160% 100%; background-position: 0% 0; background-origin: border-box;
   border-color: transparent; color: #fff; font-weight: 600;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 10px color-mix(in srgb, var(--brand-violet) 28%, transparent);
   transition: background-position 220ms ease, box-shadow 180ms ease, transform 120ms ease;
@@ -413,6 +420,14 @@ button.active-btn { border-color: var(--accent); color: var(--text); }
   white-space: normal; transition: border-color 120ms ease, background 120ms ease;
 }
 .channel-card:hover:not(:disabled) { border-color: #3a3f4a; background: var(--panel-2); }
+/* The last card in the grid: dashed until clicked, then a link field. */
+.channel-add { flex-direction: row; align-items: center; justify-content: center; gap: 8px; border-style: dashed; color: var(--muted); font-weight: 600; min-height: 104px; }
+.channel-add:hover:not(:disabled) { color: var(--text); border-style: dashed; }
+.channel-add-plus { flex: none; }
+.channel-add.open { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; border-style: solid; border-color: #3a3f4a; color: var(--text); font-weight: 400; }
+.channel-add.open input { height: 34px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
+.channel-add-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: auto; }
+.channel-add-actions .small-btn { height: 28px; padding: 0 12px; font-size: 13px; }
 .channel-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 2px; }
 .channel-logo { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: #fff; flex: none; }
 .channel-logo.large { width: 52px; height: 52px; border-radius: 14px; margin: 0; }
@@ -581,6 +596,10 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .latest-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .latest-head h2 { margin: 0; }
 .latest-note { margin: 4px 0 0; }
+div.latest-note { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; row-gap: 4px; margin: 0; }
+.latest-links { display: inline-flex; align-items: baseline; gap: 12px; }
+.latest-note .link-btn { font-size: inherit; color: var(--accent-2); }
+.latest-note .link-btn:hover { color: var(--text); }
 .latest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .latest-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; margin: 0 -10px; border-radius: 8px; min-height: 52px; }
 .latest-row.pickable { cursor: pointer; }
@@ -636,6 +655,12 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .my-clips-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0 18px; }
 .my-clips-bar input[type="search"] { flex: 1; min-width: 200px; max-width: 360px; }
 .my-clips-bar .segmented { align-self: center; }
+/* One height and text size for every control in the bar. */
+.my-clips-bar input, .my-clips-bar select, .my-clips-bar button.small-btn { height: 32px; font-size: 13px; }
+.my-clips-bar input, .my-clips-bar select { padding-top: 0; padding-bottom: 0; }
+.my-clips-bar button.small-btn { padding: 0 12px; }
+.my-clips-bar .segmented { height: 32px; padding: 2px; }
+.my-clips-bar .segmented button { height: 26px; padding: 0 12px; font-size: 13px; border-radius: 6px; }
 .my-clips-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; }
 .my-clip { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .my-clip.selected video { box-shadow: 0 0 0 2px var(--accent); }

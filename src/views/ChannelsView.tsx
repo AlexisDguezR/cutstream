@@ -99,6 +99,12 @@ function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => 
   const text = useT();
   const [input, setInput] = useState("");
   const [adding, setAdding] = useState(false);
+  // The Add channel card, turned into a link field.
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    setOpen(false);
+    setInput("");
+  };
 
   async function add() {
     setAdding(true);
@@ -106,6 +112,7 @@ function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => 
       const next = await api.addChannel(input);
       onChannels(next);
       setInput("");
+      setOpen(false);
     } catch (e) {
       toast.error(e);
     } finally {
@@ -120,28 +127,60 @@ function Hub({ channels, onChannels, onOpen }: Props & { onOpen: (c: string) => 
         <p className="muted">{text.channels.intro}</p>
       </header>
 
-      {channels.length > 0 && (
+      {channels.length > 0 ? (
         <div className="channel-grid">
           {channels.map((c) => (
             <ChannelCard key={c} channel={c} onOpen={() => onOpen(c)} />
           ))}
+          {open ? (
+            <div className="channel-card channel-add open">
+              <input
+                autoFocus
+                placeholder={text.channels.linkPlaceholder}
+                aria-label={text.channels.addAnother}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && input.trim() && !adding) add();
+                  if (e.key === "Escape") close();
+                }}
+              />
+              <span className="hint">{text.channels.platforms}</span>
+              <span className="channel-add-actions">
+                <button className="link-btn" onClick={close}>
+                  {text.common.cancel}
+                </button>
+                <button className="primary small-btn" disabled={!input.trim() || adding} onClick={add}>
+                  {adding ? text.common.adding : text.common.add}
+                </button>
+              </span>
+            </div>
+          ) : (
+            <button className="channel-card channel-add" onClick={() => setOpen(true)}>
+              <svg className="channel-add-plus" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M12 7.5v9M7.5 12h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+              {text.channels.addAnother}
+            </button>
+          )}
         </div>
+      ) : (
+        <section className="card">
+          <h2>{text.channels.addYours}</h2>
+          <div className="row">
+            <input
+              placeholder={text.common.channelPlaceholder}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && input.trim() && !adding && add()}
+            />
+            <button className="primary" disabled={!input.trim() || adding} onClick={add}>
+              {adding ? text.common.adding : text.common.add}
+            </button>
+          </div>
+        </section>
       )}
-
-      <section className="card">
-        <h2>{channels.length ? text.channels.addAnother : text.channels.addYours}</h2>
-        <div className="row">
-          <input
-            placeholder={text.common.channelPlaceholder}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && input.trim() && !adding && add()}
-          />
-          <button className="primary" disabled={!input.trim() || adding} onClick={add}>
-            {adding ? text.common.adding : text.common.add}
-          </button>
-        </div>
-      </section>
     </div>
   );
 }

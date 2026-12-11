@@ -8,7 +8,7 @@ import { fileManagerName } from "../lib/platform";
 import { toast } from "../lib/toast";
 import { copyText } from "../lib/clipboard";
 import { t, useT } from "../i18n";
-import { selectClipOnOpen } from "./ReviewView";
+import { selectClipOnOpen } from "../lib/reviewSelection";
 
 interface Props {
   jobs: Job[];

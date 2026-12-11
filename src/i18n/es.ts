@@ -17,6 +17,7 @@ export const es: Dict = {
     open: "Abrir",
     remove: "Quitar",
     refresh: "Actualizar",
+    cancel: "Cancelar",
     loading: "Cargando…",
     checking: "Revisando…",
     starting: "Iniciando…",
@@ -157,6 +158,8 @@ export const es: Dict = {
     intro: "Elige un canal para ver sus streams más recientes y hacer clips. No necesitas iniciar sesión.",
     addAnother: "Agregar otro canal",
     addYours: "Agrega tu canal",
+    linkPlaceholder: "Pega el enlace de tu canal",
+    platforms: "Twitch, YouTube o Kick",
     channel: "Canal",
     latest: "Lo más reciente",
     loadFailed: "No se pudieron cargar los streams recientes",
@@ -181,7 +184,10 @@ export const es: Dict = {
     loadFailed: (name: string) => `No se pudieron cargar los streams de ${name}.`,
     pickTitle: "Buscar clips en este stream",
     go: "Buscar clips →",
-    publishedNote: "Un stream aparece aquí cuando su video ya está publicado, normalmente unos minutos después de terminar. En Twitch, activa Almacenar emisiones anteriores (Panel de control del creador → Configuración → Transmisión) para que tus streams se guarden.",
+    publishedNote: "Un stream aparece aquí cuando su video ya está publicado, normalmente unos minutos después de terminar.",
+    twitchNote: "En Twitch, activa Almacenar emisiones anteriores para que tus streams se guarden.",
+    twitchVodSettings: "Ajustes de emisiones anteriores",
+    twitchVideos: "Tus videos en Twitch",
   },
 
   look: {

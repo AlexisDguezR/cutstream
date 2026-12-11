@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Job, JobStatus } from "../lib/api";
+import { toast } from "../lib/toast";
 import { formatDuration } from "../lib/format";
 import { describe, Logo, sameUrl, useFeed } from "./ChannelsView";
 import { useT } from "../i18n";
@@ -33,6 +35,9 @@ export default function LatestStreams({ channels, ...rest }: Props) {
     });
   if (channels.length === 0) return null;
   const busy = channels.some((c) => loading.has(c));
+  // Saved Twitch channels' names: their creator dashboard links use them.
+  const twitch = [...new Set(channels.map(describe).filter((d) => d.platform?.id === "twitch").map((d) => d.name.toLowerCase()))];
+  const open = (url: string) => openUrl(url).catch(toast.error);
   return (
     <section className="card latest-streams">
       <div className="latest-head">
@@ -47,6 +52,22 @@ export default function LatestStreams({ channels, ...rest }: Props) {
         ))}
       </ul>
       <p className="hint latest-note">{text.latest.publishedNote}</p>
+      {twitch.length > 0 && (
+        <div className="hint latest-note">
+          {text.latest.twitchNote}
+          {twitch.map((user) => (
+            <span key={user} className="latest-links">
+              {twitch.length > 1 && <span>{user}:</span>}
+              <button className="link-btn" onClick={() => open(`https://dashboard.twitch.tv/u/${user}/settings/stream/stream-settings#vod-settings`)}>
+                {text.latest.twitchVodSettings}
+              </button>
+              <button className="link-btn" onClick={() => open(`https://dashboard.twitch.tv/u/${user}/content/video-producer`)}>
+                {text.latest.twitchVideos}
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

@@ -18,6 +18,7 @@ import Menu, { MenuEntry } from "../components/Menu";
 import PostText from "./PostText";
 import ClipShelf from "./ClipShelf";
 import Timeline from "./Timeline";
+import { lastSelected } from "../lib/reviewSelection";
 
 interface Props {
   job: Job;
@@ -32,10 +33,6 @@ interface Props {
 
 type Tab = "clips" | "look";
 
-/** The clip selected in each job, kept while the screen is closed (rendering
- * replaces it), so the user comes back to the clip they were on. */
-const lastSelected = new Map<string, string>();
-
 /** The preview shape last picked, and the detail sections left open, kept across clips. */
 let prefer916 = true;
 const openSections = new Set<string>();
@@ -48,11 +45,6 @@ function sectionProps(id: string) {
       else openSections.delete(id);
     },
   };
-}
-
-/** Open `clipId` selected the next time the review screen of `jobId` shows (My Clips → Edit). */
-export function selectClipOnOpen(jobId: string, clipId: string) {
-  lastSelected.set(jobId, clipId);
 }
 
 export default function ReviewView({ job, transcript, onTranscript, onError, justRendered = false, onAllRendered }: Props) {
