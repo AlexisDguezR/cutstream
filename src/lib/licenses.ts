@@ -97,6 +97,15 @@ export const DOWNLOADED: Notice[] = [
 
 export const BUILT_IN: Notice[] = [
   {
+    name: { en: "YuNet face detector (OpenCV Zoo)", es: "Detector de caras YuNet (OpenCV Zoo)" },
+    license: "MIT",
+    url: "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet",
+    note: {
+      en: "Finds the facecam in the layout editor; run by tract (MIT/Apache-2.0).",
+      es: "Encuentra la facecam en el editor de diseño; lo ejecuta tract (MIT/Apache-2.0).",
+    },
+  },
+  {
     name: "Simple Icons",
     license: "CC0-1.0",
     url: "https://simpleicons.org",

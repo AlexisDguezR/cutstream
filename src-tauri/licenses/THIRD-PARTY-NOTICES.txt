@@ -73,6 +73,12 @@ Google Fonts
 Inside the app
 --------------
 
+YuNet face detector (OpenCV Zoo), face_detection_yunet_2023mar.onnx
+  License: MIT. Copyright (c) 2020 Shiqi Yu.
+  https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
+  Finds the facecam in the layout editor. Run by tract
+  (https://github.com/sonos/tract), MIT or Apache License 2.0.
+
 Simple Icons (platform logos)
   License: CC0 1.0. https://simpleicons.org. The logos are trademarks of
   their owners and are used only to name the platforms.

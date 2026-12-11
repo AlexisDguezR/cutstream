@@ -22,7 +22,6 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 
 Each needs more than a session: new dependencies, accounts or outside approval. Kept here so they aren't lost.
 
-- **Find the facecam automatically:** today the user draws the facecam box on a frame. A face-detection model run on a few frames of the stream could propose the box (and the layout: stacked when a face is found, blur when not), for the user to confirm. Needs a small detection model shipped or downloaded on first use (license entries in `licenses.ts` and THIRD-PARTY-NOTICES.txt), a way to run it on macOS and Windows (a bundled helper, like the other tools), and handling for streams without a camera, several faces, or a camera that moves during the stream.
 - **Post straight to YouTube Shorts / TikTok / Instagram:** a "Post" button next to each rendered clip, using its post text (`posts.rs`).
   - YouTube first: Data API v3 resumable upload, OAuth desktop flow with the token kept in the keychain like the API keys. The default quota allows only about 6 uploads a day per project.
   - TikTok: Content Posting API; the app needs TikTok's review, and until it's audited, posts are private only.

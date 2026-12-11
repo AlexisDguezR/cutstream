@@ -39,7 +39,28 @@ tauri-plugin-process = "2.4.0"
 tauri-plugin-log = "2.10.2"
 log = "0.4.35"
 tauri-plugin-notification = "2"
+# Runs the facecam detector (facecam.rs): pure Rust, nothing to install.
+tract-onnx = "0.21"
 
+
+# The facecam detector takes ~5 s a frame unoptimized; optimize just its
+# libraries in dev and test builds (~0.2 s a frame).
+[profile.dev.package.tract-linalg]
+opt-level = 3
+[profile.dev.package.tract-core]
+opt-level = 3
+[profile.dev.package.tract-data]
+opt-level = 3
+[profile.dev.package.tract-hir]
+opt-level = 3
+[profile.dev.package.tract-onnx]
+opt-level = 3
+[profile.dev.package.tract-onnx-opl]
+opt-level = 3
+[profile.dev.package.tract-nnef]
+opt-level = 3
+[profile.dev.package.ndarray]
+opt-level = 3
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

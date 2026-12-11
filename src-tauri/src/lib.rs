@@ -6,6 +6,7 @@ mod captions;
 mod channels;
 mod cta;
 mod download;
+mod facecam;
 mod fonts;
 mod home;
 mod hook;
@@ -508,6 +509,15 @@ async fn layout_frame(app: tauri::AppHandle, id: String, at: u64) -> Result<Stri
         .map_err(|e| e.to_string())?
 }
 
+/// Look for the facecam in the job's frames at `times` (ms), for the
+/// layout editor to propose.
+#[tauri::command]
+async fn find_facecam(app: tauri::AppHandle, id: String, times: Vec<u64>) -> Result<facecam::Found, String> {
+    tauri::async_runtime::spawn_blocking(move || facecam::find(&app, &id, &times))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Suggest `extra` more moments, keeping the existing ones and their edits.
 #[tauri::command]
 async fn more_clips(app: tauri::AppHandle, id: String, extra: usize) -> Result<Vec<Clip>, String> {
@@ -624,6 +634,7 @@ pub fn run() {
             save_channel_layout,
             save_caption_style,
             layout_frame,
+            find_facecam,
             outdated_clips,
             edit_words,
             add_channel,

@@ -16,6 +16,24 @@ export interface CamRect {
   h: number;
 }
 
+/** A camera found in a stream's frames (facecam.rs Camera). */
+export interface FoundCamera {
+  /** The camera's box, in fractions of the frame. */
+  rect: CamRect;
+  /** The faces in it, in fractions of the frame. */
+  faces: CamRect;
+  people: number;
+  /** Frames it was seen in. */
+  frames: number;
+}
+
+/** What the facecam search saw, most likely camera first (facecam.rs Found). */
+export interface FoundFacecam {
+  cameras: FoundCamera[];
+  /** Frames looked at. */
+  frames: number;
+}
+
 /** How captions look; a general setting (see captions.rs). */
 export interface CaptionStyle {
   font: string;
@@ -510,6 +528,7 @@ export const api = {
   saveCaptionStyle: (style: CaptionStyle) => invoke<void>("save_caption_style", { style }),
   /** Path to a JPEG of the stream at `at` ms (downloads a few seconds for VOD links). */
   layoutFrame: (id: string, at: number) => invoke<string>("layout_frame", { id, at }),
+  findFacecam: (id: string, times: number[]) => invoke<FoundFacecam>("find_facecam", { id, times }),
 };
 
 export const CLAUDE_MODELS = [

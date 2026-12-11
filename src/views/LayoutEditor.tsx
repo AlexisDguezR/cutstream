@@ -1,6 +1,6 @@
 import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, CamRect, CaptionStyle, Cta, Job, Layout, LayoutKind } from "../lib/api";
+import { api, CamRect, CaptionStyle, Cta, FoundCamera, Job, Layout, LayoutKind } from "../lib/api";
 import CaptionPreview, { chunkWords } from "./CaptionPreview";
 import CaptionControls from "./CaptionControls";
 import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
@@ -67,6 +67,33 @@ function fitCam(cam: CamRect, aspect: number, nw: number, nh: number): CamRect {
   const cx = cam.x + cam.w / 2;
   const cy = cam.y + cam.h / 2;
   return { w, h, x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h) };
+}
+
+/**
+ * The biggest box of `aspect` (in pixels) inside a found camera's box,
+ * centered on its faces as far as the box allows.
+ */
+function fitInside(cam: FoundCamera, aspect: number, nw: number, nh: number): CamRect {
+  const r = cam.rect;
+  let w = r.w;
+  let h = (w * nw) / (aspect * nh);
+  if (h > r.h) {
+    h = r.h;
+    w = (h * aspect * nh) / nw;
+  }
+  const cx = cam.faces.x + cam.faces.w / 2;
+  const cy = cam.faces.y + cam.faces.h / 2;
+  return {
+    w,
+    h,
+    x: clamp(cx - w / 2, r.x, r.x + r.w - w),
+    y: clamp(cy - h / 2, r.y, r.y + r.h - h),
+  };
+}
+
+/** The facecam box was never moved from where layout.rs starts it. */
+function untouchedCam(cam: CamRect) {
+  return Math.abs(cam.x + cam.w / 2 - 0.145) < 0.005 && Math.abs(cam.y + cam.h / 2 - 0.155) < 0.005;
 }
 
 /** Floating facecam position in clip pixels, as layout.rs computes it. */
@@ -156,6 +183,21 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     return () => cancelAnimationFrame(id);
   });
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
+  // Facecam search: running, its result (the camera shown, and the layout
+  // before it was applied, for Undo), or nothing found.
+  const [finding, setFinding] = useState(false);
+  // `fresh`: just found, not shown yet (shown from the current layout).
+  const [found, setFound] = useState<
+    | { cameras: FoundCamera[]; index: number; before: { kind: LayoutKind; cam: CamRect } | null; fresh?: boolean }
+    | "none"
+    | null
+  >(null);
+  // The search runs by itself once per editor, in a layout with a camera
+  // whose box was never placed.
+  const autoFound = useRef<string | null>(null);
+  // The editor's target now, to drop a search result for another one.
+  const currentTarget = useRef(targetKey);
+  currentTarget.current = targetKey;
 
   useEffect(() => {
     api.getSettings().then((s) => setCaptionStyle(s.captionStyle)).catch(() => {});
@@ -168,6 +210,7 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
 
   useEffect(() => {
     setLayout(null);
+    setFound(null);
     const load = target.kind === "job" ? api.getLayout(target.job.id) : api.getChannelLayout(target.channel);
     load.then(setLayout).catch((e) => onError(String(e)));
   }, [targetKey]);
@@ -276,6 +319,53 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
     }
   }, [frame?.w, frame?.h, layout?.kind]);
 
+  // Look for the facecam: shown at once in a layout with a camera,
+  // offered for the others. `auto`: quietly, saying nothing if none is found.
+  async function findCam(auto: boolean) {
+    if (!job || !layout || frameTimes.length === 0) return;
+    const key = targetKey;
+    setFinding(true);
+    setFound(null);
+    try {
+      const result = await api.findFacecam(job.id, frameTimes.slice(0, 5));
+      if (key !== currentTarget.current) return;
+      if (result.cameras.length > 0) {
+        setFound({ cameras: result.cameras, index: 0, before: null, fresh: true });
+      } else if (!auto) {
+        setFound("none");
+      }
+    } catch (e) {
+      if (!auto && key === currentTarget.current) onError(String(e));
+    } finally {
+      setFinding(false);
+    }
+  }
+
+  // A camera just found: shown at once in a layout with a camera (Undo puts
+  // the box back), offered for the others.
+  useEffect(() => {
+    if (!found || found === "none" || !found.fresh || !layout) return;
+    const shows = usesCam(layout.kind);
+    setFound({ ...found, fresh: false, before: shows ? { kind: layout.kind, cam: layout.cam } : null });
+    if (shows) showCam(found.cameras[0], layout.kind);
+  }, [found]);
+
+  /** Put the facecam box on a found camera, in `kind`'s shape. */
+  function showCam(cam: FoundCamera, kind: LayoutKind) {
+    if (!layout || !frame) return;
+    const aspect = camAspect({ ...layout, kind });
+    change({ kind, cam: fitInside(cam, aspect, frame.w, frame.h) });
+  }
+
+  // Once per editor: a camera layout whose box was never placed gets it
+  // looked for as soon as there's a frame.
+  useEffect(() => {
+    if (!layout || !frame || !job || finding || autoFound.current === targetKey) return;
+    if (!usesCam(layout.kind) || !untouchedCam(layout.cam)) return;
+    autoFound.current = targetKey;
+    findCam(true);
+  }, [layout, frame, job?.id, targetKey]);
+
   if (!layout) return null;
   const covered = safe
     ? safeWarnings(safe, captionStyle, layout.cta.enabled ? ctaBox : null, layout.hook.enabled ? hookBox : null, lt)
@@ -364,14 +454,73 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
                     ? lt.dragCam
                     : lt.pickCam}
                 </span>
-                <button
-                  className="link-btn"
-                  disabled={loadingFrame || frameTimes.length < 2}
-                  onClick={() => setFrameIndex((i) => i + 1)}
-                >
-                  {loadingFrame && frame ? text.common.loading : lt.anotherFrame}
-                </button>
+                <span className="row">
+                  {job && frame && (
+                    <button className="link-btn" disabled={finding} onClick={() => findCam(false)}>
+                      {finding ? lt.findingCam : lt.findCam}
+                    </button>
+                  )}
+                  <button
+                    className="link-btn"
+                    disabled={loadingFrame || frameTimes.length < 2}
+                    onClick={() => setFrameIndex((i) => i + 1)}
+                  >
+                    {loadingFrame && frame ? text.common.loading : lt.anotherFrame}
+                  </button>
+                </span>
               </div>
+              {found === "none" && <p className="hint cam-found">{lt.noCamFound}</p>}
+              {found && found !== "none" && (() => {
+                const cam = found.cameras[found.index];
+                const total = found.cameras.length;
+                const next = () => {
+                  const index = (found.index + 1) % total;
+                  setFound({ ...found, index });
+                  showCam(found.cameras[index], layout.kind);
+                };
+                return (
+                  <p className="hint cam-found" role="status">
+                    {found.before || usesCam(layout.kind) ? (
+                      <>
+                        {lt.camFound(cam.people)}
+                        {total > 1 && (
+                          <>
+                            {" "}{lt.camOf(found.index + 1, total)} ·{" "}
+                            <button className="link-btn" onClick={next}>{lt.nextCam}</button>
+                          </>
+                        )}
+                        {found.before && (
+                          <>
+                            {" "}·{" "}
+                            <button
+                              className="link-btn"
+                              onClick={() => {
+                                change({ kind: found.before!.kind, cam: found.before!.cam });
+                                setFound(null);
+                              }}
+                            >
+                              {lt.undo}
+                            </button>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {lt.camFoundUse(cam.people)}{" "}
+                        <button
+                          className="link-btn"
+                          onClick={() => {
+                            setFound({ ...found, before: { kind: layout.kind, cam: layout.cam } });
+                            showCam(cam, "stacked");
+                          }}
+                        >
+                          {lt.useStacked}
+                        </button>
+                      </>
+                    )}
+                  </p>
+                );
+              })()}
 
               {layout.kind === "stacked" && (
                 <label>
