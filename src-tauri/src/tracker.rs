@@ -280,29 +280,86 @@ fn smooth_points(pts: &[Key]) -> Vec<Key> {
         .collect()
 }
 
+/// One stretch between two keyframes: the shot's middle is
+/// `a + s*(c1 + s*(c2 + s*c3))` with `s` going 0 → 1 from `t0` over `dt`
+/// seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Segment {
+    t0: f64,
+    dt: f64,
+    a: f64,
+    c1: f64,
+    c2: f64,
+    c3: f64,
+}
+
+impl Segment {
+    #[cfg(test)]
+    fn at(&self, t: f64) -> f64 {
+        let s = ((t - self.t0) / self.dt).clamp(0.0, 1.0);
+        self.a + s * (self.c1 + s * (self.c2 + s * self.c3))
+    }
+}
+
+/// The path through `pts` as a monotone cubic (Fritsch–Carlson): it passes
+/// through every keyframe and never overshoots, eases in and out where the
+/// shot holds or turns back (a pan between two far keyframes starts and
+/// stops gently) and keeps its speed through keyframes that are on the way
+/// (a dense track doesn't pulse). The ends ease too.
+fn segments(pts: &[Key]) -> Vec<Segment> {
+    let n = pts.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let h: Vec<f64> = pts.windows(2).map(|w| (w[1].at.saturating_sub(w[0].at) as f64 / 1000.0).max(0.001)).collect();
+    let d: Vec<f64> = pts.windows(2).zip(&h).map(|(w, h)| (w[1].x - w[0].x) / h).collect();
+    let mut m = vec![0.0; n];
+    for k in 1..n - 1 {
+        let (d0, d1) = (d[k - 1], d[k]);
+        if d0 * d1 > 0.0 {
+            let (w1, w2) = (2.0 * h[k] + h[k - 1], h[k] + 2.0 * h[k - 1]);
+            m[k] = (w1 + w2) / (w1 / d0 + w2 / d1);
+        }
+    }
+    pts.windows(2)
+        .enumerate()
+        .map(|(k, w)| {
+            let (a, b, dt) = (w[0].x, w[1].x, h[k]);
+            let (m0, m1) = (m[k] * dt, m[k + 1] * dt);
+            Segment {
+                t0: w[0].at as f64 / 1000.0,
+                dt,
+                a,
+                c1: m0,
+                c2: 3.0 * (b - a) - 2.0 * m0 - m1,
+                c3: 2.0 * (a - b) + m0 + m1,
+            }
+        })
+        .collect()
+}
+
 /// Build an ffmpeg `x` expression for `crop=w:h:x:y` that smoothly pans to
-/// keep the tracked `x` centered: `min(max(iw*(expr)-ow/2,0),iw-ow)`.
+/// keep the tracked `x` centered: `min(max(iw*(expr)-ow/2,0),iw-ow)`, the
+/// path being `segments` (commas escaped for a filter graph; no `;`, which
+/// would end the filter).
 pub fn crop_x_expr(pts: &[Key]) -> String {
-    if pts.is_empty() {
+    let Some(last) = pts.last() else {
         return "(iw-ow)/2".into();
-    }
-    if pts.len() == 1 {
-        return format!("min(max(iw*{:.4}-ow/2\\,0)\\,iw-ow)", pts[0].x);
-    }
-    // Nested `if(lt(t, t1), lerp, ...)` piecewise linear expression (escaped for ffmpeg filter args).
-    let mut expr = format!("{:.4}", pts.last().unwrap().x);
-    for w in pts.windows(2).rev() {
-        let (a, b) = (&w[0], &w[1]);
-        let dt = ((b.at - a.at) as f64 / 1000.0).max(0.001);
-        let t0 = a.at as f64 / 1000.0;
-        let t1 = b.at as f64 / 1000.0;
-        let dx = b.x - a.x;
-        let seg = if dx.abs() < 0.001 {
-            format!("{:.4}", a.x)
+    };
+    let mut expr = format!("{:.4}", last.x);
+    for seg in segments(pts).iter().rev() {
+        let t1 = seg.t0 + seg.dt;
+        let body = if seg.c1.abs() < 1e-5 && seg.c2.abs() < 1e-5 && seg.c3.abs() < 1e-5 {
+            format!("{:.4}", seg.a)
         } else {
-            format!("{:.4}+{:.4}*(t-{t0:.3})/{dt:.3}", a.x, dx)
+            let s = format!("((t-{:.3})/{:.3})", seg.t0, seg.dt);
+            format!("({:.4}+{s}*({:.5}+{s}*({:.5}+{s}*{:.5})))", seg.a, seg.c1, seg.c2, seg.c3)
         };
-        expr = format!("if(lt(t\\,{t1:.3})\\,{seg}\\,{expr})");
+        expr = format!("if(lt(t\\,{t1:.3})\\,{body}\\,{expr})");
+    }
+    if pts.len() > 1 {
+        // Before the first keyframe, hold it.
+        expr = format!("if(lt(t\\,{:.3})\\,{:.4}\\,{expr})", pts[0].at as f64 / 1000.0, pts[0].x);
     }
     format!("min(max(iw*({expr})-ow/2\\,0)\\,iw-ow)")
 }
@@ -336,11 +393,57 @@ mod tests {
         assert!((pts[2].x - 39.0 / 80.0).abs() < 0.03);
     }
 
+    fn key(at: u64, x: f64) -> Key {
+        Key { at, x, manual: false }
+    }
+
     #[test]
     fn builds_piecewise_crop_expression() {
-        let pts = vec![Key { at: 0, x: 0.25, manual: false }, Key { at: 1000, x: 0.75, manual: false }];
-        let expr = crop_x_expr(&pts);
-        assert!(expr.starts_with("min(max(iw*(") && expr.contains("0.5000*(t-0.000)/1.000"));
+        let expr = crop_x_expr(&[key(0, 0.25), key(1000, 0.75)]);
+        assert!(expr.starts_with("min(max(iw*(if(lt(t\\,0.000)"), "{expr}");
+        assert!(!expr.contains(';'), "{expr}");
+        assert_eq!(crop_x_expr(&[key(0, 0.4)]), "min(max(iw*(0.4000)-ow/2\\,0)\\,iw-ow)");
+        assert_eq!(crop_x_expr(&[]), "(iw-ow)/2");
+    }
+
+    /// The path goes through each keyframe, eases out of a hold and into the
+    /// next, and never goes past them.
+    #[test]
+    fn pans_ease_between_far_keyframes() {
+        let segs = segments(&[key(0, 0.2), key(4000, 0.8), key(6000, 0.8)]);
+        let x = |t: f64| segs.iter().find(|s| t < s.t0 + s.dt).unwrap_or(segs.last().unwrap()).at(t);
+        assert!((x(0.0) - 0.2).abs() < 1e-9 && (x(4.0) - 0.8).abs() < 1e-9);
+        // Slow at both ends of the pan, fastest in the middle.
+        let speed = |t: f64| (x(t + 0.01) - x(t)) / 0.01;
+        assert!(speed(0.0) < 0.02 && speed(3.98) < 0.02, "{} {}", speed(0.0), speed(3.98));
+        assert!(speed(2.0) > 0.2, "{}", speed(2.0));
+        assert!((0..=600).all(|i| { let v = x(i as f64 / 100.0); (0.2..=0.8 + 1e-9).contains(&v) }));
+    }
+
+    /// Through keyframes on the way, the shot keeps moving (no stop at each).
+    #[test]
+    fn dense_tracks_dont_pulse() {
+        let pts: Vec<Key> = (0..9).map(|i| key(i * 500, 0.2 + 0.05 * i as f64)).collect();
+        let segs = segments(&pts);
+        let speed = |t: f64| {
+            let s = segs.iter().find(|s| t < s.t0 + s.dt).unwrap();
+            (s.at(t + 0.01) - s.at(t)) / 0.01
+        };
+        // At an inner keyframe the speed is the walk's (0.1 a second).
+        assert!((speed(2.0) - 0.1).abs() < 0.01, "{}", speed(2.0));
+    }
+
+    /// ffmpeg accepts the expression in a filter graph and pans.
+    #[test]
+    fn ffmpeg_runs_the_expression() {
+        let Some(ffmpeg) = tools::find_binary("ffmpeg") else { return };
+        let pts = [key(0, 0.2), key(1500, 0.8), key(2000, 0.75), key(3000, 0.5)];
+        let out = tools::command(&ffmpeg)
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=3"])
+            .args(["-filter_complex", &format!("[0:v]crop=202:360:{}:0[v]", crop_x_expr(&pts)), "-map", "[v]", "-f", "null", "-"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 
     #[test]

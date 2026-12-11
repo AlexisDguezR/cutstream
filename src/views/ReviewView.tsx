@@ -2,7 +2,7 @@ import { wordFixes } from "../lib/textEdit";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, CamRect, Clip, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
+import { api, CamRect, events, Clip, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
@@ -597,6 +597,16 @@ function ClipDetail(p: DetailProps) {
   const [trackingBusy, setTrackingBusy] = useState(false);
   // Which button is working: drawing-box tracking or following the face.
   const [followingFace, setFollowingFace] = useState(false);
+  const [followPercent, setFollowPercent] = useState(0);
+  useEffect(() => {
+    if (!followingFace) return;
+    const off = events.onFollowProgress((e) => {
+      if (e.jobId === job.id) setFollowPercent(e.percent);
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, [followingFace, job.id]);
   const trackDrag = useRef<{ x0: number; y0: number } | null>(null);
   // Set by Escape, so the blur that follows doesn't save the draft.
   const cancelLine = useRef(false);
@@ -1060,6 +1070,7 @@ function ClipDetail(p: DetailProps) {
                   onClick={async () => {
                     setTrackingBusy(true);
                     setFollowingFace(true);
+                    setFollowPercent(0);
                     try {
                       const found = await api.followFace(job.id, clip.start, clip.end, clip.track);
                       const tracked = found.keys.filter((k) => !k.manual).length;
@@ -1068,15 +1079,17 @@ function ClipDetail(p: DetailProps) {
                       else if (found.overlay) toast.info(text.review.faceIsOverlay);
                       else toast.ok(text.review.followedFace(found.keys.length));
                     } catch (e) {
-                      p.onError(String(e));
+                      // Cancel ends it with "cancelled": nothing to report.
+                      if (String(e) !== "cancelled") p.onError(String(e));
                     } finally {
                       setTrackingBusy(false);
                       setFollowingFace(false);
                     }
                   }}
                 >
-                  {followingFace ? text.review.followingFace : text.review.followFace}
+                  {followingFace ? text.review.followingFace(followPercent) : text.review.followFace}
                 </button>
+                {followingFace && <button onClick={() => api.cancelJob(job.id)}>{text.job.cancel}</button>}
                 <button
                   className="primary"
                   disabled={trackingBusy}

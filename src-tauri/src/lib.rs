@@ -182,19 +182,9 @@ async fn follow_face(
     end: u64,
     existing: Option<Vec<tracker::Key>>,
 ) -> Result<track::Followed, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let video = render::clip_video(&app, &id, start, end)?;
-        let work = jobs::job_dir(&app, &id)?;
-        let followed = track::follow(&tasks::Task::default(), std::path::Path::new(&video.path), video.offset_ms, video.duration_ms, &work)
-            .map_err(|e| match e {
-                tasks::StepError::Cancelled => tr!("Cancelled", "Cancelado"),
-                tasks::StepError::Failed(m) => m,
-            })?;
-        let keys = tracker::merge_manual(existing.as_deref().unwrap_or_default(), &followed.keys);
-        Ok(track::Followed { keys, ..followed })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || track::follow_job(&app, &id, start, end, existing.as_deref().unwrap_or_default()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

@@ -471,6 +471,8 @@ export const events = {
     listen<Job>("job-updated", (e) => cb(e.payload)),
   onJobProgress: (cb: (p: JobProgress) => void): Promise<UnlistenFn> =>
     listen<JobProgress>("job-progress", (e) => cb(e.payload)),
+  onFollowProgress: (cb: (p: { jobId: string; percent: number }) => void): Promise<UnlistenFn> =>
+    listen<{ jobId: string; percent: number }>("follow-progress", (e) => cb(e.payload)),
   onPostsProgress: (cb: (p: { jobId: string; detail: string }) => void): Promise<UnlistenFn> =>
     listen<{ jobId: string; detail: string }>("posts-progress", (e) => cb(e.payload)),
   /** Words as whisper recognizes them, in batches. */

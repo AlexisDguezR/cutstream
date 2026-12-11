@@ -18,9 +18,16 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde_json::json;
+use tauri::{AppHandle, Emitter, Manager};
+
 use crate::facecam::{self, Image};
-use crate::tasks::{self, StepError, Task};
+use crate::tasks::{self, StepError, Task, Tasks};
 use crate::tools;
+use crate::tracker;
+
+/// Progress of `follow_job`: `{ jobId, percent }`.
+pub const EVENT_PROGRESS: &str = "follow-progress";
 
 /// Frames looked at per second of clip.
 pub const FPS: f64 = 4.0;
@@ -73,9 +80,57 @@ struct Sample {
     faces: Vec<Spot>,
 }
 
+/// Follow the face in `start..end` of job `id` as the job's task (Cancel
+/// stops it), reporting progress, with the user's keyframes in `existing`
+/// kept.
+pub fn follow_job(app: &AppHandle, id: &str, start: u64, end: u64, existing: &[Key]) -> Result<Followed, String> {
+    let tasks = app.state::<Tasks>();
+    let task = tasks
+        .start(id)
+        .ok_or_else(|| tr!("This job is already running.", "Este trabajo ya está en curso."))?;
+    struct Done<'a>(&'a Tasks, &'a str);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.finish(self.1);
+        }
+    }
+    let _done = Done(&tasks, id);
+    let report = |percent: u32| {
+        let _ = app.emit(EVENT_PROGRESS, json!({ "jobId": id, "percent": percent }));
+    };
+    report(0);
+    let video = crate::render::clip_video(app, id, start, end)?;
+    task.check().map_err(cancelled)?;
+    let work = crate::jobs::job_dir(app, id)?;
+    let found = follow(&task, Path::new(&video.path), video.offset_ms, video.duration_ms, &work, &|done, total| {
+        report((done * 100 / total.max(1)) as u32)
+    })
+    .map_err(cancelled)?;
+    Ok(Followed { keys: tracker::merge_manual(existing, &found.keys), ..found })
+}
+
+fn cancelled(e: StepError) -> String {
+    match e {
+        StepError::Cancelled => CANCELLED.into(),
+        StepError::Failed(m) => m,
+    }
+}
+
+/// What `follow_job` fails with when cancelled (the UI matches it, so it
+/// stays the same in every language).
+pub const CANCELLED: &str = "cancelled";
+
 /// Keyframes that follow the person in `duration_ms` of `input` from
-/// `offset_ms`. Frames go through `work` and are removed after.
-pub fn follow(task: &Task, input: &Path, offset_ms: u64, duration_ms: u64, work: &Path) -> Result<Followed, StepError> {
+/// `offset_ms`. Frames go through `work` and are removed after;
+/// `progress(done, total)` after each frame looked at.
+pub fn follow(
+    task: &Task,
+    input: &Path,
+    offset_ms: u64,
+    duration_ms: u64,
+    work: &Path,
+    progress: &dyn Fn(usize, usize),
+) -> Result<Followed, StepError> {
     let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let model = facecam::model()?;
     let dir = Frames(work.join("track-frames"));
@@ -108,6 +163,7 @@ pub fn follow(task: &Task, input: &Path, offset_ms: u64, duration_ms: u64, work:
         aspect.get_or_insert(img.w as f64 / img.h as f64);
         let faces = facecam::detect(&model, &img).map_err(|e| tr!("Couldn't look for faces: {e}", "No se pudieron buscar caras: {e}"))?;
         samples.push(Sample { at: (i as f64 * 1000.0 / FPS) as u64, faces: spots(&img, &faces) });
+        progress(i + 1, files.len());
     }
     let keys = aspect.map(|a| plan(&samples, a)).unwrap_or_default();
     let overlay = !keys.is_empty() && overlay(&samples);
@@ -360,7 +416,7 @@ mod tests {
         let seconds: u64 = std::env::var("SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(15);
         let work = std::env::temp_dir().join("cutstream-track-test");
         let started = std::time::Instant::now();
-        let found = follow(&Task::default(), &video, 0, seconds * 1000, &work).unwrap();
+        let found = follow(&Task::default(), &video, 0, seconds * 1000, &work, &|_, _| {}).unwrap();
         println!("{:.1} s for {seconds} s of clip: {found:#?}", started.elapsed().as_secs_f64());
     }
 }
