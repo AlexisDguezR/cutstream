@@ -156,11 +156,20 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     tasks::run(task, cmd, "whisper.cpp", |line| {
         if let Some(c) = parse_speech_chunk(line) {
             chunks.push(c);
-        } else if let Some(word) = parse_live_word(line) {
+        } else if let Some(mut word) = parse_live_word(line) {
+            // whisper prints times on its speech-only clock; the VAD's
+            // chunks, logged before any word, map them to the stream's,
+            // like the final transcript.
+            word.start = to_source_time(word.start, &chunks);
+            word.end = to_source_time(word.end, &chunks).max(word.start);
             words_seen += 1;
             last_word_ms = Some(word.start);
             if words_seen <= 5 {
-                log::info!("whisper.cpp word #{words_seen} at {:.1} s: {line}", started.elapsed().as_secs_f64());
+                log::info!(
+                    "whisper.cpp word #{words_seen} at {:.1} s ({} speech chunks): {line}",
+                    started.elapsed().as_secs_f64(),
+                    chunks.len()
+                );
             }
             live.push(word);
             if last_live.elapsed() >= Duration::from_millis(300) {
@@ -171,7 +180,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
             log::info!(
                 "whisper.cpp progress {pct}% at {:.1} s: {words_seen} words so far, newest at {}",
                 started.elapsed().as_secs_f64(),
-                last_word_ms.map_or("-".to_string(), |ms| format!("{:.1} s (whisper's clock)", ms as f64 / 1000.0)),
+                last_word_ms.map_or("-".to_string(), |ms| format!("{:.1} s of the stream", ms as f64 / 1000.0)),
             );
             let (t0, p0) = *first_report.get_or_insert((Instant::now(), pct));
             progress.stage = Stage::Transcribe;

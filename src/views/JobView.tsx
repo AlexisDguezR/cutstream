@@ -158,11 +158,12 @@ export default function JobView({ initial, debugMode = false, onNew, onDeleted }
   // whisper reports progress only every 5% (22 minutes of a 7-hour stream),
   // so it can look stuck on "finding speech" while words already arrive.
   // The newest live word says how far it really is.
-  // On Windows whisper-cli's words reach us only in bursts (its piped stdout
-  // is block-buffered and flushes when it exits), so they'd show a frozen,
-  // stale position: there the live transcript is hidden and progress comes
-  // from whisper's own reports.
-  const liveWords = !isWindows;
+  // On Windows the live words stalled in testing while progress kept
+  // climbing (not stdout buffering: whisper-cli flushes after each segment;
+  // the cause is unknown, see FINDINGS.md). There the live transcript is
+  // hidden and progress comes from whisper's own reports, except in debug
+  // mode, to watch it next to the log.
+  const liveWords = !isWindows || debugMode;
   const lastWord = liveWords && job.status === "transcribing" && live.length ? live[live.length - 1] : null;
   const wordsPercent = lastWord && job.durationMs ? Math.min(99, (lastWord.end / job.durationMs) * 100) : null;
   const stage: Stage | null =

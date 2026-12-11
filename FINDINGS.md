@@ -7,7 +7,8 @@ Notes from testing on Windows (`v0.1.0` → `v1.0.2`), queued for follow-up on `
 ## 1. Open issues
 - **Live transcript on Windows is hidden, not fixed:** in testing, the live words stopped early (at `7:07` on a 7 h VOD, with lines repeated) while progress climbed to 100%, then appeared all at once at the end. It's hidden on Windows until the cause is known.
   - It is **not** stdout buffering, as first thought: whisper-cli (`examples/cli/cli.cpp` at b5907, our pinned tag, both CPU and CUDA builds) calls `fflush(stdout)` after every segment, and `tasks::read_lines` reads line by line.
-  - **Next step:** transcribe a long stream on Windows and read the log (Settings → About → Show log file). Each `whisper.cpp progress N% at T s: W words so far, newest at X s` line shows whether words keep coming (then the stall is in the app or the UI) or stop (then it's whisper, and ConPTY might help).
+  - Fixed meanwhile (all platforms): live words carried whisper's speech-only times, so on streams with long silences or game audio the live transcript looked far behind and the words-based progress lagged; they're now mapped to the stream's time like the final transcript.
+  - **Next step:** on Windows, turn on debug mode (Settings → Tools; it shows the live transcript there too), transcribe a long stream, and read the log (Settings → About → Show log file). Each `whisper.cpp progress N% at T s: W words so far, newest at X s` line shows whether words keep coming (then the stall is in the app or the UI) or stop (then it's whisper, and ConPTY might help).
 
 ## 2. Feature ideas
 - **Color emoji:** typed emoji render in one color (Noto Emoji, `emoji.rs`) because libass can't draw color fonts. Color would need each emoji drawn as an image (e.g. Noto Color Emoji or Twemoji PNGs, both open licenses) and overlaid at its measured place and time in the render's filter graph.
