@@ -544,6 +544,8 @@ export const en = {
     captionsIn: (language: string) => `${language} captions`,
     fixTranslation: (source: string) => `Fix the translation of "${source}"`,
     noCaption: "(no caption)",
+    hookLabel: "Hook",
+    noHook: "(no hook)",
     translatedOnRender: "Translated when you render this clip.",
     lineHint: "Click a line to fix it; hover to see what was said. Empty removes it.",
     outOfDatePill: "Out of date · re-render to apply your changes",

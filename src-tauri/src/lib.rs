@@ -231,13 +231,11 @@ async fn edit_words(app: tauri::AppHandle, id: String, edits: Vec<transcribe::Wo
         .map_err(|e| e.to_string())?
 }
 
-/// The translated caption lines of a job's clips, by clip id: only those
-/// still valid for its caption language (none when captions are as spoken).
+/// The translated caption lines and hook titles of a job's clips, by clip
+/// id: only those still valid for its caption language (none when captions
+/// are as spoken).
 #[tauri::command]
-async fn get_translations(
-    app: tauri::AppHandle,
-    id: String,
-) -> Result<std::collections::BTreeMap<String, Vec<translate::Line>>, String> {
+async fn get_translations(app: tauri::AppHandle, id: String) -> Result<translate::ForReview, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let job = jobs::load(&app, &id)?;
         let clips = scoring::load_clips(&app, &id)?;
@@ -252,6 +250,14 @@ async fn get_translations(
 #[tauri::command]
 async fn edit_translation(app: tauri::AppHandle, id: String, clip_id: String, index: usize, text: String) -> Result<Vec<translate::Line>, String> {
     tauri::async_runtime::spawn_blocking(move || translate::edit(&app, &id, &clip_id, index, &text))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Fix a clip's translated hook title.
+#[tauri::command]
+async fn edit_title_translation(app: tauri::AppHandle, id: String, clip_id: String, text: String) -> Result<translate::Title, String> {
+    tauri::async_runtime::spawn_blocking(move || translate::edit_title(&app, &id, &clip_id, &text))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -588,6 +594,7 @@ pub fn run() {
             caption_font,
             get_translations,
             edit_translation,
+            edit_title_translation,
             set_caption_language,
             update_ytdlp,
             notices_file,

@@ -10,6 +10,9 @@
 //! Translations are made while rendering, only for the clips that need
 //! them, and kept in the job's `translations.json`: a line is reused while
 //! the clip's words stay the same, and the user can fix any line.
+//!
+//! When the layout shows the hook, the clip's title is translated in the
+//! same request, so the hook is in the captions' language too.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -46,6 +49,18 @@ pub struct Line {
     pub edited: bool,
 }
 
+/// A clip's title in the captions' language, for the hook.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Title {
+    /// The title it translates; a changed title is translated again.
+    pub source: String,
+    pub text: String,
+    /// Fixed by the user.
+    #[serde(default)]
+    pub edited: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Translations {
@@ -54,6 +69,17 @@ pub struct Translations {
     pub language: String,
     /// By clip id.
     pub clips: BTreeMap<String, Vec<Line>>,
+    /// Hook titles, by clip id (files from before the hook have none).
+    #[serde(default)]
+    pub titles: BTreeMap<String, Title>,
+}
+
+/// What the review screen shows: translated lines and hook titles by clip id.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForReview {
+    pub lines: BTreeMap<String, Vec<Line>>,
+    pub titles: BTreeMap<String, Title>,
 }
 
 /// The language captions must be translated into, or None when they stay
@@ -155,6 +181,20 @@ pub fn caption_words(job: &Job, t: &Translations, clip: &Clip, words: &[Word]) -
     }
 }
 
+/// The saved translation of a clip's title, if it's still for its title.
+fn current_title<'a>(t: &'a Translations, lang: &str, clip: &Clip) -> Option<&'a Title> {
+    let title = clip.title.trim();
+    t.titles.get(&clip.id).filter(|x| t.language == lang && !title.is_empty() && x.source == title)
+}
+
+/// The hook's text: the title in the captions' language once translated,
+/// else as written.
+pub fn hook_title<'a>(job: &Job, t: &'a Translations, clip: &'a Clip) -> &'a str {
+    target(job)
+        .and_then(|lang| current_title(t, &lang, clip))
+        .map_or(clip.title.as_str(), |x| x.text.as_str())
+}
+
 /// Each line's words share its time span in proportion to their length.
 fn timed_words(lines: &[Line]) -> Vec<Word> {
     let mut out = Vec::new();
@@ -176,27 +216,49 @@ fn timed_words(lines: &[Line]) -> Vec<Word> {
 
 /// The translated lines of every clip, for the review screen: only those
 /// still valid for the job's caption language.
-pub fn for_review(app: &AppHandle, job: &Job, clips: &[Clip], words: &[Word]) -> BTreeMap<String, Vec<Line>> {
-    let Some(lang) = target(job) else { return BTreeMap::new() };
+pub fn for_review(app: &AppHandle, job: &Job, clips: &[Clip], words: &[Word]) -> ForReview {
+    let Some(lang) = target(job) else { return ForReview::default() };
     let t = load(app, &job.id);
-    clips
-        .iter()
-        .filter_map(|c| current(&t, &lang, c, &source_lines(words, c)).map(|l| (c.id.clone(), l.clone())))
-        .collect()
+    ForReview {
+        lines: clips
+            .iter()
+            .filter_map(|c| current(&t, &lang, c, &source_lines(words, c)).map(|l| (c.id.clone(), l.clone())))
+            .collect(),
+        titles: clips
+            .iter()
+            .filter_map(|c| current_title(&t, &lang, c).map(|x| (c.id.clone(), x.clone())))
+            .collect(),
+    }
 }
 
-/// Translate the clips that need it, with the AI from Settings. Saves after
-/// each clip, so a cancelled run keeps what's done.
-pub fn ensure(app: &AppHandle, task: &Task, job: &Job, clips: &[&Clip], words: &[Word], report: &dyn Fn(&str)) -> Result<(), StepError> {
+/// Translate the clips that need it, with the AI from Settings, and their
+/// titles when `titles` (the layout shows the hook). Saves after each
+/// clip, so a cancelled run keeps what's done.
+pub fn ensure(
+    app: &AppHandle,
+    task: &Task,
+    job: &Job,
+    clips: &[&Clip],
+    words: &[Word],
+    titles: bool,
+    report: &dyn Fn(&str),
+) -> Result<(), StepError> {
     let Some(lang) = target(job) else { return Ok(()) };
     let mut t = load(app, &job.id);
     if t.language != lang {
-        t = Translations { language: lang.clone(), clips: BTreeMap::new() };
+        t = Translations { language: lang.clone(), ..Default::default() };
     }
-    let todo: Vec<(&Clip, Vec<Line>)> = clips
+    // Per clip: the lines to translate (none when the saved ones still
+    // hold) and the title, when it needs translating.
+    let todo: Vec<(&Clip, Vec<Line>, Option<&str>)> = clips
         .iter()
-        .map(|c| (*c, source_lines(words, c)))
-        .filter(|(c, src)| !src.is_empty() && current(&t, &lang, c, src).is_none())
+        .map(|c| {
+            let src = source_lines(words, c);
+            let lines = if current(&t, &lang, c, &src).is_some() { Vec::new() } else { src };
+            let title = Some(c.title.trim()).filter(|x| titles && !x.is_empty() && current_title(&t, &lang, c).is_none());
+            (*c, lines, title)
+        })
+        .filter(|(_, lines, title)| !lines.is_empty() || title.is_some())
         .collect();
     if todo.is_empty() {
         return Ok(());
@@ -206,7 +268,7 @@ pub fn ensure(app: &AppHandle, task: &Task, job: &Job, clips: &[&Clip], words: &
     let session = Session::open(app, task, &job.id, engine, report)?;
     let from = job.language.as_deref().map(language_name);
     let to = language_name(&lang);
-    for (n, (clip, src)) in todo.iter().enumerate() {
+    for (n, (clip, src, title)) in todo.iter().enumerate() {
         report(&match session.cloud_label() {
             Some(name) => tr!("Translating captions with {name} ({} of {})", "Traduciendo subtítulos con {name} ({} de {})", n + 1, todo.len()),
             None => tr!("Translating captions ({} of {})", "Traduciendo subtítulos ({} de {})", n + 1, todo.len()),
@@ -215,14 +277,21 @@ pub fn ensure(app: &AppHandle, task: &Task, job: &Job, clips: &[&Clip], words: &
         let words_in: usize = texts.iter().map(|t| t.split_whitespace().count()).sum();
         let answer = session.ask(
             &system(&to),
-            &prompt(from.as_deref(), &to, &texts),
-            &schema(Some(texts.len())),
-            &schema(None),
+            &prompt(from.as_deref(), &to, &texts, *title),
+            &schema(Some(texts.len()), title.is_some()),
+            &schema(None, title.is_some()),
             (words_in as u32 * 6 + 300).min(4000),
         )?;
-        let out = parse(&answer, texts.len()).map_err(|e| tr!("Couldn't translate the captions: {e}", "No se pudieron traducir los subtítulos: {e}"))?;
-        let lines = src.iter().zip(out).map(|(l, text)| Line { text, ..l.clone() }).collect();
-        t.clips.insert(clip.id.clone(), lines);
+        let couldnt = |e: String| tr!("Couldn't translate the captions: {e}", "No se pudieron traducir los subtítulos: {e}");
+        if !src.is_empty() {
+            let out = parse(&answer, texts.len()).map_err(couldnt)?;
+            let lines = src.iter().zip(out).map(|(l, text)| Line { text, ..l.clone() }).collect();
+            t.clips.insert(clip.id.clone(), lines);
+        }
+        if let Some(title) = title {
+            let text = parse_title(&answer).map_err(couldnt)?;
+            t.titles.insert(clip.id.clone(), Title { source: title.to_string(), text, edited: false });
+        }
         save(app, &job.id, &t)?;
     }
     Ok(())
@@ -240,6 +309,17 @@ pub fn edit(app: &AppHandle, job_id: &str, clip_id: &str, index: usize, text: &s
     Ok(out)
 }
 
+/// Fix a clip's translated hook title by hand.
+pub fn edit_title(app: &AppHandle, job_id: &str, clip_id: &str, text: &str) -> Result<Title, String> {
+    let mut t = load(app, job_id);
+    let title = t.titles.get_mut(clip_id).ok_or_else(|| tr!("This clip's title isn't translated yet.", "El título de este clip todavía no está traducido."))?;
+    title.text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    title.edited = true;
+    let out = title.clone();
+    save(app, job_id, &t)?;
+    Ok(out)
+}
+
 fn system(to: &str) -> String {
     format!(
         "You translate the captions of livestream clips posted on TikTok, Reels and YouTube Shorts. \
@@ -250,34 +330,61 @@ alone are \"fuck!\", \"güey\" is \"dude\", \"no mames\" is \"no way\"). \
 Keep names, usernames, game names and terms that {to}-speaking gamers also use. Keep the energy, \
 jokes and swearing. Keep each line about as short as the original, and translate only what is \
 in that line: never move words to another line. Return exactly one translated line for each line, \
-in the same order, with no notes, numbers or quotes."
+in the same order, with no notes, numbers or quotes. When a title is given, translate it too, \
+as a short, punchy title in the same style (keep its emoji and capitals)."
     )
 }
 
-fn prompt(from: Option<&str>, to: &str, lines: &[&str]) -> String {
-    let mut out = match from {
-        Some(from) => format!("Translate these {} lines from {from} to {to}:\n\n", lines.len()),
-        None => format!("Translate these {} lines to {to}:\n\n", lines.len()),
-    };
-    for (i, l) in lines.iter().enumerate() {
-        out.push_str(&format!("{}. {l}\n", i + 1));
+fn prompt(from: Option<&str>, to: &str, lines: &[&str], title: Option<&str>) -> String {
+    let from = from.map(|f| format!(" from {f}")).unwrap_or_default();
+    let mut out = String::new();
+    if !lines.is_empty() {
+        out += &format!("Translate these {} lines{from} to {to}:\n\n", lines.len());
+        for (i, l) in lines.iter().enumerate() {
+            out.push_str(&format!("{}. {l}\n", i + 1));
+        }
+    }
+    if let Some(title) = title {
+        if lines.is_empty() {
+            out += &format!("Translate this clip's title{from} to {to}. Send an empty list of lines.\n\n");
+        } else {
+            out += "\nAnd the clip's title, shown over its first seconds:\n\n";
+        }
+        out += &format!("Title: {title}\n");
     }
     out
 }
 
-/// `{"lines": [..]}`; the local model's grammar can also fix the count.
-fn schema(count: Option<usize>) -> Value {
+/// `{"lines": [..]}`, plus `"title"` when one is asked; the local model's
+/// grammar can also fix the count.
+fn schema(count: Option<usize>, title: bool) -> Value {
     let mut lines = json!({"type": "array", "items": {"type": "string"}});
     if let Some(n) = count {
         lines["minItems"] = json!(n);
         lines["maxItems"] = json!(n);
     }
-    json!({
+    let mut out = json!({
         "type": "object",
         "properties": {"lines": lines},
         "required": ["lines"],
         "additionalProperties": false
-    })
+    });
+    if title {
+        out["properties"]["title"] = json!({"type": "string"});
+        out["required"] = json!(["lines", "title"]);
+    }
+    out
+}
+
+/// The translated title of an answer.
+fn parse_title(answer: &Value) -> Result<String, String> {
+    let text = answer["title"].as_str().unwrap_or("").trim().trim_matches('"');
+    let text = text.strip_prefix("Title:").unwrap_or(text).trim().trim_matches('"');
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return Err(tr!("the AI sent no title", "la IA no envió el título"));
+    }
+    Ok(text)
 }
 
 /// The translated lines, one per source line.
@@ -370,7 +477,7 @@ mod tests {
         let words = vec![w(0, 300, "qué"), w(300, 600, "jugada.")];
         let mut src = source_lines(&words, &clip());
         src[0].text = "what a play.".into();
-        let mut t = Translations { language: "en".into(), clips: BTreeMap::from([("c1".to_string(), src)]) };
+        let mut t = Translations { language: "en".into(), clips: BTreeMap::from([("c1".to_string(), src)]), ..Default::default() };
         let out: Vec<String> = caption_words(&job, &t, &clip(), &words).into_iter().map(|w| w.text).collect();
         assert_eq!(out, ["what", "a", "play."]);
         // Another language, or edited words: back to what was said until it's translated again.
@@ -379,6 +486,36 @@ mod tests {
         t.language = "en".into();
         let edited = vec![w(0, 300, "qué"), w(300, 600, "partida.")];
         assert_eq!(caption_words(&job, &t, &clip(), &edited), edited);
+    }
+
+    #[test]
+    fn hook_uses_the_translated_title_while_the_title_matches() {
+        let job = job("en");
+        let mut c = clip();
+        c.title = "NO PUEDE SER 😳".into();
+        let title = |text: &str| Title { source: "NO PUEDE SER 😳".into(), text: text.into(), edited: false };
+        let mut t = Translations { language: "en".into(), titles: BTreeMap::from([("c1".to_string(), title("NO WAY 😳"))]), ..Default::default() };
+        assert_eq!(hook_title(&job, &t, &c), "NO WAY 😳");
+        // A changed title, another language, or captions as spoken: as written.
+        c.title = "QUÉ JUGADA".into();
+        assert_eq!(hook_title(&job, &t, &c), "QUÉ JUGADA");
+        c.title = "NO PUEDE SER 😳".into();
+        t.language = "fr".into();
+        assert_eq!(hook_title(&job, &t, &c), "NO PUEDE SER 😳");
+        t.language = "en".into();
+        assert_eq!(hook_title(&self::job("auto"), &t, &c), "NO PUEDE SER 😳");
+    }
+
+    #[test]
+    fn asks_for_the_title_only_when_needed() {
+        assert!(schema(Some(2), false)["properties"].get("title").is_none());
+        assert_eq!(schema(Some(2), true)["required"], json!(["lines", "title"]));
+        let p = prompt(Some("Spanish"), "English", &[], Some("QUÉ JUGADA"));
+        assert!(p.starts_with("Translate this clip's title from Spanish to English") && p.ends_with("Title: QUÉ JUGADA\n"), "{p}");
+        let p = prompt(None, "English", &["hola"], Some("QUÉ JUGADA"));
+        assert!(p.contains("1. hola\n") && p.contains("And the clip's title"), "{p}");
+        assert_eq!(parse_title(&json!({"lines": [], "title": " \"Title: NO WAY\" "})).unwrap(), "NO WAY");
+        assert!(parse_title(&json!({"lines": []})).is_err());
     }
 
     #[test]
@@ -420,14 +557,14 @@ mod tests {
                 api_key: None,
                 model: "local",
                 system: &system("English"),
-                user: &prompt(job.language.as_deref().map(language_name).as_deref(), "English", &texts),
-                schema: &schema(Some(texts.len())),
+                user: &prompt(job.language.as_deref().map(language_name).as_deref(), "English", &texts, Some(&clip.title)),
+                schema: &schema(Some(texts.len()), true),
                 max_tokens: Some((n as u32 * 6 + 300).min(4000)),
                 temperature: Some(0.3),
             })
             .unwrap();
             let out = parse(&answer, texts.len()).unwrap();
-            println!("\n=== {} ({} lines, {:.1} s)", clip.title, texts.len(), started.elapsed().as_secs_f64());
+            println!("\n=== {} → {} ({} lines, {:.1} s)", clip.title, parse_title(&answer).unwrap(), texts.len(), started.elapsed().as_secs_f64());
             for (a, b) in texts.iter().zip(&out) {
                 println!("  {a}\n  → {b}");
             }

@@ -620,12 +620,13 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 .caption-language { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
 .caption-language label { display: flex; align-items: center; gap: 10px; }
 .translation { display: flex; flex-direction: column; gap: 6px; }
+.translation-hook { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 1.5; font-weight: 600; }
 .field-label { font-size: 12px; color: var(--muted); }
 .translation-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 9em; overflow-y: auto; font-size: 13px; line-height: 1.5; }
-.translation-lines .line { background: none; border: none; padding: 1px 4px; margin: 0; font: inherit; color: var(--text); border-radius: 4px; cursor: text; text-align: left; width: 100%; }
-.translation-lines .line:hover { background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
-.translation-lines .line.removed { color: var(--muted); font-style: italic; }
-.translation-lines input { width: 100%; font: inherit; padding: 1px 4px; }
+.translation-lines .line, .translation-hook .line { background: none; border: none; padding: 1px 4px; margin: 0; font: inherit; color: var(--text); border-radius: 4px; cursor: text; text-align: left; width: 100%; }
+.translation-lines .line:hover, .translation-hook .line:hover { background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
+.translation-lines .line.removed, .translation-hook .line.removed { color: var(--muted); font-style: italic; }
+.translation-lines input, .translation-hook input { width: 100%; font: inherit; padding: 1px 4px; }
 
 .ytdlp-update { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 

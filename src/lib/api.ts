@@ -48,6 +48,21 @@ export interface TranslationLine {
   edited: boolean;
 }
 
+/** A clip's title in the captions' language, for the hook (translate.rs Title). */
+export interface TranslatedTitle {
+  /** The title it translates. */
+  source: string;
+  text: string;
+  /** Fixed by the user. */
+  edited: boolean;
+}
+
+/** Translated lines and hook titles by clip id (translate.rs ForReview). */
+export interface Translations {
+  lines: Record<string, TranslationLine[]>;
+  titles: Record<string, TranslatedTitle>;
+}
+
 /** A caption font (fonts.rs FontInfo). */
 export interface FontInfo {
   /** The family as Google Fonts writes it, or the system font's name. */
@@ -455,9 +470,11 @@ export const api = {
   /** Fix words, each by its start (ms); empty text removes the word. */
   editWords: (id: string, edits: { start: number; text: string }[]) => invoke<Transcript>("edit_words", { id, edits }),
   /** Translated caption lines by clip id (none when captions are as spoken). */
-  getTranslations: (id: string) => invoke<Record<string, TranslationLine[]>>("get_translations", { id }),
+  getTranslations: (id: string) => invoke<Translations>("get_translations", { id }),
   editTranslation: (id: string, clipId: string, index: number, text: string) =>
     invoke<TranslationLine[]>("edit_translation", { id, clipId, index, text }),
+  editTitleTranslation: (id: string, clipId: string, text: string) =>
+    invoke<TranslatedTitle>("edit_title_translation", { id, clipId, text }),
   /** "auto" (as spoken) or a language to translate captions into. */
   setCaptionLanguage: (id: string, language: string) => invoke<Job>("set_caption_language", { id, language }),
   addChannel: (url: string) => invoke<string[]>("add_channel", { url }),

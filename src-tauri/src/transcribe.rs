@@ -146,16 +146,33 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         }
     };
     let mut chunks: Vec<SpeechChunk> = Vec::new();
+    // When whisper's words reach us, logged with each progress report and
+    // the first few as written: on Windows the live transcript stalled while
+    // progress kept climbing, and this shows whether whisper stopped writing
+    // words or the app stopped showing them. About 100 lines per stream.
+    let started = Instant::now();
+    let mut words_seen = 0usize;
+    let mut last_word_ms: Option<u64> = None;
     tasks::run(task, cmd, "whisper.cpp", |line| {
         if let Some(c) = parse_speech_chunk(line) {
             chunks.push(c);
         } else if let Some(word) = parse_live_word(line) {
+            words_seen += 1;
+            last_word_ms = Some(word.start);
+            if words_seen <= 5 {
+                log::info!("whisper.cpp word #{words_seen} at {:.1} s: {line}", started.elapsed().as_secs_f64());
+            }
             live.push(word);
             if last_live.elapsed() >= Duration::from_millis(300) {
                 send_live(&mut live);
                 last_live = Instant::now();
             }
         } else if let Some(pct) = parse_whisper_progress(line) {
+            log::info!(
+                "whisper.cpp progress {pct}% at {:.1} s: {words_seen} words so far, newest at {}",
+                started.elapsed().as_secs_f64(),
+                last_word_ms.map_or("-".to_string(), |ms| format!("{:.1} s (whisper's clock)", ms as f64 / 1000.0)),
+            );
             let (t0, p0) = *first_report.get_or_insert((Instant::now(), pct));
             progress.stage = Stage::Transcribe;
             progress.percent = Some(pct);
@@ -172,6 +189,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
         }
     })
     .map_err(|e| e.with_detail(last_error.map(|l| tr!("whisper.cpp failed: {l}", "whisper.cpp falló: {l}"))))?;
+    log::info!("whisper.cpp finished at {:.1} s: {words_seen} words", started.elapsed().as_secs_f64());
     send_live(&mut live);
 
     // 4. Clean up into our own format.

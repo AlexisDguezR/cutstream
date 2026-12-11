@@ -87,7 +87,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             p.detail = Some(detail.into());
             p.emit(app);
         };
-        translate::ensure(app, task, job, &these, &words, &report).map_err(|e| match e {
+        translate::ensure(app, task, job, &these, &words, layout.hook.enabled, &report).map_err(|e| match e {
             StepError::Failed(m) => StepError::Failed(tr!(
                 "Couldn't translate the captions into {}: {m} To render them as spoken, set the caption language to Same as the video in Look.",
                 "No se pudieron traducir los subtítulos al {}: {m} Para renderizarlos como se dijeron, elige Igual que el video como idioma de subtítulos en Estilo.",
@@ -293,7 +293,7 @@ fn clip_ass(
     let words = translate::caption_words(job, translations, clip, words);
     captions::build(&words, clip.start, clip.end, style)
         + &cta::events(&layout.cta, clip.end - clip.start, job.language.as_deref())
-        + &crate::hook::events(&layout.hook, &clip.title, style, clip.end - clip.start)
+        + &crate::hook::events(&layout.hook, translate::hook_title(job, translations, clip), style, clip.end - clip.start)
 }
 
 /// Whether `path` has a video file extension.

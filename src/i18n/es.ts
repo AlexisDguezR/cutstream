@@ -542,6 +542,8 @@ export const es: Dict = {
     captionsIn: (language: string) => `Subtítulos en ${language.toLowerCase()}`,
     fixTranslation: (source: string) => `Corregir la traducción de "${source}"`,
     noCaption: "(sin subtítulo)",
+    hookLabel: "Gancho",
+    noHook: "(sin gancho)",
     translatedOnRender: "Se traduce cuando renderizas este clip.",
     lineHint: "Haz clic en una línea para corregirla; pasa el cursor para ver lo que se dijo. Vacía, se quita.",
     outOfDatePill: "Desactualizado · vuelve a renderizar para aplicar tus cambios",

@@ -2,7 +2,7 @@ import { wordFixes } from "../lib/textEdit";
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, Clip, cloudName, Job, LANGUAGES, Transcript, TranslationLine, Word } from "../lib/api";
+import { api, Clip, cloudName, Job, LANGUAGES, Transcript, TranslatedTitle, TranslationLine, Translations, Word } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmIfBusy } from "../lib/busy";
 import { revealLabel } from "../lib/platform";
@@ -51,14 +51,15 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
   // Kept clips that a render would make or remake.
   const [outdated, setOutdated] = useState<string[] | null>(null);
   const [lookVersion, setLookVersion] = useState(0);
-  // Translated caption lines by clip id, when captions are in another language.
-  const [translations, setTranslations] = useState<Record<string, TranslationLine[]>>({});
+  // Translated caption lines and hook titles by clip id, when captions are in another language.
+  const noTranslations: Translations = { lines: {}, titles: {} };
+  const [translations, setTranslations] = useState<Translations>(noTranslations);
   const [captionLang, setCaptionLang] = useState(job.options.subtitleLanguage);
   useEffect(() => setCaptionLang(job.options.subtitleLanguage), [job.options.subtitleLanguage]);
   // Reloaded when a render (which translates) finishes or the language changes.
   useEffect(() => {
     if (job.status !== "review") return;
-    api.getTranslations(job.id).then(setTranslations).catch(() => setTranslations({}));
+    api.getTranslations(job.id).then(setTranslations).catch(() => setTranslations(noTranslations));
   }, [job.id, job.status, captionLang, transcript]);
 
   useEffect(() => {
@@ -397,9 +398,14 @@ export default function ReviewView({ job, transcript, onTranscript, onError }: P
               keptIds={clips.filter((c) => c.keep).map((c) => c.id)}
               aiName={aiName}
               translateTo={translating(job, captionLang) ? captionLang : null}
-              translation={translations[clip.id] ?? null}
+              translation={translations.lines[clip.id] ?? null}
               onTranslation={(lines) => {
-                setTranslations((t) => ({ ...t, [clip.id]: lines }));
+                setTranslations((t) => ({ ...t, lines: { ...t.lines, [clip.id]: lines } }));
+                setLookVersion((v) => v + 1);
+              }}
+              hookTitle={translations.titles[clip.id] ?? null}
+              onHookTitle={(title) => {
+                setTranslations((t) => ({ ...t, titles: { ...t.titles, [clip.id]: title } }));
                 setLookVersion((v) => v + 1);
               }}
               onPlay={() => togglePlay(clip)}
@@ -488,6 +494,9 @@ interface DetailProps {
   /** The clip's translated lines, once made. */
   translation: TranslationLine[] | null;
   onTranslation: (lines: TranslationLine[]) => void;
+  /** The clip's title in the captions' language, for the hook, once made. */
+  hookTitle: TranslatedTitle | null;
+  onHookTitle: (title: TranslatedTitle) => void;
   onPlay: () => void;
   onEdit: (patch: Partial<Clip>) => void;
   onTrim: (start: number, end: number) => void;
@@ -527,7 +536,7 @@ function ClipDetail(p: DetailProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const [savingText, setSavingText] = useState(false);
   const clipText = words.map((w) => w.text).join(" ");
-  // The translated line being fixed: its index and the draft.
+  // The translated line being fixed: its index (-1: the hook title) and the draft.
   const [fixingLine, setFixingLine] = useState<{ index: number; text: string } | null>(null);
   // Set by Escape, so the blur that follows doesn't save the draft.
   const cancelLine = useRef(false);
@@ -539,11 +548,44 @@ function ClipDetail(p: DetailProps) {
     }
     if (!fixingLine) return;
     try {
-      p.onTranslation(await api.editTranslation(job.id, clip.id, fixingLine.index, fixingLine.text));
+      if (fixingLine.index === -1) {
+        p.onHookTitle(await api.editTitleTranslation(job.id, clip.id, fixingLine.text));
+      } else {
+        p.onTranslation(await api.editTranslation(job.id, clip.id, fixingLine.index, fixingLine.text));
+      }
     } catch (e) {
       p.onError(String(e));
     }
     setFixingLine(null);
+  }
+
+  /** A translated line (index -1: the hook title): click to fix it. */
+  function fixable(index: number, source: string, value: string, empty: string) {
+    return fixingLine?.index === index ? (
+      <input
+        autoFocus
+        value={fixingLine.text}
+        onChange={(e) => setFixingLine({ index, text: e.target.value })}
+        // Clicking away saves too, so an edit is never left hanging.
+        onBlur={saveLine}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            cancelLine.current = true;
+            setFixingLine(null);
+          }
+        }}
+        aria-label={rv.fixTranslation(source)}
+      />
+    ) : (
+      <button className={`line ${value ? "" : "removed"}`} onClick={() => {
+          cancelLine.current = false;
+          setFixingLine({ index, text: value });
+        }}>
+        {value || empty}
+      </button>
+    );
   }
 
   // A frame of the moment (cached; the same times the layout editor uses).
@@ -700,42 +742,24 @@ function ClipDetail(p: DetailProps) {
       {p.translateTo && (
         <div className="translation">
           <span className="field-label">{rv.captionsIn(languageLabel(p.translateTo))}</span>
+          {p.hookTitle && (
+            <div className="translation-hook" title={p.hookTitle.source}>
+              <span className="hint">{rv.hookLabel}</span>
+              {fixable(-1, p.hookTitle.source, p.hookTitle.text, rv.noHook)}
+            </div>
+          )}
           {p.translation ? (
             <ol className="translation-lines">
               {p.translation.map((l, i) => (
                 <li key={`${l.start}-${i}`} title={l.source}>
-                  {fixingLine?.index === i ? (
-                    <input
-                      autoFocus
-                      value={fixingLine.text}
-                      onChange={(e) => setFixingLine({ index: i, text: e.target.value })}
-                      // Clicking away saves too, so an edit is never left hanging.
-                      onBlur={saveLine}
-                      onKeyDown={(e) => {
-                        if (e.nativeEvent.isComposing) return;
-                        if (e.key === "Enter") e.currentTarget.blur();
-                        if (e.key === "Escape") {
-                          cancelLine.current = true;
-                          setFixingLine(null);
-                        }
-                      }}
-                      aria-label={rv.fixTranslation(l.source)}
-                    />
-                  ) : (
-                    <button className={`line ${l.text ? "" : "removed"}`} onClick={() => {
-                        cancelLine.current = false;
-                        setFixingLine({ index: i, text: l.text });
-                      }}>
-                      {l.text || rv.noCaption}
-                    </button>
-                  )}
+                  {fixable(i, l.source, l.text, rv.noCaption)}
                 </li>
               ))}
             </ol>
           ) : (
             <span className="hint">{rv.translatedOnRender}</span>
           )}
-          {p.translation && !fixingLine && (
+          {(p.translation || p.hookTitle) && !fixingLine && (
             <span className="hint">{rv.lineHint}</span>
           )}
         </div>
