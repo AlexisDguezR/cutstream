@@ -504,8 +504,8 @@ export const api = {
   /** Cached video segment for playing start..end (ms) in Review. */
   clipVideo: (id: string, start: number, end: number) => invoke<ClipVideo>("clip_video", { id, start, end }),
   /** Track an object/character box across start..end (ms) of a job. */
-  trackClip: (id: string, start: number, end: number, refMs: number, target: CamRect) =>
-    invoke<TrackKey[]>("track_clip", { id, start, end, refMs, target }),
+  trackClip: (id: string, start: number, end: number, refMs: number, target: CamRect, existing?: TrackKey[] | null) =>
+    invoke<TrackKey[]>("track_clip", { id, start, end, refMs, target, existing: existing ?? null }),
   cancelJob: (id: string) => invoke<void>("cancel_job", { id }),
   retryJob: (id: string) => invoke<Job>("retry_job", { id }),
   getTranscript: (id: string) => invoke<Transcript>("get_transcript", { id }),

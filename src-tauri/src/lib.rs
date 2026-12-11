@@ -163,8 +163,9 @@ async fn track_clip(
     end: u64,
     ref_ms: u64,
     target: layout::Rect,
+    existing: Option<Vec<tracker::Key>>,
 ) -> Result<Vec<tracker::Key>, String> {
-    tauri::async_runtime::spawn_blocking(move || tracker::track_clip(&app, &id, start, end, ref_ms, target))
+    tauri::async_runtime::spawn_blocking(move || tracker::track_clip(&app, &id, start, end, ref_ms, target, existing.as_deref()))
         .await
         .map_err(|e| e.to_string())?
 }

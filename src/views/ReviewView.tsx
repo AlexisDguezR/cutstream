@@ -1058,12 +1058,7 @@ function ClipDetail(p: DetailProps) {
                   setTrackingBusy(true);
                   try {
                     const refMs = Math.min(3000, Math.max(0, clip.end - clip.start));
-                    const pts = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox);
-                    const manual = (clip.track ?? []).filter((k) => k.manual);
-                    const merged = [
-                      ...pts.filter((k) => !manual.some((m) => Math.abs(k.at - m.at) <= 1000)),
-                      ...manual,
-                    ].sort((a, b) => a.at - b.at);
+                    const merged = await api.trackClip(job.id, clip.start, clip.end, refMs, trackBox, clip.track);
                     p.onEdit({ track: merged, renderedKey: null });
                     toast.ok(text.locale.startsWith("es") ? `Seguimiento guardado (${merged.length} puntos)` : `Tracking saved (${merged.length} keyframes)`);
                   } catch (e) {

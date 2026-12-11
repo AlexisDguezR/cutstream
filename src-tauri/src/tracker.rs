@@ -39,8 +39,16 @@ pub struct Key {
 }
 
 /// Track `target` (normalized `0..1` box on the frame at `ref_ms` from clip
-/// start) across `start..end` of job `id`.
-pub fn track_clip(app: &AppHandle, id: &str, start: u64, end: u64, ref_ms: u64, target: Rect) -> Result<Vec<Key>, String> {
+/// start) across `start..end` of job `id`, preserving `manual` keyframes in `existing`.
+pub fn track_clip(
+    app: &AppHandle,
+    id: &str,
+    start: u64,
+    end: u64,
+    ref_ms: u64,
+    target: Rect,
+    existing: Option<&[Key]>,
+) -> Result<Vec<Key>, String> {
     let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let video = render::clip_video(app, id, start, end)?;
     let frames = decode_frames(&ffmpeg, Path::new(&video.path), video.offset_ms, video.duration_ms)?;
@@ -50,7 +58,11 @@ pub fn track_clip(app: &AppHandle, id: &str, start: u64, end: u64, ref_ms: u64, 
     let ref_idx = ((ref_ms as f64 / 1000.0) * SAMPLE_FPS).round() as usize;
     let ref_idx = ref_idx.min(frames.len() - 1);
     let raw = track_frames(&frames, ref_idx, target);
-    Ok(smooth_points(&raw))
+    let smoothed = smooth_points(&raw);
+    Ok(match existing {
+        Some(prev) => merge_manual(prev, &smoothed),
+        None => smoothed,
+    })
 }
 
 struct Frame {
