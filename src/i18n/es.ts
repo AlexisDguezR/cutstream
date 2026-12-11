@@ -648,13 +648,10 @@ export const es: Dict = {
     text: "Texto",
     spokenWord: "Palabra dicha",
     outline: "Contorno",
-    modes: { color: "Color", pop: "Color + salto", box: "Recuadro", none: "Sin resaltar" },
+    modes: { color: "Color", pop: "Color + salto", box: "Recuadro", reveal: "Aparecer", none: "Sin resaltar" },
     wordsAtATime: "Palabras a la vez",
     outlinePx: (n: number) => `Contorno · ${n}px`,
     height: (p: number) => `Altura · ${p}% desde abajo`,
-    reveal: "Palabras que aparecen",
-    revealHint: "una por una al decirse; las rápidas, juntas",
-    revealNoBox: "No disponible con Recuadro",
   },
 
   cta: {

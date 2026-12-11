@@ -24,7 +24,8 @@ export interface CaptionStyle {
   size: number;
   color: string;
   highlight: string;
-  highlightMode: "color" | "pop" | "box" | "none";
+  /** "reveal": words pop in one by one as they're spoken (captions.rs). */
+  highlightMode: "color" | "pop" | "box" | "reveal" | "none";
   outlineColor: string;
   outline: number;
   shadow: boolean;
@@ -32,8 +33,6 @@ export interface CaptionStyle {
   position: number;
   uppercase: boolean;
   maxWords: number;
-  /** Words pop in as they're spoken (quick runs together); not with "box". */
-  reveal: boolean;
 }
 
 /** A translated caption line (translate.rs Line). */

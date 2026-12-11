@@ -59,6 +59,7 @@ export default function CaptionControls({
               ["color", c.modes.color],
               ["pop", c.modes.pop],
               ["box", c.modes.box],
+              ["reveal", c.modes.reveal],
               ["none", c.modes.none],
             ] as const
           ).map(([id, label]) => (
@@ -68,17 +69,6 @@ export default function CaptionControls({
           ))}
         </div>
       </div>
-      <label className="check" title={style.highlightMode === "box" ? c.revealNoBox : undefined}>
-        <input
-          type="checkbox"
-          checked={style.reveal && style.highlightMode !== "box"}
-          disabled={style.highlightMode === "box"}
-          onChange={(e) => onChange({ reveal: e.target.checked })}
-        />
-        <span>
-          {c.reveal} <span className="hint">· {style.highlightMode === "box" ? c.revealNoBox : c.revealHint}</span>
-        </span>
-      </label>
       <div className="field">
         <span>{c.wordsAtATime}</span>
         <div className="segmented">

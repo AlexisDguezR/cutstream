@@ -164,7 +164,13 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn load(app: &AppHandle) -> Result<Settings, String> {
     let path = settings_path(app)?;
     match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("settings.json is invalid: {e}")),
+        Ok(text) => serde_json::from_str::<Settings>(&text)
+            .map(|mut s| {
+                // Older caption styles (the "reveal" switch) read as today's.
+                s.caption_style = s.caption_style.sanitized();
+                s
+            })
+            .map_err(|e| format!("settings.json is invalid: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(e.to_string()),
     }

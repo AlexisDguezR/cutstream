@@ -27,7 +27,8 @@ pub struct CaptionStyle {
     pub color: String,
     pub highlight: String,
     /// "color" | "pop" (color and a quick grow) | "box" (a rounded box of
-    /// the highlight color behind the word) | "none"
+    /// the highlight color behind the word) | "reveal" (words pop in one by
+    /// one as they're spoken, the newest in the highlight color) | "none"
     pub highlight_mode: String,
     pub outline_color: String,
     /// Outline thickness in clip pixels.
@@ -38,8 +39,9 @@ pub struct CaptionStyle {
     pub uppercase: bool,
     /// Words shown at a time.
     pub max_words: u32,
-    /// Words pop in as they're spoken (quick runs of words together)
-    /// instead of the whole chunk showing at once. Not with "box".
+    /// Before "reveal" was a highlight mode it was this switch; read from
+    /// older settings only (`sanitized` turns it into the mode).
+    #[serde(skip_serializing)]
     pub reveal: bool,
 }
 
@@ -79,7 +81,10 @@ impl CaptionStyle {
                 *c = def.clone();
             }
         }
-        if !matches!(self.highlight_mode.as_str(), "color" | "pop" | "box" | "none") {
+        if std::mem::take(&mut self.reveal) && self.highlight_mode != "box" {
+            self.highlight_mode = "reveal".into();
+        }
+        if !matches!(self.highlight_mode.as_str(), "color" | "pop" | "box" | "reveal" | "none") {
             self.highlight_mode = d.highlight_mode;
         }
         self.size = self.size.clamp(40, 160);
@@ -163,7 +168,7 @@ pub fn build(words: &[Word], start: u64, end: u64, style: &CaptionStyle) -> Stri
         let last_end = ch.last().map(|w| w.end).unwrap_or(start);
         let next_start = chunks.get(ci + 1).and_then(|c| c.first()).map(|w| w.start);
         let chunk_end = next_start.unwrap_or(u64::MAX).min(last_end + LINGER_MS);
-        if style.reveal && style.highlight_mode != "box" {
+        if style.highlight_mode == "reveal" {
             let beats = beats(ch);
             for (bi, beat) in beats.iter().enumerate() {
                 let from = ch[beat.start].start;
@@ -362,11 +367,7 @@ fn revealed(ch: &[&Word], beat: std::ops::Range<usize>, from: u64, to: u64, styl
         })
         .collect::<Vec<_>>()
         .join("\\N");
-    let color = if style.highlight_mode == "none" {
-        String::new()
-    } else {
-        format!("\\c{}", hex_to_ass(&style.highlight).unwrap_or("&H00D7FF&".into()))
-    };
+    let color = format!("\\c{}", hex_to_ass(&style.highlight).unwrap_or("&H00D7FF&".into()));
     let (from, to) = (timestamp(from), timestamp(to));
     let mut out = String::new();
     // Nothing spoken yet in this chunk: no text event (it would be all hidden).
@@ -585,7 +586,7 @@ mod tests {
 
     #[test]
     fn reveal_pops_words_in_and_groups_fast_ones() {
-        let style = CaptionStyle { reveal: true, max_words: 5, ..CaptionStyle::default() }.sanitized();
+        let style = CaptionStyle { highlight_mode: "reveal".into(), max_words: 5, ..CaptionStyle::default() }.sanitized();
         // "let" alone; "me" and "show" start 100 ms apart, so they pop in together.
         let words = [w(0, 300, "let"), w(400, 500, "me"), w(500, 900, "show")];
         let ass = build(&words, 0, 2000, &style);
@@ -603,6 +604,11 @@ mod tests {
         };
         let ((mx, my), (sx, sy)) = (pos(&ev[2]), pos(&ev[3]));
         assert!(sx > mx && my == sy, "{mx},{my} {sx},{sy}");
+        // The old switch becomes the mode, and isn't saved any more.
+        let old: CaptionStyle = serde_json::from_str(r#"{"highlightMode":"color","reveal":true}"#).unwrap();
+        let old = old.sanitized();
+        assert_eq!(old.highlight_mode, "reveal");
+        assert!(!serde_json::to_string(&old).unwrap().contains("\"reveal\":"));
         // Box keeps its own events.
         let boxed = CaptionStyle { highlight_mode: "box".into(), ..style };
         assert!(!build(&words, 0, 2000, &boxed).contains("\\fscx0"));

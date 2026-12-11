@@ -49,7 +49,7 @@ export default function CaptionPreview({ style, words, active, k }: Props) {
   const box = style.highlightMode === "box";
   // Words pop in as they're spoken (captions.rs `revealed`): later ones are
   // there but hidden, so the line doesn't move.
-  const reveal = style.reveal && !box;
+  const reveal = style.highlightMode === "reveal";
   // libass's size: the font's full height, one line tall.
   const fs = style.size * k;
   const boxStyle: React.CSSProperties = {
