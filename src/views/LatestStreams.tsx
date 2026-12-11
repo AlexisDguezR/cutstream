@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Job, JobStatus } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import { describe, Logo, sameUrl, useFeed } from "./ChannelsView";
@@ -18,24 +19,57 @@ interface Props {
 /** The newest stream of each saved channel: one click starts it. */
 export default function LatestStreams({ channels, ...rest }: Props) {
   const text = useT();
+  // Bumped by Refresh: every channel asks for its list again.
+  const [version, setVersion] = useState(0);
+  // Channels whose list is loading right now.
+  const [loading, setLoading] = useState<ReadonlySet<string>>(new Set());
+  const onLoading = (channel: string, on: boolean) =>
+    setLoading((prev) => {
+      if (prev.has(channel) === on) return prev;
+      const next = new Set(prev);
+      if (on) next.add(channel);
+      else next.delete(channel);
+      return next;
+    });
   if (channels.length === 0) return null;
+  const busy = channels.some((c) => loading.has(c));
   return (
     <section className="card latest-streams">
-      <h2>{text.latest.title}</h2>
+      <div className="latest-head">
+        <h2>{text.latest.title}</h2>
+        <button className="small-btn" onClick={() => setVersion((v) => v + 1)} disabled={busy}>
+          {busy ? text.common.loading : text.common.refresh}
+        </button>
+      </div>
       <ul className="latest-list">
         {channels.map((c) => (
-          <ChannelLatest key={c} channel={c} {...rest} />
+          <ChannelLatest key={c} channel={c} version={version} onLoading={onLoading} {...rest} />
         ))}
       </ul>
+      <p className="hint latest-note">{text.latest.publishedNote}</p>
     </section>
   );
 }
 
-function ChannelLatest({ channel, jobs, statusLabels, starting, disabled, onPick, onOpenJob }: Omit<Props, "channels"> & { channel: string }) {
+function ChannelLatest({
+  channel,
+  version,
+  onLoading,
+  jobs,
+  statusLabels,
+  starting,
+  disabled,
+  onPick,
+  onOpenJob,
+}: Omit<Props, "channels"> & { channel: string; version: number; onLoading: (channel: string, on: boolean) => void }) {
   const text = useT();
   const { platform, name } = describe(channel);
-  // Same cache as My channels: instant after visiting it.
-  const { state } = useFeed(channel, "streams", 0, false);
+  // Same cache as My channels: instant after visiting it. Refresh skips it.
+  const { state, loading } = useFeed(channel, "streams", version, version > 0);
+  useEffect(() => {
+    onLoading(channel, loading);
+    return () => onLoading(channel, false);
+  }, [channel, loading]);
   // Just the newest one from each channel.
   const videos = state?.feed?.videos.slice(0, 1);
 

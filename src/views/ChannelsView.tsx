@@ -154,28 +154,27 @@ function ChannelCard({ channel, onOpen }: { channel: string; onOpen: () => void 
   const latest = state?.feed?.videos[0];
   return (
     <button className="channel-card" onClick={onOpen}>
-      <span className="channel-logo" style={{ background: platform?.color ?? "var(--panel-2)" }}>
-        <Logo platform={platform} size={22} />
+      <span className="channel-card-head">
+        <span className="channel-logo" style={{ background: platform?.color ?? "var(--panel-2)" }}>
+          <Logo platform={platform} size={18} />
+        </span>
+        <span className="channel-card-name">{name}</span>
       </span>
-      <span className="channel-card-name">{name}</span>
-      <span className="hint">{platform?.name ?? c.channel}</span>
-      <span className="channel-latest">
-        {latest ? (
-          <>
-            <span className="hint">{c.latest}</span>
-            <span className="clamp2">{latest.title}</span>
-          </>
-        ) : state?.error ? (
-          <span className="hint">{c.loadFailed}</span>
-        ) : loading || !state ? (
-          <>
-            <span className="skeleton" style={{ width: "40%" }} />
-            <span className="skeleton" style={{ width: "90%" }} />
-          </>
-        ) : (
-          <span className="hint">{c.noVideos}</span>
-        )}
+      <span className="hint">
+        {platform?.name ?? c.channel}
+        {latest ? ` · ${c.latest}` : ""}
       </span>
+      {latest ? (
+        <span className="channel-card-title" title={latest.title}>
+          {latest.title}
+        </span>
+      ) : state?.error ? (
+        <span className="hint">{c.loadFailed}</span>
+      ) : loading || !state ? (
+        <span className="skeleton" style={{ width: "85%" }} />
+      ) : (
+        <span className="hint">{c.noVideos}</span>
+      )}
     </button>
   );
 }

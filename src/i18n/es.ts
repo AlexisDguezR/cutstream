@@ -181,6 +181,7 @@ export const es: Dict = {
     loadFailed: (name: string) => `No se pudieron cargar los streams de ${name}.`,
     pickTitle: "Buscar clips en este stream",
     go: "Buscar clips →",
+    publishedNote: "Un stream aparece aquí cuando su video ya está publicado, normalmente unos minutos después de terminar. En Twitch, activa Almacenar emisiones anteriores (Panel de control del creador → Configuración → Transmisión) para que tus streams se guarden.",
   },
 
   look: {

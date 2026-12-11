@@ -405,17 +405,21 @@ input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-of
 button.active-btn { border-color: var(--accent); color: var(--text); }
 
 /* My channels: hub */
-.channel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.channel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+/* Logo and name, then "Platform · Latest", then the latest stream on one line. */
 .channel-card {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
-  height: 172px; padding: 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; min-width: 0;
+  padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border);
   white-space: normal; transition: border-color 120ms ease, background 120ms ease;
 }
 .channel-card:hover:not(:disabled) { border-color: #3a3f4a; background: var(--panel-2); }
-.channel-logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: #fff; flex: none; margin-bottom: 6px; }
+.channel-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 2px; }
+.channel-logo { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: #fff; flex: none; }
 .channel-logo.large { width: 52px; height: 52px; border-radius: 14px; margin: 0; }
-.channel-card-name { font-weight: 600; font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.channel-latest { display: flex; flex-direction: column; gap: 4px; margin-top: auto; width: 100%; font-size: 12.5px; line-height: 1.35; color: var(--text); min-height: 50px; }
+.channel-card-name { font-weight: 600; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-card-title { font-size: 12.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Same height as the title line, so loading doesn't move the card. */
+.channel-card .skeleton { margin: 3px 0; }
 
 /* My channels: one channel */
 .back-link { align-self: flex-start; background: none; border: none; padding: 0; color: var(--muted); font-size: 13px; }
@@ -574,6 +578,9 @@ button.clip-frame.empty:hover { border-color: var(--muted); }
 
 /* New clips: latest streams */
 .latest-streams { gap: 8px; }
+.latest-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.latest-head h2 { margin: 0; }
+.latest-note { margin: 4px 0 0; }
 .latest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .latest-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; margin: 0 -10px; border-radius: 8px; min-height: 52px; }
 .latest-row.pickable { cursor: pointer; }

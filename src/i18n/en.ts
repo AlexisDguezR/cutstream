@@ -179,6 +179,7 @@ export const en = {
     loadFailed: (name: string) => `Couldn't load ${name}'s streams.`,
     pickTitle: "Find clips in this stream",
     go: "Find clips →",
+    publishedNote: "A stream shows up here once its video is published, usually a few minutes after it ends. On Twitch, turn on Store past broadcasts (Creator Dashboard → Settings → Stream) so your streams are saved.",
   },
 
   look: {
