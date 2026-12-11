@@ -31,6 +31,7 @@ mod ytdlp;
 mod translate;
 mod tools;
 mod track;
+mod watermark;
 
 use jobs::{Job, JobOptions, Source};
 use scoring::Clip;
@@ -588,6 +589,14 @@ async fn layout_frame(app: tauri::AppHandle, id: String, at: u64) -> Result<Stri
         .map_err(|e| e.to_string())?
 }
 
+/// Export a 9:16 JPEG cover image for one clip into the job's output folder.
+#[tauri::command]
+async fn export_cover(app: tauri::AppHandle, id: String, clip_id: String, include_hook: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || render::export_cover(&app, &id, &clip_id, include_hook))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Look for the facecam in the job's frames at `times` (ms), for the
 /// layout editor to propose.
 #[tauri::command]
@@ -719,6 +728,7 @@ pub fn run() {
             save_channel_layout,
             save_caption_style,
             layout_frame,
+            export_cover,
             find_facecam,
             outdated_clips,
             edit_words,

@@ -11,7 +11,7 @@ import { Dict, t, useT } from "../i18n";
 import CaptionPreview from "./CaptionPreview";
 import { CtaOverlay } from "./CtaEditor";
 import { HookOverlay } from "./HookEditor";
-import LayoutEditor from "./LayoutEditor";
+import LayoutEditor, { ProgressBarOverlay, WatermarkOverlay } from "./LayoutEditor";
 import KeyWords from "../components/KeyWords";
 import PostText from "./PostText";
 import Timeline from "./Timeline";
@@ -789,6 +789,16 @@ function ClipPreview916({
         {layout?.hook.enabled && captionStyle && position <= layout.hook.seconds * 1000 && (
           <HookOverlay hook={layout.hook} title={hookTitle} captionStyle={captionStyle} k={PV_K} />
         )}
+        {layout?.progressBar && (
+          <ProgressBarOverlay
+            color={layout.progressBarColor}
+            fraction={position / Math.max(1, clip.end - clip.start)}
+            k={PV_K}
+          />
+        )}
+        {layout?.watermark && (
+          <WatermarkOverlay watermark={layout.watermark} k={PV_K} />
+        )}
       </div>
     </div>
   );
@@ -823,6 +833,7 @@ function ClipDetail(p: DetailProps) {
   const [frameAspect, setFrameAspect] = useState(16 / 9);
   const [preview916, setPreview916] = useState(false);
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
+  const [exportingCover, setExportingCover] = useState(false);
   // The job's layout, for the crop strip of clips without their own.
   const [jobLayout, setJobLayout] = useState<Layout | null>(null);
   useEffect(() => {
@@ -1109,6 +1120,48 @@ function ClipDetail(p: DetailProps) {
             />
             {text.locale.startsWith("es") ? "Cortar pausas" : "Tighten pauses"}
           </label>
+          <button
+            className="small-btn"
+            onClick={() => p.onEdit({ coverMs: Math.round(p.position) })}
+            title={
+              text.locale.startsWith("es")
+                ? "Usa el instante actual como portada del clip (por defecto es el primer frame)"
+                : "Use the current playback position as this clip's cover frame (default is the 1st frame)"
+            }
+          >
+            {clip.coverMs != null
+              ? text.locale.startsWith("es")
+                ? `Portada (${(clip.coverMs / 1000).toFixed(1)}s) ✓`
+                : `Cover (${(clip.coverMs / 1000).toFixed(1)}s) ✓`
+              : text.locale.startsWith("es")
+                ? "Portada aquí"
+                : "Set cover"}
+          </button>
+          <button
+            className="small-btn"
+            disabled={exportingCover}
+            onClick={async () => {
+              setExportingCover(true);
+              try {
+                const l = clip.layout ?? jobLayout;
+                const path = await api.exportCover(job.id, clip.id, !!l?.hook.enabled);
+                toast.ok(text.locale.startsWith("es") ? "Portada guardada" : "Cover saved");
+                revealItemInDir(path).catch(() => {});
+              } catch (e) {
+                p.onError(String(e));
+              } finally {
+                setExportingCover(false);
+              }
+            }}
+          >
+            {exportingCover
+              ? text.locale.startsWith("es")
+                ? "Exportando…"
+                : "Exporting…"
+              : text.locale.startsWith("es")
+                ? "Exportar portada"
+                : "Export cover"}
+          </button>
         </div>
         <span className="score" title={rv.scoreTitle}>
           <span className="score-label">{rv.score(clip.score)}</span>

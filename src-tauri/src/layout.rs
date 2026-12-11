@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cta::Cta;
 use crate::hook::Hook;
+use crate::watermark::Watermark;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -75,6 +76,12 @@ pub struct Layout {
     pub cta: Cta,
     /// The clip's title over its first seconds (`hook.rs`).
     pub hook: Hook,
+    /// Thin animated progress bar along the bottom of the 9:16 clip.
+    pub progress_bar: bool,
+    /// "#rrggbb" color for the bottom progress bar.
+    pub progress_bar_color: String,
+    /// Optional @handle watermark (static corner or DVD bounce).
+    pub watermark: Watermark,
 }
 
 impl Default for Layout {
@@ -93,6 +100,9 @@ impl Default for Layout {
             shadow: true,
             cta: Cta::default(),
             hook: Hook::default(),
+            progress_bar: false,
+            progress_bar_color: "#ff2a85".into(),
+            watermark: Watermark::default(),
         }
     }
 }
@@ -124,8 +134,12 @@ impl Layout {
         self.border_width = self.border_width.clamp(2, 40);
         self.cta = self.cta.sanitized();
         self.hook = self.hook.sanitized();
+        self.watermark = self.watermark.sanitized();
         if parse_hex(&self.border_color).is_none() {
             self.border_color = "#ffffff".into();
+        }
+        if parse_hex(&self.progress_bar_color).is_none() {
+            self.progress_bar_color = "#ff2a85".into();
         }
         self
     }

@@ -785,3 +785,4 @@ button.nudge-btn:hover:not(:disabled) { color: var(--text); }
 .clip-view-toggle { position: absolute; top: 10px; right: 10px; z-index: 6; background: rgba(12, 13, 18, 0.78); backdrop-filter: blur(6px); }
 .clip-preview-916 { display: flex; justify-content: center; align-items: center; background: #0a0b0e; border-radius: 10px; padding: 10px 0; }
 .clip-preview-916 .layout-preview { box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); }
+.layout-extras { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); }

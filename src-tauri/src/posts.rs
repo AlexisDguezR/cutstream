@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn prompt_has_what_was_said_cut_short() {
         let words: Vec<Word> = (0..200).map(|i| Word { start: i * 100, end: i * 100 + 90, text: format!("w{i}") }).collect();
-        let clip = Clip { id: "a".into(), start: 0, end: 20_000, title: "Título".into(), reasons: vec![], score: 50, keep: true, output: None, rendered_key: None, ai_note: None, layout: None, track: None, show_captions: None, tighten_pauses: false };
+        let clip = Clip { id: "a".into(), start: 0, end: 20_000, title: "Título".into(), reasons: vec![], score: 50, keep: true, output: None, rendered_key: None, ai_note: None, layout: None, track: None, show_captions: None, tighten_pauses: false, cover_ms: None };
         let s = said(&words, &clip);
         assert_eq!(s.split_whitespace().count(), MAX_WORDS);
         assert!(s.ends_with('…'));

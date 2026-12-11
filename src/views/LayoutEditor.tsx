@@ -1,6 +1,6 @@
 import { CSSProperties, MutableRefObject, PointerEvent, useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, CamRect, CaptionStyle, Clip, Cta, FoundCamera, Job, Layout, LayoutKind } from "../lib/api";
+import { api, CamRect, CaptionStyle, Clip, Cta, FoundCamera, Job, Layout, LayoutKind, Watermark, WatermarkPosition } from "../lib/api";
 import CaptionPreview, { chunkWords } from "./CaptionPreview";
 import CaptionControls from "./CaptionControls";
 import { ColorPicker, CtaControls, CtaOverlay } from "./CtaEditor";
@@ -625,6 +625,77 @@ export default function LayoutEditor({ target, frameTimes, caption, flushRef, on
                   <span className="hint">{lt.dragPreview}</span>
                 </div>
               )}
+
+              <div className="layout-extras">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!!layout.progressBar}
+                    onChange={(e) => change({ progressBar: e.target.checked })}
+                  />
+                  {t().locale.startsWith("es") ? "Barra de progreso abajo" : "Bottom progress bar"}
+                </label>
+                {layout.progressBar && (
+                  <div className="swatches">
+                    <ColorPicker
+                      value={layout.progressBarColor || "#ff2a85"}
+                      active
+                      onChange={(progressBarColor) => change({ progressBarColor })}
+                    />
+                  </div>
+                )}
+
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!!layout.watermark?.enabled}
+                    onChange={(e) =>
+                      change({
+                        watermark: {
+                          ...(layout.watermark ?? { enabled: false, text: "", position: "bottom-right", opacity: 0.45 }),
+                          enabled: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  {t().locale.startsWith("es") ? "Marca de agua" : "Watermark"}
+                </label>
+                {layout.watermark?.enabled && (
+                  <div className="layout-options">
+                    <input
+                      type="text"
+                      placeholder="@tuusuario"
+                      value={layout.watermark.text}
+                      onChange={(e) =>
+                        change({ watermark: { ...layout.watermark, text: e.target.value } })
+                      }
+                    />
+                    <div className="segmented">
+                      {(["top-left", "top-right", "bottom-left", "bottom-right"] as WatermarkPosition[]).map((pos) => (
+                        <button
+                          key={pos}
+                          className={layout.watermark.position === pos ? "active" : ""}
+                          onClick={() => change({ watermark: { ...layout.watermark, position: pos } })}
+                        >
+                          {pos === "top-left" ? "↖" : pos === "top-right" ? "↗" : pos === "bottom-left" ? "↙" : "↘"}
+                        </button>
+                      ))}
+                    </div>
+                    <label>
+                      <span>{t().locale.startsWith("es") ? "Opacidad" : "Opacity"} ({Math.round((layout.watermark.opacity ?? 0.45) * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={15}
+                        max={90}
+                        value={Math.round((layout.watermark.opacity ?? 0.45) * 100)}
+                        onChange={(e) =>
+                          change({ watermark: { ...layout.watermark, opacity: Number(e.target.value) / 100 } })
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
             </>
           )}
 
@@ -887,6 +958,8 @@ function Preview({
           onMove={onMoveHook}
         />
       )}
+      {layout.progressBar && <ProgressBarOverlay color={layout.progressBarColor} fraction={0.62} k={K} />}
+      {layout.watermark && <WatermarkOverlay watermark={layout.watermark} k={K} />}
       {/* On top, so what it covers shows; clicks go through to the CTA. */}
       {safeArea && <SafeAreaOverlay safeArea={safeArea} k={K} />}
     </>
@@ -970,4 +1043,51 @@ function Preview({
       {overlays}
     </div>
   );
+}
+
+/** Bottom retention progress bar mirrored from render.rs `add_progress_bar`. */
+export function ProgressBarOverlay({ color, fraction, k }: { color: string; fraction: number; k: number }) {
+  const pct = Math.min(1, Math.max(0, fraction)) * 100;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        bottom: 0,
+        width: `${pct}%`,
+        height: Math.max(2, 10 * k),
+        background: color || "#ff2a85",
+        opacity: 0.92,
+        pointerEvents: "none",
+        zIndex: 4,
+      }}
+    />
+  );
+}
+
+/** Watermark preview mirrored from watermark.rs (static corner). */
+export function WatermarkOverlay({ watermark, k }: { watermark: Watermark; k: number }) {
+  const text = watermark.text?.trim();
+  if (!watermark.enabled || !text) return null;
+  const base: CSSProperties = {
+    position: "absolute",
+    fontFamily: "Arial, sans-serif",
+    fontWeight: 700,
+    fontSize: 40 * 0.72 * k,
+    color: "#fff",
+    opacity: watermark.opacity ?? 0.45,
+    textShadow: `0 ${1 * k}px ${3 * k}px rgba(0,0,0,0.9)`,
+    whiteSpace: "nowrap",
+    pointerEvents: "none",
+    zIndex: 4,
+  };
+  const posStyle: CSSProperties =
+    watermark.position === "top-left"
+      ? { left: 36 * k, top: 48 * k }
+      : watermark.position === "top-right"
+        ? { right: 36 * k, top: 48 * k }
+        : watermark.position === "bottom-left"
+          ? { left: 36 * k, bottom: 64 * k }
+          : { right: 36 * k, bottom: 64 * k };
+  return <div style={{ ...base, ...posStyle }}>{text}</div>;
 }

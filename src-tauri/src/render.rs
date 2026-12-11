@@ -218,6 +218,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             outro_probe.map(|(_, a)| (main_has_audio, a)),
             normalize_audio,
         );
+        if clip_layout.progress_bar && duration_ms > 0 {
+            graph = add_progress_bar(&graph, &clip_layout.progress_bar_color, duration_ms);
+        }
         let tightened = ranges.len() > 1;
         if tightened {
             let prefix = tighten_filter(&ranges, clip.start);
@@ -286,13 +289,81 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
         }
         let _ = fs::remove_dir_all(&work);
 
+        let hook_enabled = clip_layout.hook.enabled;
         clips[i].output = Some(output.to_string_lossy().into_owned());
         clips[i].rendered_key = Some(key);
         scoring::save_clips(app, &job.id, &clips)?;
+        let _ = export_cover(app, &job.id, &clips[i].id, hook_enabled);
         report(1.0, &tr!("done", "listo"));
     }
     let _ = fs::remove_dir_all(&work_root);
     Ok(note)
+}
+
+/// Export a 9:16 JPEG cover image (`<clip>_cover.jpg`) into the job's output folder.
+pub fn export_cover(app: &AppHandle, job_id: &str, clip_id: &str, include_hook: bool) -> Result<String, String> {
+    let job = jobs::load(app, job_id)?;
+    let clips = scoring::load_clips(app, job_id)?;
+    let clip = clips.iter().find(|c| c.id == clip_id).ok_or_else(|| tr!("Clip not found.", "Clip no encontrado."))?;
+    let settings = settings::load(app).unwrap_or_default();
+    let out_dir = output_dir(app, &settings, &job)?;
+    let _ = app.asset_protocol_scope().allow_directory(&out_dir, true);
+    let ffmpeg = tools::find_ffmpeg_with_captions().ok_or_else(tools::no_captions)?;
+
+    let job_layout = jobs::layout_for(app, &job);
+    let clip_layout = clip.layout.as_ref().unwrap_or(&job_layout);
+    let style = settings.caption_style.clone().sanitized();
+    let translations = translate::load(app, job_id);
+
+    let dur = clip.end.saturating_sub(clip.start);
+    let at_ms = clip.start + clip.cover_ms.unwrap_or(0).min(dur);
+    let frame_path = frame(app, job_id, at_ms)?;
+
+    let work = jobs::job_dir(app, job_id)?.join("cover_work").join(clip_id);
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let overlays = layout::prepare(clip_layout, &work)?;
+
+    let mut ass = captions::build_keyed(&[], 0, 0, &style, &Default::default());
+    if include_hook && clip_layout.hook.enabled {
+        let mut hook_on = clip_layout.hook.clone();
+        hook_on.seconds = 3;
+        ass.push_str(&crate::hook::events(
+            &hook_on,
+            translate::hook_title(&job, &translations, clip),
+            &style,
+            3000,
+        ));
+    }
+    let ass = crate::emoji::apply(&ass);
+    fs::write(work.join("captions.ass"), ass).map_err(|e| e.to_string())?;
+
+    let all_kept: Vec<String> = clips.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
+    let idx = all_kept.iter().position(|id| id == clip_id).map_or(1, |n| n + 1);
+    let stem = format!("{:02} - {}", idx, safe_name(&clip.title, 70));
+    let out_path = out_dir.join(format!("{stem}_cover.jpg"));
+
+    let graph = layout::filter_tracked(clip_layout, None);
+    let mut cmd = tools::command(&ffmpeg);
+    cmd.current_dir(&work)
+        .args(["-nostdin", "-y", "-v", "error"])
+        .args(["-loop", "1", "-t", "1", "-i"])
+        .arg(&frame_path);
+    for img in &overlays {
+        cmd.args(["-loop", "1", "-t", "1", "-i"]).arg(img);
+    }
+    cmd.args(["-filter_complex", &graph, "-map", "[v]", "-ss", "0.5", "-frames:v", "1", "-q:v", "2"])
+        .arg(&out_path);
+    let out = cmd.output().map_err(|e| tr!("Could not export cover: {e}", "No se pudo exportar la portada: {e}"))?;
+    let _ = fs::remove_dir_all(&work);
+    if !out.status.success() {
+        return Err(tr!(
+            "Could not export cover: {}",
+            "No se pudo exportar la portada: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(out_path.to_string_lossy().into_owned())
 }
 
 /// Downloaded pieces of a VOD's video, kept so re-rendering (a new layout,
@@ -343,7 +414,8 @@ fn clip_ass(
     };
     let ass = cap_ass
         + &cta::events(&layout.cta, dur_ms, job.language.as_deref())
-        + &crate::hook::events(&layout.hook, translate::hook_title(job, translations, clip), style, dur_ms);
+        + &crate::hook::events(&layout.hook, translate::hook_title(job, translations, clip), style, dur_ms)
+        + &crate::watermark::events(&layout.watermark, dur_ms);
     (crate::emoji::apply(&ass), dur_ms)
 }
 
@@ -437,6 +509,17 @@ fn audio_filter(duration_ms: u64, hold_ms: u64, normalize: bool) -> Option<Strin
         parts.push(format!("afade=t=out:st={}:d={}", secs(duration_ms - fade), secs(fade)));
     }
     (!parts.is_empty()).then(|| parts.join(","))
+}
+
+/// Overlay a thin 0->100% progress bar at the bottom of `[v]`.
+fn add_progress_bar(graph: &str, color_hex: &str, duration_ms: u64) -> String {
+    let hex = color_hex.trim().strip_prefix('#').unwrap_or("ff2a85");
+    let hex = if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) { hex } else { "ff2a85" };
+    let dur_s = secs(duration_ms.max(100));
+    let base = graph.strip_suffix("[v]").unwrap_or(graph);
+    format!(
+        "{base}[_vp];color=c=0x{hex}@0.92:s=1080x10[_pbar];[_vp][_pbar]overlay=x='-W*(1-min(t/{dur_s},1))':y=H-10:shortest=1[v]"
+    )
 }
 
 /// Whether `path` has a video file extension.

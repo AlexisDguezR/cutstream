@@ -441,6 +441,7 @@ mod tests {
             track: None,
             show_captions: None,
             tighten_pauses: false,
+            cover_ms: None,
         }
     }
 

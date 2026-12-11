@@ -64,6 +64,9 @@ pub struct Clip {
     /// Jump-cut long pauses (>1.5s of silence) in this clip.
     #[serde(default)]
     pub tighten_pauses: bool,
+    /// Relative offset within the clip (ms) for its cover/thumbnail frame (`None` = first frame).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_ms: Option<u64>,
 }
 
 /// Measure loudness, score the transcript and save suggested clips.
@@ -310,6 +313,7 @@ pub fn pick(
             track: None,
             show_captions: None,
             tighten_pauses: false,
+            cover_ms: None,
         });
     }
     clips

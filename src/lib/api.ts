@@ -237,6 +237,15 @@ export type CtaLayout = "pill" | "card" | "banner" | "minimal" | "float";
 /** How it comes in. */
 export type CtaAnimation = "pop" | "slide" | "fade";
 
+export type WatermarkPosition = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+export interface Watermark {
+  enabled: boolean;
+  text: string;
+  position: WatermarkPosition;
+  opacity: number;
+}
+
 /** How a 16:9 frame becomes a 1080×1920 clip (see layout.rs). */
 export interface Layout {
   kind: LayoutKind;
@@ -259,6 +268,11 @@ export interface Layout {
   cta: Cta;
   /** The clip's title over its first seconds (hook.rs). */
   hook: Hook;
+  /** Thin animated progress bar along the bottom of the 9:16 clip. */
+  progressBar: boolean;
+  progressBarColor: string;
+  /** Subtle @handle watermark (static corner or DVD bounce). */
+  watermark: Watermark;
 }
 
 export type HookStyle = "box" | "outline";
@@ -414,6 +428,7 @@ export interface Clip {
   track?: TrackKey[] | null;
   showCaptions?: boolean | null;
   tightenPauses?: boolean;
+  coverMs?: number | null;
 }
 
 export interface TrackKey {
@@ -585,6 +600,8 @@ export const api = {
   saveCaptionStyle: (style: CaptionStyle) => invoke<void>("save_caption_style", { style }),
   /** Path to a JPEG of the stream at `at` ms (downloads a few seconds for VOD links). */
   layoutFrame: (id: string, at: number) => invoke<string>("layout_frame", { id, at }),
+  exportCover: (id: string, clipId: string, includeHook: boolean) =>
+    invoke<string>("export_cover", { id, clipId, includeHook }),
   findFacecam: (id: string, times: number[]) => invoke<FoundFacecam>("find_facecam", { id, times }),
 };
 
