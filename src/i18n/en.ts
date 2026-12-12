@@ -353,7 +353,7 @@ export const en = {
     checkUpdates: "Check for updates",
     upToDate: "CutStream is up to date.",
     updateFound: (v: string) => `CutStream ${v} is available: install it from the banner at the top.`,
-    updateCheckFailed: (e: string) => `Couldn't check for updates: ${e}`,
+    updateCheckFailed: "Couldn't check for updates right now. Check your internet connection or try again in a moment.",
   },
 
   hardware: {

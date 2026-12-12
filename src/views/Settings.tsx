@@ -47,7 +47,8 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       if (found) toast.info(st.updateFound(found.version));
       else toast.ok(st.upToDate);
     } catch (e) {
-      toast.error(st.updateCheckFailed(String(e)));
+      console.warn("update check failed:", e);
+      toast.error(st.updateCheckFailed);
     }
   }
 

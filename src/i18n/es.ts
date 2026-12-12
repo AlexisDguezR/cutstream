@@ -350,7 +350,7 @@ export const es: Dict = {
     checkUpdates: "Buscar actualizaciones",
     upToDate: "CutStream está actualizado.",
     updateFound: (v: string) => `CutStream ${v} está disponible: instálalo desde el aviso de arriba.`,
-    updateCheckFailed: (e: string) => `No se pudo buscar actualizaciones: ${e}`,
+    updateCheckFailed: "No se pudieron buscar actualizaciones ahora mismo. Revisa tu conexión o inténtalo en un momento.",
   },
 
   hardware: {
