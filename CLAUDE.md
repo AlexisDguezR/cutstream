@@ -19,6 +19,8 @@ Work happens on `development`; `main` is for releases only. **Every push to `mai
 
 So `main` gains bot commits that `development` lacks; they only touch the version in `package.json`, `Cargo.toml` and `tauri.conf.json`. Keep them (the tag points at them) and merge `main` back into `development` when convenient.
 
+`CHANGELOG.md` holds what each release changed, written for people who use the app: the release workflow puts the released version's section (`## vX.Y.Z`, else `## Unreleased`) at the top of its GitHub release. Add a line under the version `development` is on (its `tauri.conf.json` version) with each user-visible change.
+
 `FINDINGS.md` lists open issues from testing and queued ideas. Remove an item when it's fixed, and add what you find.
 
 Rust from Homebrew is keg-only: if `cargo` isn't found, prefix commands with `export PATH=/opt/homebrew/opt/rustup/bin:$PATH`.
