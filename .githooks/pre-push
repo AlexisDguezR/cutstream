@@ -1,0 +1,11 @@
+#!/bin/sh
+# Before main is pushed (every push to main publishes a release), both
+# changelogs must say what the release changes. Turned on per clone with
+#   git config core.hooksPath .githooks
+# Skip once with `git push --no-verify`.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    node scripts/check-changelog.mjs --ref "$local_sha" || exit 1
+  fi
+done
+exit 0

@@ -87,6 +87,10 @@ jobs:
             console.log(`Releasing ${tag}`);
           '
 
+      # Nothing is tagged until both changelogs say what this release changes.
+      - name: Check the changelog
+        run: node scripts/check-changelog.mjs "${{ steps.bump.outputs.tag }}"
+
       - name: Commit version bump, tag, and create release
         env:
           GH_TOKEN: ${{ github.token }}
