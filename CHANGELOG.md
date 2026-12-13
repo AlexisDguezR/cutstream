@@ -2,6 +2,11 @@
 
 What changed in each CutStream release. The release workflow copies a version's section into its GitHub release; name the section after the version being released with its release date (`## v1.2.3 · 2027-01-10`), or keep changes under `## Unreleased` until then.
 
+## v1.0.7
+
+- **What's new:** a new Settings tab lists what changed in each version, with its release date, in English or Spanish.
+- Release notes on GitHub are in English and Spanish.
+
 ## v1.0.6 · 2026-12-13
 
 - **Sharper clips:** each clip's video now downloads at up to 1440p (was 1080p), so layouts that crop part of the stream and scale it up keep more detail.

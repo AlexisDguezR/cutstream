@@ -2,6 +2,11 @@
 
 Lo que cambió en cada versión de CutStream, en español. CHANGELOG.md tiene lo mismo en inglés, con las mismas secciones (`## v1.2.3 · 2027-01-10` o `## Unreleased`).
 
+## v1.0.7
+
+- **Novedades:** una nueva pestaña en Ajustes muestra lo que cambió en cada versión, con su fecha, en español o en inglés.
+- Las notas de cada versión en GitHub están en español y en inglés.
+
 ## v1.0.6 · 2026-12-13
 
 - **Clips más nítidos:** el video de cada clip ahora se descarga hasta en 1440p (antes 1080p), así los diseños que recortan una parte del stream y la agrandan conservan más detalle.
