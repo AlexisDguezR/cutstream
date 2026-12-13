@@ -234,24 +234,61 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
     (out.status.success() && !text.is_empty()).then_some(text)
 }
 
-/// ffmpeg arguments for an encoder at about the same visual quality as
-/// libx264 CRF 20 (VideoToolbox q60 measured equal on stream footage, with
-/// 42% less processor time).
-pub fn encoder_args(encoder: &str, threads: usize) -> Vec<String> {
-    let a: Vec<&str> = match encoder {
-        "h264_videotoolbox" => vec!["-c:v", "h264_videotoolbox", "-q:v", "60"],
-        "h264_nvenc" => vec!["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "21", "-b:v", "0"],
-        "h264_qsv" => vec!["-c:v", "h264_qsv", "-global_quality", "21"],
-        "h264_amf" => vec!["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "20", "-qp_p", "22"],
+/// ffmpeg arguments for an encoder at a quality preset ("standard",
+/// "high" or "max"). Standard is about libx264 CRF 20 on every encoder
+/// (VideoToolbox q60 measured equal on stream footage, with 42% less
+/// processor time); high and max spend more bits and, in software, more
+/// time.
+pub fn encoder_args(encoder: &str, threads: usize, quality: &str) -> Vec<String> {
+    let q = match quality {
+        "max" => 2,
+        "high" => 1,
+        _ => 0,
+    };
+    let a: Vec<String> = match encoder {
+        "h264_videotoolbox" => {
+            let level = ["60", "70", "80"][q];
+            vec!["-c:v", "h264_videotoolbox", "-q:v", level].into_iter().map(String::from).collect()
+        }
+        "h264_nvenc" => {
+            let (preset, cq) = [("p5", "21"), ("p6", "19"), ("p7", "17")][q];
+            let mut a: Vec<String> = ["-c:v", "h264_nvenc", "-preset", preset, "-tune", "hq", "-rc", "vbr", "-cq", cq, "-b:v", "0"]
+                .into_iter()
+                .map(String::from)
+                .collect();
+            if q > 0 {
+                // Spends bits where the eye looks (flat areas, faces) and
+                // plans ahead: supported by every NVENC that does H.264.
+                a.extend(["-profile:v", "high", "-spatial-aq", "1", "-aq-strength", "8", "-rc-lookahead", "20", "-bf", "3"].map(String::from));
+            }
+            a
+        }
+        "h264_qsv" => {
+            let gq = ["21", "19", "17"][q];
+            vec!["-c:v", "h264_qsv", "-global_quality", gq].into_iter().map(String::from).collect()
+        }
+        "h264_amf" => {
+            let (i, p) = [("20", "22"), ("18", "20"), ("16", "18")][q];
+            vec!["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", i, "-qp_p", p]
+                .into_iter()
+                .map(String::from)
+                .collect()
+        }
         _ => {
-            return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads"]
+            let (preset, crf) = [("veryfast", "20"), ("fast", "18"), ("medium", "16")][q];
+            return ["-c:v", "libx264", "-preset", preset, "-crf", crf, "-threads"]
                 .iter()
                 .map(|s| s.to_string())
                 .chain([threads.to_string()])
-                .collect()
+                .collect();
         }
     };
-    a.iter().map(|s| s.to_string()).collect()
+    a
+}
+
+/// Audio bitrate for a quality preset.
+pub fn audio_bitrate(quality: &str) -> &'static str {
+    if matches!(quality, "high" | "max") { "192k" } else { "160k" }
 }
 
 #[cfg(test)]
@@ -300,9 +337,13 @@ mod tests {
 
     #[test]
     fn encoder_args_cover_software_and_hardware() {
-        assert_eq!(encoder_args("libx264", 4).last().unwrap(), "4");
-        assert!(encoder_args("h264_nvenc", 4).contains(&"-cq".to_string()));
-        assert!(!encoder_args("h264_videotoolbox", 4).contains(&"-threads".to_string()));
+        assert_eq!(encoder_args("libx264", 4, "standard").last().unwrap(), "4");
+        assert!(encoder_args("h264_nvenc", 4, "standard").contains(&"-cq".to_string()));
+        assert!(!encoder_args("h264_videotoolbox", 4, "standard").contains(&"-threads".to_string()));
+        // Standard keeps the settings clips were always rendered with.
+        assert!(!encoder_args("h264_nvenc", 4, "standard").contains(&"-spatial-aq".to_string()));
+        assert!(encoder_args("h264_nvenc", 4, "max").contains(&"p7".to_string()));
+        assert!(encoder_args("libx264", 4, "high").contains(&"18".to_string()));
     }
 
     #[test]

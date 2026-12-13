@@ -328,6 +328,8 @@ export interface Settings {
   performance: "auto" | Performance;
   /** Video encoding: "auto", "hardware" or "software". */
   encoder: "auto" | "hardware" | "software";
+  /** Rendered clips' quality: "standard" (fast), "high" or "max" (bigger files). */
+  renderQuality: "standard" | "high" | "max";
   /** Local AI model: "auto", "standard" (4B) or "high" (30B). */
   localAiQuality: "auto" | "standard" | "high";
   /** The first-run welcome was finished or skipped. */

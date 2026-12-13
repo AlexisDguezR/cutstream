@@ -83,6 +83,9 @@ pub struct Settings {
     pub performance: String,
     /// Video encoding: "auto", "hardware" or "software".
     pub encoder: String,
+    /// Rendered clips' quality: "standard" (fast, the old default),
+    /// "high" or "max" (bigger files, slower software encoding).
+    pub render_quality: String,
     /// Local AI model: "auto", "standard" (4B) or "high" (30B).
     pub local_ai_quality: String,
     /// The first-run welcome was finished or skipped.
@@ -145,6 +148,7 @@ impl Default for Settings {
             welcomed: false,
             performance: "auto".into(),
             encoder: "auto".into(),
+            render_quality: "standard".into(),
             local_ai_quality: "auto".into(),
             clip_count: 6,
             min_clip_seconds: 20,

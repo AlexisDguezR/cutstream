@@ -436,6 +436,18 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
             <span className="hint">{st.encoderHint}</span>
           </label>
           <label>
+            {st.renderQuality}
+            <select
+              value={draft.renderQuality ?? "standard"}
+              onChange={(e) => update("renderQuality", e.target.value as Settings["renderQuality"])}
+            >
+              <option value="standard">{st.qualityStandard}</option>
+              <option value="high">{st.qualityHigh}</option>
+              <option value="max">{st.qualityMax}</option>
+            </select>
+            <span className="hint">{st.renderQualityHint}</span>
+          </label>
+          <label>
             {st.localAiQuality}
             <select
               value={draft.localAiQuality ?? "auto"}

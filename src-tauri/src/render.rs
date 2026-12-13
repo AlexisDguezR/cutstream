@@ -79,6 +79,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
     }
 
     let normalize_audio = settings.normalize_audio;
+    let quality = settings.render_quality.clone();
+    let output = Output { normalize_audio, quality: &quality };
 
     // Captions in another language: translate the clips about to render
     // (those not translated yet, or whose words changed).
@@ -130,7 +132,7 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
                 vec![(clips[i].start, clips[i].end)]
             };
             let (ass, tight_ms) = clip_ass(&words, &translations, &key_words, &clips[i], cl, &style, job, &ranges);
-            let key = render_key(&clips[i], cl, &ass, normalize_audio);
+            let key = render_key(&clips[i], cl, &ass, &output);
             (!is_current(&clips[i], &key)).then_some((i, ass, key, ranges, tight_ms))
         })
         .collect();
@@ -200,24 +202,33 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
             .filter(|p| p.is_file());
         let outro_video = page_path.filter(|p| is_video_path(p));
         let outro_probe = outro_video.and_then(|p| probe_media(&ffmpeg, p));
-        let hold_ms = if let Some((ms, _)) = outro_probe {
-            ms
+        let hold_ms = if let Some((ms, _, _)) = &outro_probe {
+            *ms
         } else {
             cta::hold_ms(&clip_layout.cta)
         };
         let total_ms = duration_ms + hold_ms;
         let page_image = if outro_video.is_some() { None } else { page_path.filter(|_| hold_ms > 0) };
         let bg_idx = outro_video.or(page_image).map(|_| 1 + overlays.len());
-        let main_has_audio = if outro_video.is_some() { probe_media(&ffmpeg, &input).is_some_and(|(_, a)| a) } else { true };
+        let main_probe = outro_video.and_then(|_| probe_media(&ffmpeg, &input));
+        let main_has_audio = main_probe.as_ref().is_none_or(|(_, a, _)| *a);
+        // The clip and the outro video are joined at the higher of their
+        // frame rates, so a 60 fps part stays 60 (30 if neither reads).
+        let join_fps = faster_rate(
+            main_probe.and_then(|(_, _, f)| f),
+            outro_probe.as_ref().and_then(|(_, _, f)| f.clone()),
+        );
         let mut graph = hold_end(
             &layout::filter_tracked(clip_layout, clip.track.as_deref()),
             &clip_layout.cta,
             duration_ms,
             hold_ms,
             bg_idx,
-            outro_probe.map(|(_, a)| (main_has_audio, a)),
+            outro_probe.as_ref().map(|(_, a, _)| (main_has_audio, *a)),
             normalize_audio,
+            &join_fps,
         );
+
         if clip_layout.progress_bar && duration_ms > 0 {
             graph = add_progress_bar(&graph, &clip_layout.progress_bar_color, duration_ms);
         }
@@ -268,9 +279,9 @@ pub fn run(app: &AppHandle, task: &Task, job: &Job, only: Option<&[String]>) -> 
                 }
             }
             cmd
-                .args(crate::system::encoder_args(enc, tools::heavy_threads()))
+                .args(crate::system::encoder_args(enc, tools::heavy_threads(), &quality))
                 .args(["-pix_fmt", "yuv420p"])
-                .args(["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
+                .args(["-c:a", "aac", "-b:a", crate::system::audio_bitrate(&quality), "-movflags", "+faststart"])
                 .arg(&tmp);
             let mut last_error = None;
             result = tasks::run(task, cmd, "ffmpeg", |line| {
@@ -537,8 +548,9 @@ fn is_video_path(path: &Path) -> bool {
         .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "mp4" | "mov" | "mkv" | "webm" | "m4v"))
 }
 
-/// Probe a media file's `(duration_ms, has_audio)` via `ffmpeg -i`.
-fn probe_media(ffmpeg: &Path, path: &Path) -> Option<(u64, bool)> {
+/// Probe a media file's `(duration_ms, has_audio, frame_rate)` via
+/// `ffmpeg -i` (the frame rate as ffmpeg prints it: "60", "59.94").
+fn probe_media(ffmpeg: &Path, path: &Path) -> Option<(u64, bool, Option<String>)> {
     let out = tools::command(ffmpeg).arg("-i").arg(path).output().ok()?;
     let text = String::from_utf8_lossy(&out.stderr);
     let dur_ms = text.lines().find_map(|l| {
@@ -551,7 +563,29 @@ fn probe_media(ffmpeg: &Path, path: &Path) -> Option<(u64, bool)> {
         Some(((h * 3600.0 + m * 60.0 + s) * 1000.0).round() as u64)
     })?;
     let has_audio = text.lines().any(|l| l.contains("Stream #") && l.contains("Audio:"));
-    Some((dur_ms.max(500), has_audio))
+    Some((dur_ms.max(500), has_audio, frame_rate(&text)))
+}
+
+/// The first video stream's frame rate in `ffmpeg -i` output.
+fn frame_rate(text: &str) -> Option<String> {
+    let line = text.lines().find(|l| l.contains("Stream #") && l.contains("Video:"))?;
+    line.split(',').find_map(|part| {
+        let n = part.trim().strip_suffix(" fps")?;
+        n.parse::<f64>().ok().filter(|f| *f >= 10.0 && *f <= 120.0).map(|_| n.to_string())
+    })
+}
+
+/// The higher of two frame rates, "30" when neither is known.
+fn faster_rate(a: Option<String>, b: Option<String>) -> String {
+    let rate = |r: &Option<String>| r.as_deref().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    let best = if rate(&b) > rate(&a) { b } else { a };
+    best.unwrap_or_else(|| "30".into())
+}
+
+/// Output settings that change the rendered file.
+struct Output<'a> {
+    normalize_audio: bool,
+    quality: &'a str,
 }
 
 /// Freeze the last frame (or swap to the full-page background / outro video in
@@ -564,6 +598,7 @@ fn hold_end(
     bg_idx: Option<usize>,
     outro_audio: Option<(bool, bool)>,
     normalize: bool,
+    join_fps: &str,
 ) -> String {
     if hold_ms == 0 {
         return graph.to_string();
@@ -583,7 +618,7 @@ fn hold_end(
             format!("anullsrc=r=48000:cl=stereo:d={hold_s}[_ao];")
         };
         let tail = format!(
-            ",fps=30,setsar=1,format=yuv420p[_vm];[{idx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,format=yuv420p[_vo];{a_main}{a_outro}[_vm][_am][_vo][_ao]concat=n=2:v=1:a=1[_vcat][a];[_vcat]ass=captions.ass"
+            ",fps={join_fps},setsar=1,format=yuv420p[_vm];[{idx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps={join_fps},setsar=1,format=yuv420p[_vo];{a_main}{a_outro}[_vm][_am][_vo][_ao]concat=n=2:v=1:a=1[_vcat][a];[_vcat]ass=captions.ass"
         );
         return graph.replacen(",ass=captions.ass", &tail, 1);
     }
@@ -631,7 +666,8 @@ pub fn outdated(app: &AppHandle, id: &str, clips: &[Clip]) -> Result<Vec<String>
                 vec![(c.start, c.end)]
             };
             let (ass, _) = clip_ass(&words, &translations, &key_words, c, cl, &style, &job, &ranges);
-            !is_current(c, &render_key(c, cl, &ass, settings.normalize_audio))
+            let output = Output { normalize_audio: settings.normalize_audio, quality: &settings.render_quality };
+            !is_current(c, &render_key(c, cl, &ass, &output))
         })
         .map(|c| c.id.clone())
         .collect())
@@ -752,7 +788,8 @@ pub fn frame(app: &AppHandle, id: &str, at_ms: u64) -> Result<String, String> {
     Ok(out.to_string_lossy().into_owned())
 }
 
-/// Download just `from..to` (ms) of the VOD's video, up to 1080p.
+/// Download just `from..to` (ms) of the VOD's video, up to 1440p (more
+/// detail for layouts that crop a part of the frame and scale it up).
 /// Tried again once if it fails and a newer yt-dlp is installed meanwhile.
 /// `progress` gets how much of the piece has arrived (0 to 1).
 /// A refusal from the video site (HTTP 403, 429, 5xx) is often brief, and
@@ -845,7 +882,7 @@ fn download_section_once(task: &Task, url: &str, from: u64, to: u64, work: &Path
     let ytdlp = tools::find_binary("yt-dlp").ok_or_else(|| tools::missing("yt-dlp"))?;
     let mut cmd = tools::command(&ytdlp);
     cmd.args(["--no-playlist", "--no-part", "--concurrent-fragments", "8"])
-        .args(["-f", "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"])
+        .args(["-f", "bv*[height<=1440]+ba/b[height<=1440]/bv*+ba/b"])
         .args(["--merge-output-format", "mp4"])
         .arg("--download-sections")
         .arg(format!("*{}-{}", secs(from), secs(to)))
@@ -902,11 +939,16 @@ fn safe_name(text: &str, max_chars: usize) -> String {
 }
 
 /// Changes when anything that affects the rendered file changes.
-fn render_key(clip: &Clip, layout: &Layout, ass: &str, normalize_audio: bool) -> String {
+fn render_key(clip: &Clip, layout: &Layout, ass: &str, output: &Output) -> String {
     let mut h = DefaultHasher::new();
     let layout = serde_json::to_string(layout).unwrap_or_default();
     let track = serde_json::to_string(&clip.track).unwrap_or_default();
-    (clip.start, clip.end, layout, ass, track, clip.show_captions, clip.tighten_pauses, normalize_audio).hash(&mut h);
+    (clip.start, clip.end, layout, ass, track, clip.show_captions, clip.tighten_pauses, output.normalize_audio).hash(&mut h);
+    // Only when changed from the defaults, so clips rendered before these
+    // settings existed stay current.
+    if output.quality != "standard" {
+        output.quality.hash(&mut h);
+    }
     format!("{:016x}", h.finish())
 }
 
@@ -947,12 +989,12 @@ mod tests {
         let l = Layout { kind: "stacked".into(), ..Layout::default() };
         let g = layout::filter(&l);
         let end = cta::Cta { mode: "end".into(), ..cta::Cta::default() };
-        assert_eq!(hold_end(&g, &end, 10_000, 0, None, None, false), g);
-        assert!(hold_end(&g, &end, 10_000, 3000, None, None, false).ends_with("vstack,tpad=stop_mode=clone:stop_duration=3.000,ass=captions.ass:fontsdir=fonts[v]"));
+        assert_eq!(hold_end(&g, &end, 10_000, 0, None, None, false, "30"), g);
+        assert!(hold_end(&g, &end, 10_000, 3000, None, None, false, "30").ends_with("vstack,tpad=stop_mode=clone:stop_duration=3.000,ass=captions.ass:fontsdir=fonts[v]"));
         let page = cta::Cta { mode: "page".into(), page_bg: "#112233".into(), ..cta::Cta::default() };
-        assert!(hold_end(&g, &page, 10_000, 3000, None, None, false).contains("drawbox=x=0:y=0:w=1080:h=1920:color=0x112233:t=fill:enable='gte(t,10.000)'"));
-        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), None, false).contains("[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[_ctabg]"));
-        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), Some((true, true)), true).contains("loudnorm=I=-14"));
+        assert!(hold_end(&g, &page, 10_000, 3000, None, None, false, "30").contains("drawbox=x=0:y=0:w=1080:h=1920:color=0x112233:t=fill:enable='gte(t,10.000)'"));
+        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), None, false, "30").contains("[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[_ctabg]"));
+        assert!(hold_end(&g, &page, 10_000, 3000, Some(2), Some((true, true)), true, "30").contains("loudnorm=I=-14"));
     }
 
     #[test]
@@ -977,6 +1019,21 @@ mod tests {
         assert_eq!(safe_name("...", 60), "Clip");
         assert_eq!(safe_name("Hola mundo.", 60), "Hola mundo");
         assert_eq!(safe_name("abcdef", 3), "abc");
+    }
+
+    #[test]
+    fn reads_frame_rates() {
+        let text = "  Stream #0:0: Video: h264 (High), yuv420p, 1920x1080, 6000 kb/s, 59.94 fps, 59.94 tbr, 90k tbn\n  Stream #0:1: Audio: aac, 48000 Hz";
+        assert_eq!(frame_rate(text).as_deref(), Some("59.94"));
+        assert_eq!(frame_rate("  Stream #0:0: Video: h264, 1080x1920, 60 fps, 60 tbr").as_deref(), Some("60"));
+        assert_eq!(frame_rate("  Stream #0:0: Audio: aac"), None);
+        assert_eq!(faster_rate(Some("30".into()), Some("60".into())), "60");
+        assert_eq!(faster_rate(Some("59.94".into()), Some("30".into())), "59.94");
+        assert_eq!(faster_rate(None, Some("60".into())), "60");
+        assert_eq!(faster_rate(None, None), "30");
+        let g = "[0:v]scale=1080:1920,ass=captions.ass:fontsdir=fonts[v]";
+        let end = cta::Cta { enabled: true, ..Default::default() };
+        assert!(hold_end(g, &end, 10_000, 3000, Some(1), Some((true, true)), false, "59.94").contains("fps=59.94,setsar=1,format=yuv420p[_vo]"));
     }
 
     #[test]
