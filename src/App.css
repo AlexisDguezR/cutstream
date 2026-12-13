@@ -717,6 +717,10 @@ div.latest-note { display: flex; flex-wrap: wrap; align-items: baseline; column-
 
 /* Settings → About */
 .about h3 { margin: 16px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.changelog-release h3 { margin: 20px 0 6px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.changelog-date { font-size: 13px; font-weight: 400; }
+.changelog-release ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.changelog-release p { margin: 6px 0; }
 .notices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .notices a { color: var(--text); font-weight: 600; }
 .notices .pill { margin-left: 6px; }

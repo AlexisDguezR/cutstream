@@ -217,6 +217,7 @@ export const es: Dict = {
       performance: "Rendimiento",
       defaults: "Valores por defecto",
       tools: "Herramientas",
+      changelog: "Novedades",
       about: "Acerca de",
     },
     attention: "Algo necesita atención",
@@ -380,6 +381,12 @@ export const es: Dict = {
     speechBalanced: "El mejor equilibrio entre precisión y velocidad aquí.",
   },
 
+  changelog: {
+    title: "Novedades",
+    intro: "Lo que cambió en cada versión de CutStream, de la más nueva a la más vieja.",
+    installed: "Instalada",
+    unreleased: "Lo que viene",
+  },
   about: {
     showLog: "Mostrar archivo de registro",
     showLogTitle: "Lo que hizo CutStream y lo que falló: adjúntalo a un reporte de error",

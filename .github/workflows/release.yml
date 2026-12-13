@@ -101,19 +101,22 @@ jobs:
           fi
           git tag "${TAG}"
           git push origin "${TAG}"
-          # This version's section of CHANGELOG.md ("## vX.Y.Z", else
-          # "## Unreleased") goes first, then how to install.
+          # This version's section of CHANGELOG.md and CHANGELOG.es.md
+          # ("## vX.Y.Z", else "## Unreleased") goes first, then how to install.
           node -e '
             const fs = require("fs");
-            const text = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
-            const section = (name) => {
+            const section = (file, name) => {
+              const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
               const lines = text.split(/\r?\n/);
-              const start = lines.findIndex((l) => l.trim() === `## ${name}`);
+              // "## v1.2.3" or "## v1.2.3 · 2027-01-10"
+              const start = lines.findIndex((l) => { const h = l.trim(); return h === `## ${name}` || h.startsWith(`## ${name} `); });
               if (start < 0) return "";
               const end = lines.findIndex((l, i) => i > start && /^## /.test(l));
               return lines.slice(start + 1, end < 0 ? undefined : end).join("\n").trim();
             };
-            const changes = section(process.env.TAG) || section("Unreleased");
+            const changes = (file) => section(file, process.env.TAG) || section(file, "Unreleased");
+            const en = changes("CHANGELOG.md");
+            const es = changes("CHANGELOG.es.md");
             const install = [
               "### Install",
               "- **macOS (`.dmg`)**: Drag **CutStream** into **Applications**. If macOS says *\"CutStream is damaged and can\u0027t be opened\"*, run once in Terminal:",
@@ -122,7 +125,8 @@ jobs:
               "  ```",
               "- **Windows (`-setup.exe`)**: Run the installer (if SmartScreen appears, click **More info → Run anyway**).",
             ].join("\n");
-            fs.writeFileSync(process.env.RUNNER_TEMP + "/notes.md", (changes ? `### What\u0027s new\n${changes}\n\n` : "") + install + "\n");
+            const notes = (en ? `### What\u0027s new\n${en}\n\n` : "") + (es ? `### Novedades\n${es}\n\n` : "") + install + "\n";
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/notes.md", notes);
           '
           gh release create "${TAG}" \
             --title "CutStream ${TAG}" \

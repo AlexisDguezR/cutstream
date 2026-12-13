@@ -19,7 +19,7 @@ Work happens on `development`; `main` is for releases only. **Every push to `mai
 
 So `main` gains bot commits that `development` lacks; they only touch the version in `package.json`, `Cargo.toml` and `tauri.conf.json`. Keep them (the tag points at them) and merge `main` back into `development` when convenient.
 
-`CHANGELOG.md` holds what each release changed, written for people who use the app: the release workflow puts the released version's section (`## vX.Y.Z`, else `## Unreleased`) at the top of its GitHub release. Add a line under the version `development` is on (its `tauri.conf.json` version) with each user-visible change.
+`CHANGELOG.md` (English) and `CHANGELOG.es.md` (Spanish, same sections) hold what each release changed, written for people who use the app. The release workflow puts the released version's section of both (`## vX.Y.Z · YYYY-MM-DD`, else `## Unreleased`) at the top of its GitHub release, and Settings → What's new (`Changelog.tsx`, imported with `?raw`) shows the one in the UI's language. Add each user-visible change to both, under the version `development` is on (its `tauri.conf.json` version; set the heading's date to the day it's merged to `main`), naming things as the app's UI does in that language.
 
 `FINDINGS.md` lists open issues from testing and queued ideas. Remove an item when it's fixed, and add what you find.
 

@@ -4,11 +4,12 @@ import { api, ENCODER_NAMES, Settings, SystemInfo, ToolStatus, CLAUDE_MODELS, LA
 import { toast } from "../lib/toast";
 import { checkForUpdate, useUpdate } from "../lib/updates";
 import About from "./About";
+import Changelog from "./Changelog";
 import HardwarePicks from "./HardwarePicks";
 import { LANGUAGE_NAMES, setUiLanguage, systemLanguage, useT } from "../i18n";
 
-type TabId = "picking" | "transcription" | "performance" | "defaults" | "tools" | "about";
-const TABS: TabId[] = ["picking", "transcription", "performance", "defaults", "tools", "about"];
+type TabId = "picking" | "transcription" | "performance" | "defaults" | "tools" | "changelog" | "about";
+const TABS: TabId[] = ["picking", "transcription", "performance", "defaults", "tools", "changelog", "about"];
 
 interface Props {
   settings: Settings;
@@ -512,6 +513,7 @@ export default function SettingsView({ settings, onSaved, onKeyChange }: Props) 
       </section>
       )}
 
+      {tab === "changelog" && <Changelog />}
       {tab === "about" && <About />}
 
       {tab === "tools" && (

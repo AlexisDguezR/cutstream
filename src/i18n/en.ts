@@ -215,6 +215,7 @@ export const en = {
       performance: "Performance",
       defaults: "Defaults",
       tools: "Tools",
+      changelog: "What's new",
       about: "About",
     },
     attention: "Something needs attention",
@@ -383,6 +384,12 @@ export const en = {
     speechBalanced: "The best balance of accuracy and speed here.",
   },
 
+  changelog: {
+    title: "What's new",
+    intro: "What changed in each version of CutStream, newest first.",
+    installed: "Installed",
+    unreleased: "Coming next",
+  },
   about: {
     showLog: "Show log file",
     showLogTitle: "What CutStream did and what went wrong: attach it to a bug report",

@@ -1,15 +1,15 @@
 # Changelog
 
-What changed in each CutStream release. The release workflow copies a version's section into its GitHub release; name the section after the version being released (`## v1.2.3`), or keep changes under `## Unreleased` until then.
+What changed in each CutStream release. The release workflow copies a version's section into its GitHub release; name the section after the version being released with its release date (`## v1.2.3 · 2027-01-10`), or keep changes under `## Unreleased` until then.
 
-## v1.0.6
+## v1.0.6 · 2026-12-13
 
 - **Sharper clips:** each clip's video now downloads at up to 1440p (was 1080p), so layouts that crop part of the stream and scale it up keep more detail.
-- **Clip quality:** Settings → Engines → Clip quality chooses Standard (as before, fastest), High or Maximum. Higher keeps more detail in fast motion and dark scenes, with bigger files. On NVIDIA cards, High and Maximum also use NVENC's better quality options.
+- **Clip quality:** Settings → Performance → Engines → Clip quality chooses Standard (as before, fastest), High or Maximum. Higher keeps more detail in fast motion and dark scenes, with bigger files. On NVIDIA cards, High and Maximum also use NVENC's better quality options.
 - **Smooth outros:** a clip with an outro video at the end was always made 30 fps. It now keeps the higher frame rate of the two, so 60 fps gameplay stays 60.
 - Friendlier message when checking for updates fails.
 
-## v1.0.5
+## v1.0.5 · 2026-12-11
 
 - **Follow a character or a face:** Review → Track pans the crop to follow a character you draw a box around, or the person on a full-screen camera (Follow face). Pans ease smoothly, and keyframes you set by hand are kept. An optional AI tracker (NanoTrack) joins the fast one.
 - **Find facecam:** the layout editor finds the facecam by itself and fits the layout around it. It handles several cameras, and Undo puts the box back.
@@ -25,13 +25,13 @@ What changed in each CutStream release. The release workflow copies a version's 
 - **Fixed:** transcripts from older jobs are cleaned of repeated lines when they open.
 - Development builds no longer offer CutStream updates.
 
-## v1.0.4
+## v1.0.4 · 2026-12-10
 
 - Review fixes.
 - Safe-area overlays that look more like the apps.
 - New call-to-action layouts, including a full-page outro.
 
-## v1.0.3
+## v1.0.3 · 2026-12-10
 
 - **Post text:** Review writes a title, caption and hashtags for each clip, ready to copy when posting.
 - **Hook:** the clip's title over its first seconds, with box or outline styles and entrances.
@@ -44,17 +44,17 @@ What changed in each CutStream release. The release workflow copies a version's 
 - **Notifications** when long steps finish, and a log file with Copy debug info for bug reports.
 - **Windows:** helpers close with CutStream, the installer can install for everyone or just you, and refused clip downloads are explained and retried.
 
-## v1.0.2
+## v1.0.2 · 2026-12-10
 
 - Windows and macOS builds come with every release.
 - The time left counts down every second.
 
-## v1.0.1
+## v1.0.1 · 2026-12-09
 
 - Windows installer with CutStream's branding and icon.
 - Accented stream titles show correctly on Windows. Dark scrollbars, and Windows uses the graphics card for AI.
 
-## v0.1.0
+## v0.1.0 · 2026-12-09
 
 First release. Paste a stream link or pick a local video, and CutStream:
 
