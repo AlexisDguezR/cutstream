@@ -103,18 +103,18 @@ pub fn track_clip(
     existing: Option<&[Key]>,
     ai: bool,
 ) -> Result<Vec<Key>, String> {
-    // The AI tracker needs tract, which only the desktop app ships;
-    // headless, the built-in matcher below is the tracker.
-    #[cfg(not(feature = "gui"))]
+    // The AI tracker needs tract (`ai-tracker` feature); without it the
+    // built-in matcher below is the tracker.
+    #[cfg(not(feature = "ai-tracker"))]
     if ai {
         return Err(tr!(
-            "The AI tracker is only in the desktop app.",
-            "El seguimiento con IA solo está en la app de escritorio."
+            "The AI tracker needs a build with --features ai-tracker.",
+            "El seguimiento con IA necesita una compilación con --features ai-tracker."
         ));
     }
-    #[cfg(feature = "gui")]
+    #[cfg(feature = "ai-tracker")]
     let models = if ai { Some(crate::models::nanotrack(app)?) } else { None };
-    #[cfg(not(feature = "gui"))]
+    #[cfg(not(feature = "ai-tracker"))]
     let _models: Option<(std::path::PathBuf, std::path::PathBuf)> = None;
     let (fps, sample_w) = if ai { (AI_SAMPLE_FPS, AI_SAMPLE_W) } else { (SAMPLE_FPS, SAMPLE_W) };
     let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
@@ -141,7 +141,7 @@ pub fn track_clip(
             );
         }
     };
-    #[cfg(feature = "gui")]
+    #[cfg(feature = "ai-tracker")]
     let raw = if let Some((backbone, head)) = models {
         let rgb_frames: Vec<crate::nanotrack::RgbFrame<'_>> = frames
             .iter()
@@ -175,7 +175,7 @@ pub fn track_clip(
             emit_progress(done, at_ms, x, &mut last_emit);
         })
     };
-    #[cfg(not(feature = "gui"))]
+    #[cfg(not(feature = "ai-tracker"))]
     let raw = {
         let mut done = 1usize;
         track_frames_with(&frames, ref_idx, target, |idx, x| {

@@ -109,11 +109,26 @@ post them. `--picker` is `free` by default (loudness + speech scoring,
 no AI, no key), `local` (the local AI model picks, needs
 `llama-server`) or `cloud` (your own key in `ANTHROPIC_API_KEY` or
 `OPENAI_API_KEY`). Layouts (`blur`, `center`, `stacked`, `circle`,
-`rounded`, with `--cam X,Y,W,H` for the facecam box), caption language,
+`rounded`), caption language,
 font and size, clip count and lengths, and `--performance
 light|balanced|max` (how hard the machine works) are options too. There is no
 review step: the top `--count` moments render as picked, so keep the
 app for clips you want to trim by hand.
+
+The facecam box is `--cam X,Y,W,H` (fractions of the frame; a top-right
+webcam is around `0.726,0.044,0.242,0.295`), `--cam auto` to detect it,
+or `--cam pinned`. A webcam that never moves is pinned once and reused
+for every stream after — `--pin-cam` saves the box under a profile
+(`--cam-profile NAME`, default `default`) in the data folder, and later
+runs with no `--cam` reuse it. A game where the webcam sits elsewhere
+(bigger, offset) gets its own profile and a per-run override:
+`--cam-profile guitar --cam auto --pin-cam`. Giving `--cam` without
+`--layout` implies `stacked`. `--tracker template|ai|face` pans the
+gameplay crop to follow the action: the built-in matcher or the
+NanoTrack AI model follow `--track-target X,Y,W,H` (default screen
+center), and `face` follows the biggest face. Detection and the AI/face
+trackers need the `ai-tracker` build feature (below); the template
+tracker works in any build.
 
 On Linux there is no installer yet; build the CLI from source (Rust via
 [rustup](https://rustup.rs)):
@@ -121,6 +136,8 @@ On Linux there is no installer yet; build the CLI from source (Rust via
 ```bash
 cd src-tauri
 cargo build --release --no-default-features   # no webview needed
+# add facecam detection + AI/face tracking (tract-onnx):
+cargo build --release --no-default-features --features ai-tracker
 # the binary is target/release/cutstream
 ```
 

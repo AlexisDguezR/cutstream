@@ -5,6 +5,7 @@ What changed in each CutStream release. The release workflow copies a version's 
 ## Unreleased
 
 - **Command line:** `cutstream clip <link or file>` runs the whole flow with no window — download, transcribe, pick and render — and prints the clips as JSON, for scripts and agents. It builds and runs on Linux too (`cargo build --release --no-default-features`); the tools it drives come from your PATH there. Free picking is the default; `--picker local` and `--picker cloud` (key in an environment variable) work as in the app.
+- **Command line facecam + tracking:** `--cam auto` detects the facecam, `--pin-cam` saves its box under a profile (`--cam-profile`, e.g. one per webcam placement) so later runs reuse it with no `--cam`, and `--tracker template|ai|face` pans the crop to follow a target box or a face. Detection and AI/face tracking build with `--features ai-tracker`; the template tracker works in any build.
 
 ## v1.0.7 · 2026-12-13
 

@@ -27,10 +27,13 @@ gui = [
     "dep:tauri-plugin-log",
     "dep:tauri-plugin-notification",
     "dep:tauri-build",
-    # The facecam detector / AI tracker (editor only; the CLI sets the
-    # facecam box with --cam, so it skips this heavy dependency).
-    "dep:tract-onnx",
+    "ai-tracker",
 ]
+# Facecam auto-detection + AI/face tracking (tract-onnx). The desktop
+# app always ships it; the headless CLI opts in with
+# `--no-default-features --features ai-tracker` so a plain CLI build
+# stays light and needs no ML libraries.
+ai-tracker = ["dep:tract-onnx"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }

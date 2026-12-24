@@ -18,7 +18,7 @@ mod channels;
 mod cta;
 mod download;
 mod emoji;
-#[cfg(feature = "gui")]
+#[cfg(feature = "ai-tracker")]
 mod facecam;
 mod fonts;
 mod home;
@@ -28,7 +28,7 @@ mod keywords;
 mod layout;
 mod llm;
 mod models;
-#[cfg(feature = "gui")]
+#[cfg(feature = "ai-tracker")]
 mod nanotrack;
 mod notify;
 mod platforms;
@@ -44,7 +44,7 @@ mod transcribe;
 mod ytdlp;
 mod translate;
 mod tools;
-#[cfg(feature = "gui")]
+#[cfg(feature = "ai-tracker")]
 mod track;
 mod watermark;
 

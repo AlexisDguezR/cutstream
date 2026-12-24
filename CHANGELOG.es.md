@@ -5,6 +5,7 @@ Lo que cambió en cada versión de CutStream, en español. CHANGELOG.md tiene lo
 ## Unreleased
 
 - **Línea de comandos:** `cutstream clip <enlace o archivo>` ejecuta todo el flujo sin ventana —descargar, transcribir, elegir y renderizar— e imprime los clips en JSON, para scripts y agentes. También se compila y funciona en Linux (`cargo build --release --no-default-features`); ahí las herramientas que usa vienen de tu PATH. La selección gratuita es la predeterminada; `--picker local` y `--picker cloud` (la clave en una variable de entorno) funcionan como en la app.
+- **Facecam y seguimiento en la línea de comandos:** `--cam auto` detecta la facecam, `--pin-cam` guarda su cuadro en un perfil (`--cam-profile`, uno por posición de la webcam) para reutilizarlo en ejecuciones siguientes sin `--cam`, y `--tracker template|ai|face` mueve el recorte para seguir un cuadro objetivo o una cara. La detección y el seguimiento con IA/cara se compilan con `--features ai-tracker`; el seguidor por plantilla funciona en cualquier compilación.
 
 ## v1.0.7 · 2026-12-13
 

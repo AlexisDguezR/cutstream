@@ -20,7 +20,7 @@ use std::sync::Arc;
 use crate::ctx::AppHandle;
 use crate::jobs::{JobOptions, JobStatus, Source};
 use crate::layout::{Layout, Rect};
-use crate::{fonts, i18n, jobs, posts, scoring, settings, tools, ytdlp};
+use crate::{fonts, i18n, jobs, posts, scoring, settings, tools, tracker, ytdlp};
 
 const HELP: &str = "\
 CutStream — turn long streams into vertical clips with burned-in captions.
@@ -50,8 +50,33 @@ Options:
   --layout KIND        blur (default) | center | stacked | circle | rounded
                        stacked/circle/rounded put a facecam box over the
                        gameplay; move it with --cam
-  --cam X,Y,W,H        Facecam box as fractions of the frame
-                       (default 0.02,0.03,0.25,0.25, a guess at top-left)
+  --cam WHERE          Facecam box: X,Y,W,H as fractions of the frame
+                       (e.g. a top-right webcam: 0.726,0.044,0.242,0.295),
+                       `auto` to detect it (ai-tracker builds), or
+                       `pinned` to reuse the box saved with --pin-cam.
+                       With no --cam, a pinned box for the profile is
+                       reused when one exists. Giving --cam without
+                       --layout implies --layout stacked.
+  --pin-cam            Save this run's facecam box (manual or detected)
+                       as the pinned box for --cam-profile, so later
+                       runs reuse it with no --cam at all. Pin once,
+                       clip every stream; override per run with --cam
+                       when the webcam moves (e.g. a bigger, offset
+                       Clone Hero layout: --cam-profile guitar).
+  --cam-profile NAME   Pinned-cam profile (default: default). Use one
+                       per webcam placement, e.g. default / guitar.
+  --tracker MODE       Pan the gameplay crop to follow the action:
+                       none (default) | template | ai | face
+                         template: built-in matcher follows
+                                --track-target (no ML, any build)
+                         ai: NanoTrack model follows --track-target
+                                (ai-tracker builds; model downloads once)
+                         face: follow the biggest face (ai-tracker
+                                builds; implies --layout center)
+  --track-target X,Y,W,H
+                       Box to follow for template/ai, as fractions of
+                       the frame at each clip's start
+                       (default 0.40,0.35,0.20,0.30, screen center)
   --captions LANG      Caption language: auto (default, as spoken) or an ISO
                        code to translate into, e.g. es, en (translation
                        needs the local or cloud AI)
@@ -81,12 +106,28 @@ Output: progress on stderr; on stdout, one JSON object:
 Examples:
   cutstream clip https://www.twitch.tv/videos/123456789 --count 3
   cutstream clip stream.mp4 --layout stacked --captions es --out ./clips
+  # Pin a top-right webcam once, then every later run reuses it:
+  cutstream clip stream.mp4 --cam 0.726,0.044,0.242,0.295 --pin-cam
+  cutstream clip next-stream.mp4 --tracker ai
+  # A different placement for one game, kept as its own profile:
+  cutstream clip clone-hero.mp4 --cam-profile guitar --cam auto --pin-cam
   ANTHROPIC_API_KEY=… cutstream clip <url> --picker cloud --posts
 
 Tools: FFmpeg (with libass), yt-dlp and whisper.cpp's whisper-cli must be
 on PATH, or point CUTSTREAM_FFMPEG / CUTSTREAM_YT_DLP /
 CUTSTREAM_WHISPER_CLI / CUTSTREAM_LLAMA_SERVER at them.
 ";
+
+/// What `--cam` asked for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CamArg {
+    /// Detect the facecam in the stream's frames (ai-tracker builds).
+    Auto,
+    /// Reuse the pinned box for the profile.
+    Pinned,
+    /// This exact box, as fractions of the frame.
+    Box(Rect),
+}
 
 #[derive(Debug, Default)]
 struct Args {
@@ -98,7 +139,11 @@ struct Args {
     model: Option<String>,
     base_url: Option<String>,
     layout: Option<String>,
-    cam: Option<Rect>,
+    cam: Option<CamArg>,
+    pin_cam: bool,
+    cam_profile: String,
+    tracker: Option<String>,
+    track_target: Option<Rect>,
     captions: Option<String>,
     caption_font: Option<String>,
     caption_size: Option<u32>,
@@ -150,7 +195,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { picker: "free".into(), ..Default::default() };
+    let mut a = Args { picker: "free".into(), cam_profile: "default".into(), ..Default::default() };
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
@@ -175,7 +220,11 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--model" => a.model = Some(value(name)?),
             "--base-url" => a.base_url = Some(value(name)?),
             "--layout" => a.layout = Some(value(name)?),
-            "--cam" => a.cam = Some(parse_cam(&value(name)?)?),
+            "--cam" => a.cam = Some(parse_cam_arg(&value(name)?)?),
+            "--pin-cam" => a.pin_cam = true,
+            "--cam-profile" => a.cam_profile = value(name)?,
+            "--tracker" => a.tracker = Some(value(name)?),
+            "--track-target" => a.track_target = Some(parse_cam(&value(name)?)?),
             "--captions" => a.captions = Some(value(name)?),
             "--caption-font" => a.caption_font = Some(value(name)?),
             "--caption-size" => a.caption_size = Some(parse_num(&value(name)?, name)?),
@@ -223,6 +272,19 @@ fn parse(args: &[String]) -> Result<Args, String> {
             return Err(format!("--performance must be auto, light, balanced or max, not \"{p}\""));
         }
     }
+    if let Some(m) = &a.tracker {
+        if !matches!(m.as_str(), "none" | "template" | "ai" | "face") {
+            return Err(format!("--tracker must be none, template, ai or face, not \"{m}\""));
+        }
+    }
+    if a.cam_profile.is_empty()
+        || !a.cam_profile.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err(format!(
+            "--cam-profile needs letters, digits, - or _, not \"{}\"",
+            a.cam_profile
+        ));
+    }
     if let Some(l) = &a.lang {
         if !matches!(l.as_str(), "en" | "es") {
             return Err(format!("--lang must be en or es, not \"{l}\""));
@@ -248,6 +310,56 @@ fn parse_cam(text: &str) -> Result<Rect, String> {
         [x, y, w, h] => Ok(Rect { x: *x, y: *y, w: *w, h: *h }),
         _ => Err(format!("--cam needs X,Y,W,H as fractions, not \"{text}\"")),
     }
+}
+
+fn parse_cam_arg(text: &str) -> Result<CamArg, String> {
+    match text {
+        "auto" => Ok(CamArg::Auto),
+        "pinned" => Ok(CamArg::Pinned),
+        _ => parse_cam(text).map(CamArg::Box),
+    }
+}
+
+/// Pinned facecam boxes, one per profile, in the data folder
+/// (`cli-cams.json`): a webcam that never moves is pinned once and
+/// reused for every stream; a game where it sits elsewhere gets its
+/// own profile.
+fn pinned_cams(data_dir: &std::path::Path) -> std::collections::BTreeMap<String, Rect> {
+    std::fs::read_to_string(data_dir.join("cli-cams.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn pin_cam(data_dir: &std::path::Path, profile: &str, rect: Rect) -> Result<(), String> {
+    let mut cams = pinned_cams(data_dir);
+    cams.insert(profile.to_string(), rect);
+    let text = serde_json::to_string_pretty(&cams).map_err(|e| e.to_string())?;
+    std::fs::write(data_dir.join("cli-cams.json"), text)
+        .map_err(|e| format!("could not save the pinned cam: {e}"))
+}
+
+/// Detect the facecam in a few frames spread over the job.
+#[cfg(feature = "ai-tracker")]
+fn detect_cam(app: &AppHandle, job: &jobs::Job) -> Result<Rect, String> {
+    let duration = job.duration_ms.unwrap_or(0);
+    let times: Vec<u64> = if duration > 0 {
+        (1..=5).map(|i| duration * i / 6).collect()
+    } else {
+        vec![1000, 5000, 10000]
+    };
+    let found = crate::facecam::find(app, &job.id, &times)?;
+    found
+        .cameras
+        .first()
+        .map(|c| c.rect)
+        .ok_or_else(|| "no facecam found in the stream's frames; pass --cam X,Y,W,H".to_string())
+}
+
+#[cfg(not(feature = "ai-tracker"))]
+fn detect_cam(_app: &AppHandle, _job: &jobs::Job) -> Result<Rect, String> {
+    Err("--cam auto needs a build with --features ai-tracker          (cargo build --no-default-features --features ai-tracker)"
+        .into())
 }
 
 /// Where jobs, models and settings live when `--data-dir` isn't given:
@@ -344,6 +456,19 @@ struct SummaryPost {
     hashtags: Vec<String>,
     /// The whole post, ready to paste.
     text: String,
+}
+
+/// Face-follow keyframes for one clip (ai-tracker builds).
+#[cfg(feature = "ai-tracker")]
+fn follow_face(app: &AppHandle, job_id: &str, start: u64, end: u64) -> Result<Vec<tracker::Key>, String> {
+    Ok(crate::track::follow_job(app, job_id, start, end, &[])?.keys)
+}
+
+#[cfg(not(feature = "ai-tracker"))]
+fn follow_face(_app: &AppHandle, _job_id: &str, _start: u64, _end: u64) -> Result<Vec<tracker::Key>, String> {
+    Err("--tracker face needs a build with --features ai-tracker \
+         (cargo build --no-default-features --features ai-tracker)"
+        .into())
 }
 
 fn clip(args: &Args) -> Result<(), String> {
@@ -451,16 +576,89 @@ fn clip(args: &Args) -> Result<(), String> {
         eprintln!("cutstream: {note}");
     }
 
-    // The layout for this run: the kind asked for, with the facecam box.
-    if args.layout.is_some() || args.cam.is_some() {
-        let mut layout = Layout::from_crop_mode(&job.options.crop_mode);
-        if let Some(kind) = &args.layout {
-            layout.kind = kind.clone();
+    // The facecam box for this run: asked for, detected, or the pinned
+    // box for the profile (a webcam that never moves is pinned once
+    // with --pin-cam and reused every stream after).
+    let pinned = pinned_cams(&data_dir).get(&args.cam_profile).copied();
+    let cam = match args.cam {
+        Some(CamArg::Box(rect)) => Some(rect),
+        Some(CamArg::Pinned) => Some(pinned.ok_or_else(|| {
+            format!(
+                "no pinned cam for profile \"{}\" yet; pass --cam X,Y,W,H --pin-cam once",
+                args.cam_profile
+            )
+        })?),
+        Some(CamArg::Auto) => {
+            let rect = detect_cam(&app, &job)?;
+            if !quiet {
+                eprintln!(
+                    "CutStream: facecam detected at {:.3},{:.3},{:.3},{:.3}",
+                    rect.x, rect.y, rect.w, rect.h
+                );
+            }
+            Some(rect)
         }
-        if let Some(cam) = args.cam {
-            layout.cam = cam;
+        None => pinned,
+    };
+    if args.pin_cam {
+        let rect = cam.ok_or("--pin-cam needs --cam X,Y,W,H or --cam auto")?;
+        pin_cam(&data_dir, &args.cam_profile, rect)?;
+        if !quiet {
+            eprintln!(
+                "CutStream: pinned cam profile \"{}\" at {:.3},{:.3},{:.3},{:.3}",
+                args.cam_profile, rect.x, rect.y, rect.w, rect.h
+            );
+        }
+    }
+
+    // The layout for this run: the kind asked for, with the facecam box.
+    // A cam box with no layout means stacked (facecam over gameplay);
+    // face tracking with no layout means center (the shot follows).
+    let tracker_mode = args.tracker.as_deref().unwrap_or("none");
+    if args.layout.is_some() || cam.is_some() || tracker_mode == "face" {
+        let mut layout = Layout::from_crop_mode(&job.options.crop_mode);
+        layout.kind = match &args.layout {
+            Some(kind) => kind.clone(),
+            None if tracker_mode == "face" => "center".into(),
+            None => "stacked".into(),
+        };
+        if let Some(rect) = cam {
+            layout.cam = rect;
         }
         jobs::save_layout(&app, &job.id, layout.sanitized(), false)?;
+    }
+
+    // Tracking: pan each kept clip's gameplay crop along the subject,
+    // saved on the clip so the render (and the app) use the same path.
+    if tracker_mode != "none" {
+        let target = args
+            .track_target
+            .unwrap_or(Rect { x: 0.40, y: 0.35, w: 0.20, h: 0.30 });
+        let mut clips = scoring::load_clips(&app, &job.id)?;
+        for clip in clips.iter_mut().filter(|c| c.keep) {
+            let keys = match tracker_mode {
+                "face" => follow_face(&app, &job.id, clip.start, clip.end)?,
+                mode => tracker::track_clip(
+                    &app,
+                    &job.id,
+                    clip.start,
+                    clip.end,
+                    0,
+                    target,
+                    None,
+                    mode == "ai",
+                )?,
+            };
+            if !quiet {
+                eprintln!(
+                    "CutStream: tracker ({tracker_mode}) clip {}: {} keyframes",
+                    clip.id,
+                    keys.len()
+                );
+            }
+            clip.track = if keys.is_empty() { None } else { Some(keys) };
+        }
+        scoring::save_clips(&app, &job.id, &clips)?;
     }
 
     let job = jobs::render_blocking(&app, &job.id, None)?;
@@ -535,9 +733,43 @@ mod tests {
         let a = parse(&args).unwrap();
         assert_eq!(a.count, Some(3));
         assert_eq!(a.layout.as_deref(), Some("stacked"));
-        assert_eq!(a.cam.unwrap().x, 0.7);
+        assert_eq!(a.cam, Some(CamArg::Box(Rect { x: 0.7, y: 0.05, w: 0.28, h: 0.2 })));
         assert_eq!(a.picker, "cloud");
         assert!(a.posts && a.quiet);
+    }
+
+    #[test]
+    fn parses_cam_and_tracker_options() {
+        let args: Vec<String> = [
+            "x.mp4", "--cam", "auto", "--pin-cam", "--cam-profile", "guitar",
+            "--tracker", "ai", "--track-target", "0.4,0.3,0.2,0.3",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let a = parse(&args).unwrap();
+        assert_eq!(a.cam, Some(CamArg::Auto));
+        assert!(a.pin_cam);
+        assert_eq!(a.cam_profile, "guitar");
+        assert_eq!(a.tracker.as_deref(), Some("ai"));
+        assert_eq!(a.track_target.unwrap().x, 0.4);
+        let pinned: Vec<String> =
+            ["x.mp4", "--cam", "pinned"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(parse(&pinned).unwrap().cam, Some(CamArg::Pinned));
+    }
+
+    #[test]
+    fn pinned_cam_round_trip() {
+        let dir = std::env::temp_dir().join(format!("cutstream-cli-cams-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rect = Rect { x: 0.726, y: 0.044, w: 0.242, h: 0.295 };
+        pin_cam(&dir, "default", rect).unwrap();
+        pin_cam(&dir, "guitar", Rect { x: 0.6, y: 0.05, w: 0.35, h: 0.4 }).unwrap();
+        let cams = pinned_cams(&dir);
+        assert_eq!(cams["default"], rect);
+        assert_eq!(cams["guitar"].w, 0.35);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -549,5 +781,8 @@ mod tests {
         assert!(bad(&["x.mp4", "--nope"]));
         assert!(bad(&["x.mp4", "--count", "0"]));
         assert!(bad(&["x.mp4", "y.mp4"]));
+        assert!(bad(&["x.mp4", "--tracker", "magic"]));
+        assert!(bad(&["x.mp4", "--cam-profile", "a/b"]));
+        assert!(bad(&["x.mp4", "--cam", "somewhere"]));
     }
 }
