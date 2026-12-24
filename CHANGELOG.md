@@ -2,6 +2,10 @@
 
 What changed in each CutStream release. The release workflow copies a version's section into its GitHub release; name the section after the version being released with its release date (`## v1.2.3 · 2027-01-10`), or keep changes under `## Unreleased` until then.
 
+## Unreleased
+
+- **Command line:** `cutstream clip <link or file>` runs the whole flow with no window — download, transcribe, pick and render — and prints the clips as JSON, for scripts and agents. It builds and runs on Linux too (`cargo build --release --no-default-features`); the tools it drives come from your PATH there. Free picking is the default; `--picker local` and `--picker cloud` (key in an environment variable) work as in the app.
+
 ## v1.0.7 · 2026-12-13
 
 - **What's new:** a new Settings tab lists what changed in each version, with its release date, in English or Spanish.

@@ -19,7 +19,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::{Emitter, Manager};
 
 use crate::facecam::{self, Image};
 use crate::tasks::{self, StepError, Task, Tasks};

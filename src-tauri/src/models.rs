@@ -8,7 +8,9 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::Manager;
 
 use crate::jobs::{JobProgress, Stage};
 use crate::tasks::{StepError, Task};
