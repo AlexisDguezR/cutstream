@@ -21,7 +21,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::{Emitter, Manager};
 
 use crate::tasks::{StepError, Task, Tasks};
 use crate::layout::Layout;
@@ -546,6 +548,37 @@ pub fn recover_interrupted(app: &AppHandle) {
 }
 
 pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Job, String> {
+    let job = build(app, source, options)?;
+    save(app, &job)?;
+    start(app, job.clone(), run_pipeline)?;
+    Ok(job)
+}
+
+/// Like `create`, but runs the pipeline on this thread and returns when
+/// the clips are ready to review (or the job failed). The headless CLI
+/// has no window to watch events in, so it waits here instead.
+pub fn create_blocking(app: &AppHandle, source: Source, options: JobOptions) -> Result<Job, String> {
+    let job = build(app, source, options)?;
+    save(app, &job)?;
+    run_blocking(app, job, run_pipeline)
+}
+
+/// Like `render`, but waits for the clips to finish.
+pub fn render_blocking(app: &AppHandle, id: &str, only: Option<Vec<String>>) -> Result<Job, String> {
+    let mut job = load(app, id)?;
+    if job.status != JobStatus::Review {
+        return Err(tr!("Clips can be rendered once the job is ready to review.", "Los clips se pueden renderizar cuando el trabajo esté listo para revisar."));
+    }
+    job.status = JobStatus::Rendering;
+    job.error = None;
+    job.error_detail = None;
+    job.render_only = only.clone();
+    publish(app, &job);
+    run_blocking(app, job, move |app, task, job| run_render(app, task, job, only.as_deref()))
+}
+
+/// A new job, validated but not saved or started yet.
+fn build(app: &AppHandle, source: Source, options: JobOptions) -> Result<Job, String> {
     let mut job = Job {
         id: now_millis().to_string(),
         created_at: now_millis(),
@@ -585,8 +618,6 @@ pub fn create(app: &AppHandle, source: Source, options: JobOptions) -> Result<Jo
             job.source = Source::Url { url: url.to_string() };
         }
     }
-    save(app, &job)?;
-    start(app, job.clone(), run_pipeline)?;
     Ok(job)
 }
 
@@ -640,7 +671,7 @@ pub fn cancel(app: &AppHandle, id: &str) {
 
 
 /// Run `runner` for `job` on a background thread.
-fn start<F>(app: &AppHandle, mut job: Job, runner: F) -> Result<(), String>
+fn start<F>(app: &AppHandle, job: Job, runner: F) -> Result<(), String>
 where
     F: FnOnce(&AppHandle, &Arc<Task>, &mut Job) -> Result<(), StepError> + Send + 'static,
 {
@@ -649,35 +680,58 @@ where
         .start(&job.id)
         .ok_or_else(|| tr!("This job is already running.", "Este trabajo ya está en curso."))?;
     let app = app.clone();
-    log::info!("job {}: {:?} started ({:?})", job.id, job.status, job.source);
-    job.error_detail = None;
     std::thread::spawn(move || {
-        let result = runner(&app, &task, &mut job);
-        match result {
-            Ok(()) => {}
-            Err(StepError::Cancelled) => {
-                job.status = JobStatus::Cancelled;
-                job.error = None;
-            }
-            Err(StepError::Failed(msg)) => {
-                notify::send(&app, &tr!("Failed: {}", "Falló: {}", notify::job_name(&job)), &msg);
-                job.status = JobStatus::Failed;
-                job.error = Some(msg);
-                job.error_detail = task.take_failure();
-            }
-        }
-        match &job.error {
-            Some(e) => log::warn!("job {}: now {:?}: {e}", job.id, job.status),
-            None => log::info!("job {}: now {:?}", job.id, job.status),
-        }
-        if let Ok(dir) = job_dir(&app, &job.id) {
-            remove_temp_files(&dir, &job);
-        }
-        app.state::<Tasks>().finish(&job.id);
-        app.state::<LiveState>().clear(&job.id);
-        publish(&app, &job);
+        execute(&app, &task, job, runner);
     });
     Ok(())
+}
+
+/// Run `runner` for `job` on this thread (the CLI; see `create_blocking`).
+fn run_blocking<F>(app: &AppHandle, job: Job, runner: F) -> Result<Job, String>
+where
+    F: FnOnce(&AppHandle, &Arc<Task>, &mut Job) -> Result<(), StepError>,
+{
+    let task = app
+        .state::<Tasks>()
+        .start(&job.id)
+        .ok_or_else(|| tr!("This job is already running.", "Este trabajo ya está en curso."))?;
+    Ok(execute(app, &task, job, runner))
+}
+
+/// Run one job step to the end: status, cleanup and the final save are
+/// the same whether it runs on a background thread (the app) or on the
+/// caller's thread (the CLI).
+fn execute<F>(app: &AppHandle, task: &Arc<Task>, mut job: Job, runner: F) -> Job
+where
+    F: FnOnce(&AppHandle, &Arc<Task>, &mut Job) -> Result<(), StepError>,
+{
+    log::info!("job {}: {:?} started ({:?})", job.id, job.status, job.source);
+    job.error_detail = None;
+    let result = runner(app, task, &mut job);
+    match result {
+        Ok(()) => {}
+        Err(StepError::Cancelled) => {
+            job.status = JobStatus::Cancelled;
+            job.error = None;
+        }
+        Err(StepError::Failed(msg)) => {
+            notify::send(app, &tr!("Failed: {}", "Falló: {}", notify::job_name(&job)), &msg);
+            job.status = JobStatus::Failed;
+            job.error = Some(msg);
+            job.error_detail = task.take_failure();
+        }
+    }
+    match &job.error {
+        Some(e) => log::warn!("job {}: now {:?}: {e}", job.id, job.status),
+        None => log::info!("job {}: now {:?}", job.id, job.status),
+    }
+    if let Ok(dir) = job_dir(app, &job.id) {
+        remove_temp_files(&dir, &job);
+    }
+    app.state::<Tasks>().finish(&job.id);
+    app.state::<LiveState>().clear(&job.id);
+    publish(app, &job);
+    job
 }
 
 fn has_file(app: &AppHandle, id: &str, name: &str) -> bool {

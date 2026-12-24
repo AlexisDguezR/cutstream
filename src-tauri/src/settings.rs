@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use crate::captions::CaptionStyle;
 use crate::layout::Layout;
-use tauri::{AppHandle, Manager};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::Manager;
 
 const KEYCHAIN_SERVICE: &str = "com.cutstream.app";
 /// Where keys were stored when the app was called Clipper.
@@ -208,7 +210,24 @@ pub fn clear_api_key(provider: &str) -> Result<(), String> {
 }
 
 /// The stored key, if any. Only used inside the backend; never sent to the UI.
+/// An environment variable wins over the keychain, so the headless CLI
+/// (and CI) can pass a key without a desktop keychain:
+/// `CUTSTREAM_ANTHROPIC_API_KEY` / `CUTSTREAM_OPENAI_API_KEY`, or the
+/// providers' usual `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`.
 pub fn get_api_key(provider: &str) -> Result<Option<String>, String> {
+    let env = match provider {
+        "anthropic" => ["CUTSTREAM_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"],
+        "openai" => ["CUTSTREAM_OPENAI_API_KEY", "OPENAI_API_KEY"],
+        _ => return Err(format!("Unknown provider: {provider}")),
+    };
+    for name in env {
+        if let Ok(key) = std::env::var(name) {
+            let key = key.trim();
+            if !key.is_empty() {
+                return Ok(Some(key.to_string()));
+            }
+        }
+    }
     match keychain_entry(provider)?.get_password() {
         Ok(k) => Ok(Some(k)),
         Err(keyring::Error::NoEntry) => Ok(None),

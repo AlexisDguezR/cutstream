@@ -20,7 +20,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
+use crate::ctx::AppHandle;
 
 use crate::jobs::{self, Job, JobProgress, Stage};
 use crate::scoring::{self, Clip};

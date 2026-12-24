@@ -8,7 +8,7 @@
 //! share one timeline.
 
 use std::path::Path;
-use tauri::AppHandle;
+use crate::ctx::AppHandle;
 
 use crate::jobs::{self, Job, JobProgress, Source, Stage};
 use crate::tasks::{self, StepError, Task};

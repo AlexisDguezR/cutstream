@@ -12,7 +12,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::Emitter;
 
 use crate::layout::Rect;
 use crate::render;
@@ -101,7 +103,19 @@ pub fn track_clip(
     existing: Option<&[Key]>,
     ai: bool,
 ) -> Result<Vec<Key>, String> {
+    // The AI tracker needs tract, which only the desktop app ships;
+    // headless, the built-in matcher below is the tracker.
+    #[cfg(not(feature = "gui"))]
+    if ai {
+        return Err(tr!(
+            "The AI tracker is only in the desktop app.",
+            "El seguimiento con IA solo está en la app de escritorio."
+        ));
+    }
+    #[cfg(feature = "gui")]
     let models = if ai { Some(crate::models::nanotrack(app)?) } else { None };
+    #[cfg(not(feature = "gui"))]
+    let _models: Option<(std::path::PathBuf, std::path::PathBuf)> = None;
     let (fps, sample_w) = if ai { (AI_SAMPLE_FPS, AI_SAMPLE_W) } else { (SAMPLE_FPS, SAMPLE_W) };
     let ffmpeg = tools::find_binary("ffmpeg").ok_or_else(|| tools::missing("ffmpeg"))?;
     let video = render::clip_video(app, id, start, end)?;
@@ -127,6 +141,7 @@ pub fn track_clip(
             );
         }
     };
+    #[cfg(feature = "gui")]
     let raw = if let Some((backbone, head)) = models {
         let rgb_frames: Vec<crate::nanotrack::RgbFrame<'_>> = frames
             .iter()
@@ -153,6 +168,15 @@ pub fn track_clip(
         .map(|(at, x)| Key { at, x, manual: false })
         .collect()
     } else {
+        let mut done = 1usize;
+        track_frames_with(&frames, ref_idx, target, |idx, x| {
+            done += 1;
+            let at_ms = ((idx as f64 / fps) * 1000.0).round() as u64;
+            emit_progress(done, at_ms, x, &mut last_emit);
+        })
+    };
+    #[cfg(not(feature = "gui"))]
+    let raw = {
         let mut done = 1usize;
         track_frames_with(&frames, ref_idx, target, |idx, x| {
             done += 1;

@@ -2,6 +2,10 @@
 
 Lo que cambió en cada versión de CutStream, en español. CHANGELOG.md tiene lo mismo en inglés, con las mismas secciones (`## v1.2.3 · 2027-01-10` o `## Unreleased`).
 
+## Unreleased
+
+- **Línea de comandos:** `cutstream clip <enlace o archivo>` ejecuta todo el flujo sin ventana —descargar, transcribir, elegir y renderizar— e imprime los clips en JSON, para scripts y agentes. También se compila y funciona en Linux (`cargo build --release --no-default-features`); ahí las herramientas que usa vienen de tu PATH. La selección gratuita es la predeterminada; `--picker local` y `--picker cloud` (la clave en una variable de entorno) funcionan como en la app.
+
 ## v1.0.7 · 2026-12-13
 
 - **Novedades:** una nueva pestaña en Ajustes muestra lo que cambió en cada versión, con su fecha, en español o en inglés.

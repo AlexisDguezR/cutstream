@@ -18,10 +18,11 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
+use crate::ctx::AppHandle;
 
 use crate::jobs::{self, Job, JobProgress, LiveWords, Stage};
-use tauri::Emitter;
+#[cfg(feature = "gui")]
+use crate::ctx::Emitter;
 use crate::tasks::{self, StepError, Task};
 use crate::{models, settings, tools};
 
@@ -140,7 +141,8 @@ pub fn run(app: &AppHandle, task: &Task, job: &mut Job) -> Result<(), StepError>
     let job_id = job.id.clone();
     let send_live = |words: &mut Vec<Word>| {
         if !words.is_empty() {
-            use tauri::Manager;
+            #[cfg(feature = "gui")]
+            use crate::ctx::Manager;
             app.state::<jobs::LiveState>().add_words(&job_id, words);
             let _ = app.emit(jobs::EVENT_LIVE_WORDS, LiveWords { job_id: job_id.clone(), words: std::mem::take(words) });
         }

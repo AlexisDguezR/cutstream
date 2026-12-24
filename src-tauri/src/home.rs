@@ -4,7 +4,9 @@
 use serde::Serialize;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
-use tauri::{AppHandle, Manager};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::Manager;
 
 use crate::jobs::{self, Job};
 use crate::scoring;

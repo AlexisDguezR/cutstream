@@ -17,7 +17,7 @@
 use serde::Serialize;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use tauri::AppHandle;
+use crate::ctx::AppHandle;
 use tract_onnx::prelude::*;
 
 use crate::layout::Rect;

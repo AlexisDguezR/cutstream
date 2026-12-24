@@ -9,7 +9,9 @@ use std::fs;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::{Emitter, Manager};
 
 use crate::ai::{Engine, Session};
 use crate::jobs::{self, JobStatus};

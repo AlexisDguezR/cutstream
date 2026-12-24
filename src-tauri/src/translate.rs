@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
-use tauri::AppHandle;
+use crate::ctx::AppHandle;
 
 use crate::ai::{Engine, Session};
 use crate::jobs::{self, Job};

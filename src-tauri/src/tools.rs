@@ -160,7 +160,18 @@ pub fn no_captions() -> String {
 /// A released app ships every tool, so a missing one means a damaged
 /// install. A development build uses the ones installed on the computer.
 fn fix_hint(formula: &str) -> String {
-    if cfg!(debug_assertions) {
+    if cfg!(target_os = "linux") {
+        // No bundled tools on Linux: the CLI uses the system's.
+        let apt = match formula {
+            "ffmpeg-full" => "ffmpeg",
+            "whisper-cpp" => "whisper.cpp (build it, or set CUTSTREAM_WHISPER_CLI)",
+            other => other,
+        };
+        tr!(
+            "Install it (for example: sudo apt install {apt}), or set CUTSTREAM_<TOOL> to its path. See the CLI section of the README.",
+            "Instálalo (por ejemplo: sudo apt install {apt}) o apunta CUTSTREAM_<TOOL> a su ruta. Mira la sección de la CLI en el README."
+        )
+    } else if cfg!(debug_assertions) {
         tr!("Run scripts/fetch-tools.sh, or: brew install {formula}", "Ejecuta scripts/fetch-tools.sh, o: brew install {formula}")
     } else {
         tr!("Reinstall CutStream to restore it.", "Reinstala CutStream para recuperarlo.")
@@ -175,6 +186,16 @@ pub fn bundled_binary(binary: &str) -> Option<PathBuf> {
 /// Find a binary by name. Returns its absolute path. yt-dlp: a newer
 /// release downloaded by `ytdlp.rs` comes first.
 pub fn find_binary(binary: &str) -> Option<PathBuf> {
+    // An explicit path wins: `CUTSTREAM_FFMPEG`, `CUTSTREAM_YT_DLP`,
+    // `CUTSTREAM_WHISPER_CLI`, `CUTSTREAM_LLAMA_SERVER`. This is how the
+    // headless CLI on Linux points at tools installed outside PATH.
+    let env = format!("CUTSTREAM_{}", binary.to_uppercase().replace('-', "_"));
+    if let Ok(path) = std::env::var(&env) {
+        let path = PathBuf::from(path.trim());
+        if path.is_file() {
+            return Some(path);
+        }
+    }
     if binary == "yt-dlp" {
         if let Some(p) = crate::ytdlp::updated_path() {
             return Some(p);

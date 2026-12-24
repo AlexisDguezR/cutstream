@@ -3,10 +3,14 @@
 //! job failing. Only while CutStream isn't the window in front (the screen
 //! already says it then), and only with the `notifications` setting on.
 
-use tauri::{AppHandle, Manager};
+use crate::ctx::AppHandle;
+#[cfg(feature = "gui")]
+use crate::ctx::Manager;
+#[cfg(feature = "gui")]
 use tauri_plugin_notification::NotificationExt;
 
 use crate::jobs::{Job, Source};
+#[cfg(feature = "gui")]
 use crate::settings;
 
 /// The stream's name for a notification.
@@ -24,6 +28,11 @@ pub fn job_name(job: &Job) -> String {
 }
 
 /// Show `title` / `body`, unless notifications are off or CutStream is in front.
+/// Headless there is no window to notify: the CLI prints progress itself.
+#[cfg(not(feature = "gui"))]
+pub fn send(_app: &AppHandle, _title: &str, _body: &str) {}
+
+#[cfg(feature = "gui")]
 pub fn send(app: &AppHandle, title: &str, body: &str) {
     if !settings::load(app).map(|s| s.notifications).unwrap_or(true) {
         return;

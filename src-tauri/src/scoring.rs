@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
-use tauri::AppHandle;
+use crate::ctx::AppHandle;
 
 use crate::jobs::{self, Job, JobOptions, JobProgress, Stage};
 use crate::tasks::{self, StepError, Task};
